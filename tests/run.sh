@@ -6,7 +6,7 @@ root=$PWD
 : "${PG18_PREFIX:?use a disposable PostgreSQL 18 installation prefix}"
 : "${PG18_INCLUDE:?provide PG18 server headers}"
 mode=${1:-lab}
-if [[ $mode != normal && $mode != lab ]]; then exit 2;fi
+if [[ $mode != normal && $mode != lab && $mode != node ]]; then exit 2;fi
 tests/build.sh "$mode"
 PGHOST=$(mktemp -d "$PWD/build/a-XXXXXX")
 export PGHOST
@@ -47,6 +47,8 @@ CONF
 "$bin/pg_ctl" -w -D "$PGDATA" -l "$PGHOST/log" start
 if [[ "$mode" == normal ]];then
     python3 -u tests/normal.py
+elif [[ "$mode" == node ]];then
+    python3 -u tests/node.py
 else
     python3 -u tests/accept.py
 fi

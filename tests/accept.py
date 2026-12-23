@@ -78,7 +78,7 @@ def a01():
     settings=dict(rows("select name,setting from pg_settings where name in ('server_version','block_size','segment_size','data_checksums','fsync','full_page_writes','synchronous_commit','autovacuum')"))
     assert settings['block_size']=='8192' and all(settings[k]=='on' for k in ('data_checksums','fsync','full_page_writes','synchronous_commit','autovacuum'))
     rows(Path('tests/fixture.sql').read_text())
-    s=val("select pgadj.create_graph_index('social','vertex','edge')")
+    s=val("select pgadj.create_graph_index('social','vertex','edge','A')")
     obj=inventory()
     assert all(x[5]==8192 for x in obj)
     assert s['node_bytes']==80 and s['edge_bytes']==16 and s['layout']=='C32' and not s['coverage']
@@ -219,7 +219,7 @@ def _file_rows():
     d=data/'base'/str(val("select oid::int from pg_database where datname=current_database()"))
     return {p.name:p.stat().st_size for p in d.iterdir() if p.name.isdigit()}
 def a03():
-    create="select pgadj.create_graph_index('social','vertex','edge')"
+    create="select pgadj.create_graph_index('social','vertex','edge','A')"
     rebuild="select pgadj.rebuild_graph('social')"
     drop="select pgadj.drop_graph_index('social')"
     old=status()

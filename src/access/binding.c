@@ -1,4 +1,4 @@
-/* Two real index registrations, no searchable path until stage B.
+/* Two real index registrations, coordinated B builds fill the private Node Store.
  * Only a coordinated CREATE can initialize the per-heap binding. */
 #include "graph.h"
 #include "access/amapi.h"
@@ -17,6 +17,9 @@ typedef struct BuildToken {
     int64 gen;
     const char *name;
     bool used;
+    int layout;
+    int64 maxvid;
+    Oid node,vertex;
 } BuildToken;
 
 static BuildToken *active;
@@ -37,9 +40,13 @@ build(Relation t,Relation i,IndexInfo *info)
        info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2:4))
         GUARD_ERROR("build or REINDEX requires coordinated graph rebuild");
     active->used=true;
-    out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
-    graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots);
-    out->index_tuples=0; /* A stores a root count, never advertises a TID path */
+    if(active->layout)
+        out->heap_tuples=graph_build_nodes(t,i,info,active->node,active->graph,active->gen,
+                                           active->role,active->layout,active->vertex,&roots);
+    else
+        out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
+    graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots,active->layout,active->maxvid);
+    out->index_tuples=0; /* no planner paths yet */
     return out;
 }
 static bool deny_insert(Relation i,Datum *v,bool *n,ItemPointer tid,Relation h,
@@ -96,7 +103,11 @@ pgadj_make_binding(PG_FUNCTION_ARGS)
     tok.graph=PG_GETARG_INT64(1);
     tok.gen=PG_GETARG_INT64(2);
     tok.role=PG_GETARG_INT32(3);
-    if(active || (tok.role!=VERTEX_BIND && tok.role!=EDGE_BIND) ||
+    tok.node=PG_GETARG_OID(4);
+    tok.layout=PG_GETARG_INT32(5);
+    tok.maxvid=PG_GETARG_INT64(6);
+    tok.vertex=PG_GETARG_OID(7);
+    if(tok.layout<CONTROL || tok.layout>W64 || active || (tok.role!=VERTEX_BIND && tok.role!=EDGE_BIND) ||
        tok.gen<=0 || tok.graph<=0)
         GUARD_ERROR("invalid build request");
     ns=get_rel_namespace(tok.heap);

@@ -21,68 +21,47 @@
 #include "pgstat.h"
 PG_MODULE_MAGIC;
 
-typedef struct GraphHeader {
-    uint32 magic;
-    uint16 version;
-    uint8 role;
-    uint8 kind;
-    uint64 generation;
-    uint64 graph;
-    uint32 flags;
-    uint32 count;
-    uint32 block;
-    uint32 pagesize;
-    uint32 owner;
-    uint32 self;
-    uint64 nentries;
-    uint64 marker;
-    uint64 system_id;
-    uint64 creator_xid;
-    uint32 db;
-    uint32 space;
-    uint32 fileno;
-    uint32 stage;
-    uint8 reserved[8];
-} GraphHeader;
-StaticAssertDecl(SizeOfPageHeaderData == 24, "PG header");
-StaticAssertDecl(sizeof(GraphHeader) == 104, "graph header");
-StaticAssertDecl(offsetof(GraphHeader, generation)==8 && offsetof(GraphHeader, flags)==24, "header offsets");
-/* Descriptor belongs to the meta page only. A pins C32 with no INCLUDE. */
-typedef struct GraphLayout {
-    uint16 layout_id, node_width, edge_width, key_width;
-    uint32 block_bytes, sparse_budget, coverage_hash, free_hint;
-} GraphLayout;
-StaticAssertDecl(sizeof(GraphLayout)==24, "layout descriptor");
-static const GraphLayout layout_a = {1, 80, 16, 4, BLCKSZ, 2048, 0, 0};
-
-static inline GraphHeader *header(Page p) {
-    return (GraphHeader *) ((char *)p + SizeOfPageHeaderData);
+const GraphLayout layouts[3] = {
+    {1,80,16,4,BLCKSZ,2048,0,0}, /* A control-only regression fixture */
+    {2,80,16,4,BLCKSZ,2048,0,0},
+    {3,104,24,8,BLCKSZ,2048,0,0}
+};
+static bool
+valid_layout(Page p,const GraphHeader *h)
+{
+    return h->flags<=W64 && h->stage==(h->flags ? 0x080b0001 : 0x080a0001)
+        && !memcmp((char *)p+GRAPH_HEADER_BYTES,&layouts[h->flags],sizeof(GraphLayout));
 }
-static void
+
+void
 write_page(Relation r, BlockNumber blk, const GraphHeader *h)
 {
     Buffer b = ReadBuffer(r, blk);
     GenericXLogState *wal;
     Page p;
     LockBuffer(b, BUFFER_LOCK_EXCLUSIVE);
-    if (!PageIsNew(BufferGetPage(b))) GUARD_ERROR("refusing to overwrite a published page");
+    if (BufferGetBlockNumber(b)!=h->block || !PageIsNew(BufferGetPage(b)))
+        GUARD_ERROR("expected a new graph page at the requested block");
     wal = GenericXLogStart(r);
     p = GenericXLogRegisterBuffer(wal,b,GENERIC_XLOG_FULL_IMAGE);
     PageInit(p, BLCKSZ, 0);
     ((PageHeader)p)->pd_lower = BLCKSZ;
     memcpy(header(p),h,sizeof(*h));
     if(h->kind==META_PAGE)
-        memcpy((char *)p+GRAPH_HEADER_BYTES,&layout_a,sizeof(layout_a));
+        memcpy((char *)p+GRAPH_HEADER_BYTES,&layouts[h->flags],sizeof(GraphLayout));
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
 }
 void
-graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries)
+graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid)
 {
     GraphHeader h = {0};
-    if (graph<=0 || gen<=0 || role<NODE || role>EDGE_BIND ||
+    if (layout<CONTROL || layout>W64 || maxvid<0 || graph<=0 || gen<=0 || role<NODE || role>EDGE_BIND ||
         r->rd_rel->relpersistence!=RELPERSISTENCE_PERMANENT || RelationGetNumberOfBlocks(r)!=0)
         GUARD_ERROR("invalid storage initialization");
+#ifndef PGADJ_TEST
+    if (layout==CONTROL) GUARD_ERROR("control-only layout requires the A regression build");
+#endif
     h.magic=GRAPH_MAGIC;
     h.version=GRAPH_FORMAT;
     h.role=role;
@@ -97,11 +76,13 @@ graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 
     h.db=MyDatabaseId;
     h.space=r->rd_locator.spcOid;
     h.fileno=r->rd_locator.relNumber;
-    h.stage=0x080a0001;
+    h.flags=layout;
+    h.stage=layout ? 0x080b0001 : 0x080a0001;
+    h.marker=maxvid;
     h.pagesize=BLCKSZ;
     write_page(r,P_NEW,&h);
 }
-static Relation
+Relation
 open_part(Oid id,int role,LOCKMODE mode)
 {
     Relation r;
@@ -116,7 +97,7 @@ open_part(Oid id,int role,LOCKMODE mode)
         GUARD_ERROR("missing or incompatible graph member");
     return r;
 }
-static GraphHeader
+GraphHeader
 check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner)
 {
     GraphHeader h;
@@ -127,13 +108,13 @@ check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner)
     LockBuffer(b,BUFFER_LOCK_SHARE);
     p=BufferGetPage(b);
     memcpy(&h,header(p),sizeof(h));
-    if((blk==0 && memcmp((char *)p+GRAPH_HEADER_BYTES,&layout_a,sizeof(layout_a))!=0) ||
+    if((blk==0 && !valid_layout(p,&h)) ||
        PageIsNew(p) || PageGetPageSize(p)!=BLCKSZ || PageGetPageLayoutVersion(p)!=PG_PAGE_LAYOUT_VERSION ||
        ((PageHeader)p)->pd_lower!=BLCKSZ || ((PageHeader)p)->pd_upper!=BLCKSZ ||
        ((PageHeader)p)->pd_special!=BLCKSZ || h.magic!=GRAPH_MAGIC || h.version!=GRAPH_FORMAT ||
        h.role!=role || h.kind!=(blk?TEST_BOUNDARY_PAGE:META_PAGE) ||
        h.generation!=gen || h.graph!=graph || h.block!=blk || h.pagesize!=BLCKSZ ||
-       h.owner!=owner || h.self!=RelationGetRelid(r) || h.stage!=0x080a0001 ||
+       h.owner!=owner || h.self!=RelationGetRelid(r) || (blk && h.stage!=0x080a0001) ||
        h.system_id!=GetSystemIdentifier() || h.db!=MyDatabaseId ||
        h.space!=r->rd_locator.spcOid || h.fileno!=r->rd_locator.relNumber)
         GUARD_ERROR("graph page identity or generation mismatch");
@@ -149,7 +130,7 @@ pgadj_initialize(PG_FUNCTION_ARGS)
     admin_only();
     if(role<NODE || role>DENSE) GUARD_ERROR("invalid internal store");
     r=open_part(PG_GETARG_OID(0),role,AccessExclusiveLock);
-    graph_meta_init(r,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,InvalidOid,0);
+    graph_meta_init(r,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,InvalidOid,role==NODE ? PG_GETARG_OID(6) : 0,PG_GETARG_INT32(4),PG_GETARG_INT64(5));
     relation_close(r,NoLock);
 #ifdef PGADJ_TEST
     if(role==NODE) {
@@ -175,6 +156,9 @@ pgadj_validate(PG_FUNCTION_ARGS)
         r->rd_index->indrelid!=owner || r->rd_index->indnatts!=(role==VERTEX_BIND?2:4)))
         GUARD_ERROR("invalid heap binding");
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
+    if(h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
+       (h.flags && RelationGetNumberOfBlocks(r)!=1+(role==NODE ? node_last(h.flags,h.marker) : 0)))
+        GUARD_ERROR("layout, high water mark or relation length mismatch");
     relation_close(r,NoLock);
     PG_RETURN_INT64((int64)h.nentries);
 }
@@ -250,7 +234,7 @@ pgadj_link(PG_FUNCTION_ARGS)
     PG_RETURN_VOID();
 }
 
-/* Only for the A-stage, one-block, checksummed stores in pg_default.
+/* Only for checksummed members in pg_default. B also checks every fixed page.
  * Inspect using PostgreSQL's storage manager, never by unlinking a path.
  * A catalog serialization lock is mandatory even for candidate discovery. */
 static bool
@@ -263,6 +247,7 @@ unpublished(RelFileNumber fileno,GraphHeader *h)
     Page p=(Page)raw.data;
     bool failed=false;
     TransactionId xid;
+    BlockNumber nb,blk;
     if (!CheckRelationOidLockedByMe(RelationRelationId,ShareRowExclusiveLock,true) ||
         MyDatabaseTableSpace!=DEFAULTTABLESPACE_OID || !DataChecksumsEnabled() ||
         RecoveryInProgress() || XactReadOnly)
@@ -271,7 +256,7 @@ unpublished(RelFileNumber fileno,GraphHeader *h)
         OidIsValid(RelidByRelfilenumber(DEFAULTTABLESPACE_OID,fileno))) return false;
     fake=CreateFakeRelcacheEntry(loc);
     smgr=RelationGetSmgr(fake);
-    if (!smgrexists(smgr,MAIN_FORKNUM) || smgrnblocks(smgr,MAIN_FORKNUM)!=1 ||
+    if (!smgrexists(smgr,MAIN_FORKNUM) || (nb=smgrnblocks(smgr,MAIN_FORKNUM))==0 ||
         smgrexists(smgr,INIT_FORKNUM) || smgrexists(smgr,FSM_FORKNUM) ||
         smgrexists(smgr,VISIBILITYMAP_FORKNUM)){
         FreeFakeRelcacheEntry(fake);
@@ -280,8 +265,8 @@ unpublished(RelFileNumber fileno,GraphHeader *h)
     smgrread(smgr,MAIN_FORKNUM,0,raw.data);
     FreeFakeRelcacheEntry(fake);
     memcpy(h,header(p),sizeof(*h));
-    if(memcmp((char *)p+GRAPH_HEADER_BYTES,&layout_a,sizeof(layout_a))!=0 ||
-       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT || h->stage!=0x080a0001 ||
+    if(!valid_layout(p,h) ||
+       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT ||
        h->kind!=META_PAGE || h->role<NODE || h->role>EDGE_BIND ||
        h->system_id!=GetSystemIdentifier() || h->db!=MyDatabaseId ||
        h->space!=loc.spcOid || h->fileno!=fileno || h->block ||
@@ -300,20 +285,36 @@ unpublished(RelFileNumber fileno,GraphHeader *h)
        U64FromFullTransactionId(ReadNextFullTransactionId())-h->creator_xid>100000 ||
        TransactionIdIsInProgress(xid) || TransactionIdDidCommit(xid))
         return false;
+    if(!h->flags || h->role!=NODE) return nb==1;
+    if(h->marker>PG_INT64_MAX || (h->flags==C32 && h->marker>PG_UINT32_MAX) ||
+       (h->marker && h->marker/((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[h->flags].node_width)>=MaxBlockNumber) ||
+       nb!=1+node_last(h->flags,h->marker)) return false;
+    fake=CreateFakeRelcacheEntry(loc);
+    smgr=RelationGetSmgr(fake);
+    for(blk=1;blk<nb;blk++){
+        CHECK_FOR_INTERRUPTS();
+        smgrread(smgr,MAIN_FORKNUM,blk,raw.data);
+        if(!PageIsVerified(p,blk,0,&failed) || failed || !node_identity(p,h,blk,(Oid)h->nentries)){
+            FreeFakeRelcacheEntry(fake);
+            return false;
+        }
+    }
+    FreeFakeRelcacheEntry(fake);
     return true;
 }
 PG_FUNCTION_INFO_V1(pgadj_orphan_info);
 Datum pgadj_orphan_info(PG_FUNCTION_ARGS)
 {
     GraphHeader h;
-    Datum data[4];
+    Datum data[5];
     admin_only();
     if(!unpublished(PG_GETARG_OID(0),&h)) PG_RETURN_NULL();
     data[0]=Int64GetDatum(h.graph);
     data[1]=Int64GetDatum(h.generation);
     data[2]=Int64GetDatum(h.creator_xid);
     data[3]=Int64GetDatum(h.role);
-    PG_RETURN_ARRAYTYPE_P(construct_array_builtin(data,4,INT8OID));
+    data[4]=Int64GetDatum(h.flags);
+    PG_RETURN_ARRAYTYPE_P(construct_array_builtin(data,5,INT8OID));
 }
 PG_FUNCTION_INFO_V1(pgadj_retire);
 Datum pgadj_retire(PG_FUNCTION_ARGS)

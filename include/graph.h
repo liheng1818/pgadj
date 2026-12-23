@@ -8,16 +8,62 @@
 #include "access/relation.h"
 #include "commands/defrem.h"
 #if PG_VERSION_NUM < 180000 || PG_VERSION_NUM >= 190000 || BLCKSZ != 8192
-#error "pgadj 0.8-A requires PostgreSQL 18 with 8 KiB blocks"
+#error "pgadj 0.8 requires PostgreSQL 18 with 8 KiB blocks"
 #endif
 enum GraphRole { NODE=1, RXD=2, DENSE=3, VERTEX_BIND=4, EDGE_BIND=5 };
-enum GraphPageKind { META_PAGE=1, TEST_BOUNDARY_PAGE=250 };
+enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, TEST_BOUNDARY_PAGE=250 };
 #define GRAPH_MAGIC 0x50474138U
 #define GRAPH_FORMAT 1
 #define GRAPH_HEADER_BYTES 128
 #define GUARD_ERROR(msg) ereport(ERROR,(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),errmsg("pgadj: %s",msg)))
 static inline void admin_only(void) {
-    if (!superuser()) ereport(ERROR,(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),errmsg("pgadj A requires a test administrator")));
+    if (!superuser()) ereport(ERROR,(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),errmsg("pgadj requires a test administrator")));
 }
-extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries);
+
+enum LayoutId { CONTROL=0, C32=1, W64=2 };
+typedef struct GraphHeader {
+    uint32 magic;
+    uint16 version;
+    uint8 role;
+    uint8 kind;
+    uint64 generation;
+    uint64 graph;
+    uint32 flags;
+    uint32 count;
+    uint32 block;
+    uint32 pagesize;
+    uint32 owner;
+    uint32 self;
+    uint64 nentries;
+    uint64 marker;
+    uint64 system_id;
+    uint64 creator_xid;
+    uint32 db;
+    uint32 space;
+    uint32 fileno;
+    uint32 stage;
+    uint8 reserved[8];
+} GraphHeader;
+StaticAssertDecl(SizeOfPageHeaderData == 24, "PG header");
+StaticAssertDecl(sizeof(GraphHeader) == 104, "graph header");
+StaticAssertDecl(offsetof(GraphHeader, generation)==8 && offsetof(GraphHeader, flags)==24, "header offsets");
+typedef struct GraphLayout {
+    uint16 layout_id, node_width, edge_width, key_width;
+    uint32 block_bytes, sparse_budget, coverage_hash, free_hint;
+} GraphLayout;
+StaticAssertDecl(sizeof(GraphLayout)==24, "layout descriptor");
+static inline GraphHeader *header(Page p) {
+    return (GraphHeader *) ((char *)p + SizeOfPageHeaderData);
+}
+
+extern const GraphLayout layouts[3];
+extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid);
+extern void write_page(Relation r,BlockNumber blk,const GraphHeader *h);
+extern GraphHeader check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner);
+extern Relation open_part(Oid id,int role,LOCKMODE mode);
+extern bool node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap);
+extern BlockNumber node_last(int layout,int64 maxvid);
+struct IndexInfo;
+extern double graph_build_nodes(Relation t, Relation i,struct IndexInfo *info, Oid node, int64 graph, int64 gen,
+                                int role,int layout,Oid vertex,uint64 *roots);
 #endif

@@ -1,0 +1,502 @@
+/* pgadj 0.8-B. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
+#include "graph.h"
+#include "nodes/execnodes.h"
+#include "access/table.h"
+#include "catalog/pg_am_d.h"
+#include "access/generic_xlog.h"
+#include "access/tableam.h"
+#include "access/htup_details.h"
+#include "catalog/storage.h"
+#include "storage/lmgr.h"
+#include "storage/smgr.h"
+#include "utils/builtins.h"
+#include "utils/fmgrprotos.h"
+#include "utils/lsyscache.h"
+#include "utils/snapmgr.h"
+#ifdef PGADJ_TEST
+#include "utils/guc.h"
+#endif
+
+#define INLINE_MAX 3
+#define X1_BYTES 32
+#define BITMAP_BYTES 16
+#define MAP_POS (BLCKSZ-BITMAP_BYTES)
+#define SLOTS(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[l].node_width)
+StaticAssertDecl(sizeof(ItemPointerData)==6, "TID encoding");
+StaticAssertDecl(GRAPH_HEADER_BYTES+100*80<=MAP_POS && GRAPH_HEADER_BYTES+77*104<=MAP_POS,"bitmap overlaps slots");
+StaticAssertDecl(X1_BYTES+3*16==80 && X1_BYTES+3*24==104,"record widths");
+
+typedef struct Address { BlockNumber blk; unsigned slot,off; } Address;
+typedef struct Adj {
+    uint64 neighbor,eid;
+    ItemPointerData root;
+    uint16 td;
+} Adj;
+/* Scratch structs are never copied to disk. */
+typedef struct Record {
+    ItemPointerData root;
+    uint16 label;
+    unsigned n;
+    Adj edges[INLINE_MAX];
+} Record;
+typedef struct Builder {
+    Relation store;
+    GraphHeader meta;
+    uint64 roots;
+    int role;
+    Oid vertex;
+} Builder;
+
+static void
+check_id(int layout,int64 id)
+{
+    if((layout!=C32 && layout!=W64) || id<=0 || (layout==C32 && id>PG_UINT32_MAX))
+        GUARD_ERROR("ID outside the selected layout");
+}
+
+static Address
+address(int layout,int64 vid)
+{
+    uint64 blk;
+    Address a;
+    check_id(layout,vid);
+    blk=1+(uint64)vid/SLOTS(layout);
+    if(blk>MaxBlockNumber) GUARD_ERROR("VID exceeds PostgreSQL block address space");
+    a.blk=(BlockNumber)blk;
+    a.slot=vid%SLOTS(layout);
+    a.off=GRAPH_HEADER_BYTES+a.slot*layouts[layout].node_width;
+    if(a.off+layouts[layout].node_width>MAP_POS) GUARD_ERROR("bad slot offset");
+    return a;
+}
+
+BlockNumber
+node_last(int layout,int64 maxvid)
+{
+    return maxvid==0 ? 0 : address(layout,maxvid).blk;
+}
+
+static Datum
+as_json(StringInfo s)
+{
+    return DirectFunctionCall1(jsonb_in,CStringGetDatum(s->data));
+}
+PG_FUNCTION_INFO_V1(pgadj_address);
+Datum pgadj_address(PG_FUNCTION_ARGS)
+{
+    int64 vid=PG_GETARG_INT64(0);
+    char *name=text_to_cstring(PG_GETARG_TEXT_PP(1));
+    int layout=!strcmp(name,"C32") ? C32 : !strcmp(name,"W64") ? W64 : CONTROL;
+    Address a=address(layout,vid);
+    StringInfoData s;
+    initStringInfo(&s);
+    appendStringInfo(&s,"{\"block\":%u,\"slot\":%u,\"offset\":%u,\"segment\":%u,"
+        "\"in_segment\":%u,\"file_offset\":" UINT64_FORMAT "}",a.blk,a.slot,a.off,
+        a.blk/RELSEG_SIZE,a.blk%RELSEG_SIZE,(uint64)(a.blk%RELSEG_SIZE)*BLCKSZ+a.off);
+    return as_json(&s);
+}
+
+/* Bytes 0..5 TID, 6..7 label, 8..31 reserved references. Page tail has
+ * one occupancy bit per slot, independent of the TID and of the count. */
+static uint64
+get_id(const char *p,unsigned k)
+{
+    uint32 narrow;
+    uint64 wide;
+    if(k==4){memcpy(&narrow,p,4);return narrow;}
+    memcpy(&wide,p,8);
+    return wide;
+}
+static void
+put_id(char *p,unsigned k,uint64 id)
+{
+    uint32 narrow;
+    if(k==4){
+        if(id>PG_UINT32_MAX) GUARD_ERROR("C32 ID overflow");
+        narrow=(uint32)id;
+        memcpy(p,&narrow,4);
+    }else memcpy(p,&id,8);
+}
+static void
+check_tid(ItemPointer tid)
+{
+    if(!ItemPointerIsValid(tid) || ItemPointerGetBlockNumber(tid)>MaxBlockNumber ||
+       ItemPointerGetOffsetNumber(tid)>MaxHeapTuplesPerPage)
+        GUARD_ERROR("invalid root TID");
+}
+static int
+adj_cmp(Adj *a,Adj *b)
+{
+    if(a->td!=b->td) return a->td<b->td ? -1 : 1;
+    if(a->neighbor!=b->neighbor) return a->neighbor<b->neighbor ? -1 : 1;
+    if(a->eid!=b->eid) return a->eid<b->eid ? -1 : 1;
+    return ItemPointerCompare(&a->root,&b->root);
+}
+
+bool
+node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
+{
+    GraphHeader *h=header(p);
+    PageHeader ph=(PageHeader)p;
+    unsigned i,n=0;
+    unsigned char *map=(unsigned char *)p+MAP_POS;
+    if(!blk || !heap || meta->flags<C32 || meta->flags>W64 ||
+       meta->marker>PG_INT64_MAX || (uint64)(blk-1)*SLOTS(meta->flags)>meta->marker ||
+       PageIsNew(p) || PageGetPageSize(p)!=BLCKSZ || PageGetPageLayoutVersion(p)!=PG_PAGE_LAYOUT_VERSION ||
+       ph->pd_lower!=BLCKSZ || ph->pd_upper!=BLCKSZ || ph->pd_special!=BLCKSZ ||
+       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT || h->stage!=meta->stage ||
+       h->role!=NODE || h->kind!=NODE_PAGE || h->flags!=meta->flags || h->block!=blk ||
+       h->pagesize!=BLCKSZ || h->generation!=meta->generation || h->graph!=meta->graph ||
+       h->owner!=heap || meta->nentries!=heap || h->self!=meta->self || h->marker!=meta->marker ||
+       h->nentries!=(uint64)(blk-1)*SLOTS(meta->flags) || h->system_id!=meta->system_id ||
+       h->db!=meta->db || h->space!=meta->space || h->fileno!=meta->fileno ||
+       h->creator_xid!=meta->creator_xid || h->count>SLOTS(meta->flags)) return false;
+    for(i=0;i<BITMAP_BYTES;i++){
+        unsigned bits=map[i];
+        unsigned last=Min(h->nentries+SLOTS(meta->flags),h->marker+1)-h->nentries;
+        unsigned allowed=i*8>=last ? 0 : (1U<<Min(8U,last-i*8))-1;
+        if(bits & ~allowed) return false;
+        while(bits){bits&=bits-1;n++;}
+    }
+    return n==h->count && (blk!=1 || !(map[0]&1));
+}
+
+static bool
+decode(Page p,Address a,int layout,Record *rec)
+{
+    static const char zero[104]={0};
+    const GraphLayout *l=&layouts[layout];
+    const char *r=(const char *)p+a.off;
+    unsigned i,k=l->key_width;
+    if(!(((unsigned char *)p)[MAP_POS+a.slot/8] & (1u<<(a.slot%8)))){
+        if(memcmp(r,zero,l->node_width)) GUARD_ERROR("nonzero data in empty slot");
+        return false;
+    }
+    memcpy(&rec->root,r,6);
+    check_tid(&rec->root);
+    memcpy(&rec->label,r+6,2);
+    if(!rec->label || memcmp(r+8,zero,24)) GUARD_ERROR("invalid label or unsupported external reference");
+    rec->n=0;
+    for(i=0;i<INLINE_MAX;i++){
+        const char *q=r+X1_BYTES+i*l->edge_width;
+        Adj *e=&rec->edges[i];
+        if(!memcmp(q,zero,l->edge_width)) continue;
+        memcpy(&e->td,q+2*k+6,2);
+        memcpy(&e->root,q+2*k,6);
+        e->neighbor=get_id(q,k);
+        e->eid=get_id(q+k,k);
+        check_tid(&e->root);
+        check_id(layout,e->neighbor);
+        check_id(layout,e->eid);
+        if(e->td<2 || rec->n!=i || e->neighbor>header(p)->marker ||
+           (i && adj_cmp(e-1,e)>=0)) GUARD_ERROR("invalid or unsorted Inline entry");
+        rec->n++;
+    }
+    return true;
+}
+
+static void
+write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Adj *entry)
+{
+    int layout=ctx->meta.flags;
+    Address a=address(layout,vid);
+    const GraphLayout *l=&layouts[layout];
+    unsigned k=l->key_width;
+    Record rec;
+    GenericXLogState *wal;
+    Buffer b;
+    Page p;
+    char *r;
+    bool found;
+    if(vid>ctx->meta.marker) GUARD_ERROR("endpoint beyond high water mark");
+    b=ReadBuffer(ctx->store,a.blk);
+    LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+    p=BufferGetPage(b);
+    if(!node_identity(p,&ctx->meta,a.blk,ctx->vertex)) GUARD_ERROR("invalid node page during build");
+    found=decode(p,a,layout,&rec);
+    if(entry && !found) GUARD_ERROR("edge endpoint is missing");
+    if(!entry && found) GUARD_ERROR("duplicate vertex root");
+    if(entry && rec.n==INLINE_MAX) GUARD_ERROR("Inline capacity exceeded; Relationship XD is required");
+    wal=GenericXLogStart(ctx->store);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    r=(char *)p+a.off;
+    if(!entry){
+        memcpy(r,root,6);
+        memcpy(r+6,&label,2);
+        ((unsigned char *)p)[MAP_POS+a.slot/8]|=1u<<(a.slot%8);
+        header(p)->count++;
+    }else{
+        unsigned pos=0;
+        char *q;
+        while(pos<rec.n && adj_cmp(&rec.edges[pos],entry)<0) pos++;
+        q=r+X1_BYTES+pos*l->edge_width;
+        memmove(q+l->edge_width,q,(rec.n-pos)*l->edge_width);
+        put_id(q,k,entry->neighbor);
+        put_id(q+k,k,entry->eid);
+        memcpy(q+2*k,&entry->root,6);
+        memcpy(q+2*k+6,&entry->td,2);
+    }
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+}
+
+/* Build exclusively in a fresh, unpublished relation. PostgreSQL abort
+ * discards the entire relation even if the second endpoint fails. */
+static void
+visit_root(Relation index,ItemPointer tid,Datum *v,bool *nulls,bool live,void *arg)
+{
+    Builder *ctx=arg;
+    int i;
+    if(!live) return;
+    for(i=0;i<(ctx->role==VERTEX_BIND ? 2 : 4);i++)
+        if(nulls[i]) GUARD_ERROR("null graph key");
+    check_tid(tid);
+    if(ctx->role==VERTEX_BIND){
+        int label=DatumGetInt32(v[1]);
+        if(label<1 || label>65535) GUARD_ERROR("label_id must be 1..65535");
+        write_slot(ctx,DatumGetInt64(v[0]),tid,label,NULL);
+    }else{
+        int64 src=DatumGetInt64(v[0]),dst=DatumGetInt64(v[1]);
+        int64 eid=DatumGetInt64(v[2]);
+        int type=DatumGetInt32(v[3]);
+        Adj edge;
+        check_id(ctx->meta.flags,src);
+        check_id(ctx->meta.flags,dst);
+        check_id(ctx->meta.flags,eid);
+        if(type<1 || type>32767) GUARD_ERROR("type_id must be 1..32767");
+        edge=(Adj){dst,eid,*tid,type<<1};
+        write_slot(ctx,src,NULL,0,&edge);
+        edge.neighbor=src;
+        edge.td|=1;
+        write_slot(ctx,dst,NULL,0,&edge);
+    }
+    ctx->roots++;
+}
+
+static void
+allocate_nodes(Builder *ctx)
+{
+    Relation r=ctx->store;
+    GraphHeader h=ctx->meta;
+    BlockNumber blk,last=node_last(h.flags,h.marker);
+    if(RelationGetNumberOfBlocks(r)!=1) GUARD_ERROR("refusing to overwrite existing data pages");
+    h.kind=NODE_PAGE;
+    h.owner=ctx->vertex;
+#ifdef PGADJ_TEST
+    /* Only the 7 published address vectors. PG itself creates the segment
+     * files. No uninitialized block is interpreted as a valid graph page. */
+    if(h.marker==13500045 && GetConfigOptionByName("pgadj.sparse_vectors",NULL,true) &&
+       !strcmp(GetConfigOptionByName("pgadj.sparse_vectors",NULL,true),"on")){
+        BlockNumber points[]={1,2,RELSEG_SIZE-1,RELSEG_SIZE,last};
+        PGAlignedBlock zero;
+        unsigned i;
+        memset(zero.data,0,BLCKSZ);
+        LockRelationForExtension(r,ExclusiveLock);
+        for(i=0;i<lengthof(points);i++){
+            h.block=points[i];
+            h.nentries=(uint64)(h.block-1)*SLOTS(h.flags);
+            smgrextend(RelationGetSmgr(r),MAIN_FORKNUM,h.block,zero.data,false);
+            write_page(r,h.block,&h);
+        }
+        UnlockRelationForExtension(r,ExclusiveLock);
+        return;
+    }
+#endif
+    for(blk=1;blk<=last;blk++){
+        CHECK_FOR_INTERRUPTS();
+        h.block=blk;
+        h.nentries=(uint64)(blk-1)*SLOTS(h.flags);
+        write_page(r,P_NEW,&h);
+    }
+}
+
+double
+graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int64 gen,
+                  int role,int layout,Oid vertex,uint64 *roots)
+{
+    Builder ctx={0};
+    double scanned;
+    ctx.store=open_part(node,NODE,AccessExclusiveLock);
+    ctx.meta=check_page(ctx.store,0,graph,gen,NODE,InvalidOid);
+    ctx.role=role;
+    ctx.vertex=vertex;
+    if(ctx.store->rd_createSubid==InvalidSubTransactionId || ctx.meta.flags!=layout ||
+       ctx.meta.nentries!=vertex || (role==VERTEX_BIND && RelationGetRelid(t)!=vertex))
+        GUARD_ERROR("expected a fresh Node Store bound to this vertex heap");
+    if(role==VERTEX_BIND) allocate_nodes(&ctx);
+    scanned=table_index_build_scan(t,i,info,true,true,visit_root,&ctx,NULL);
+    relation_close(ctx.store,NoLock);
+    *roots=ctx.roots;
+    return scanned;
+}
+
+/* Visibility belongs to the heap. Copy the root because HOT can change it.
+ * No heap access, tuple deformation, or JSON conversion under a page lock. */
+static ItemPointerData
+visible_root(Relation heap,ItemPointerData root,Record *rec,int64 vid,Adj *edge)
+{
+    struct IndexFetchTableData *scan;
+    TupleTableSlot *slot;
+    ItemPointerData visible;
+    bool again=false,dead=false;
+    const char *cols[]={"vid","label_id","src","dst","eid","type_id"};
+    int64 expected[6]={vid,rec->label,0,0,0,0};
+    int j;
+    if(edge){
+        expected[2]=(edge->td&1) ? edge->neighbor : vid;
+        expected[3]=(edge->td&1) ? vid : edge->neighbor;
+        expected[4]=edge->eid;
+        expected[5]=edge->td>>1;
+    }
+    if(ItemPointerGetBlockNumber(&root)>=RelationGetNumberOfBlocks(heap))
+        GUARD_ERROR("root outside heap");
+    scan=table_index_fetch_begin(heap);
+    slot=table_slot_create(heap,NULL);
+    if(!table_index_fetch_tuple(scan,&root,GetActiveSnapshot(),slot,&again,&dead) || again || dead)
+        GUARD_ERROR("frozen graph root is not uniquely visible");
+    visible=slot->tts_tid;
+    for(j=edge ? 2 : 0;j<(edge ? 6 : 2);j++){
+        bool null;
+        AttrNumber a=get_attnum(RelationGetRelid(heap),cols[j]);
+        Datum d;
+        if(a<=0 || TupleDescAttr(RelationGetDescr(heap),a-1)->atttypid!=
+           ((j==1 || j==5) ? INT4OID : INT8OID)) GUARD_ERROR("unexpected heap key type");
+        d=slot_getattr(slot,a,&null);
+        if(null || (j==1 || j==5 ? DatumGetInt32(d) : DatumGetInt64(d))!=expected[j])
+            GUARD_ERROR("root points to a different heap key");
+    }
+    ExecDropSingleTupleTableSlot(slot);
+    table_index_fetch_end(scan);
+    return visible;
+}
+
+static void
+append_tids(StringInfo s,ItemPointer root,ItemPointer visible)
+{
+    appendStringInfo(s,",\"root_tid\":\"(%u,%u)\",\"visible_tid\":\"(%u,%u)\"",
+                     ItemPointerGetBlockNumber(root),ItemPointerGetOffsetNumber(root),
+                     ItemPointerGetBlockNumber(visible),ItemPointerGetOffsetNumber(visible));
+}
+
+PG_FUNCTION_INFO_V1(pgadj_read_node);
+Datum pgadj_read_node(PG_FUNCTION_ARGS)
+{
+    Oid vertex=PG_GETARG_OID(3),edge=PG_GETARG_OID(4);
+    int layout=PG_GETARG_INT32(5);
+    int64 vid=PG_GETARG_INT64(6);
+    Relation r,v,e;
+    Address a;
+    GraphHeader meta;
+    Buffer b;
+    Record rec;
+    bool found;
+    ItemPointerData visible;
+    unsigned i;
+    StringInfoData s;
+    admin_only();
+    a=address(layout,vid);
+    r=open_part(PG_GETARG_OID(0),NODE,AccessShareLock);
+    meta=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),NODE,InvalidOid);
+    if(meta.flags!=layout || meta.nentries!=vertex || meta.marker!=PG_GETARG_INT64(7) ||
+       RelationGetNumberOfBlocks(r)!=1+node_last(layout,meta.marker))
+        GUARD_ERROR("wrong node binding or truncated store");
+    if(vid>meta.marker){
+        relation_close(r,NoLock);
+        PG_RETURN_NULL();
+    }
+    b=ReadBuffer(r,a.blk);
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    if(!node_identity(BufferGetPage(b),&meta,a.blk,vertex))
+        GUARD_ERROR("node identity, format or occupancy mismatch");
+    found=decode(BufferGetPage(b),a,layout,&rec);
+    UnlockReleaseBuffer(b);
+    relation_close(r,NoLock);
+    if(!found) PG_RETURN_NULL();
+
+    v=table_open(vertex,AccessShareLock);
+    e=table_open(edge,AccessShareLock);
+    if(v->rd_rel->relam!=HEAP_TABLE_AM_OID || e->rd_rel->relam!=HEAP_TABLE_AM_OID)
+        GUARD_ERROR("expected heap tables");
+    visible=visible_root(v,rec.root,&rec,vid,NULL);
+    initStringInfo(&s);
+    appendStringInfo(&s,"{\"vid\":" INT64_FORMAT ",\"block\":%u,\"slot\":%u,\"offset\":%u,\"label_id\":%u",
+                     vid,a.blk,a.slot,a.off,rec.label);
+    append_tids(&s,&rec.root,&visible);
+    appendStringInfoString(&s,",\"edges\":[");
+    for(i=0;i<rec.n;i++){
+        Adj *d=&rec.edges[i];
+        visible=visible_root(e,d->root,&rec,vid,d);
+        appendStringInfo(&s,"%s{\"neighbor\":" UINT64_FORMAT ",\"eid\":" UINT64_FORMAT
+                         ",\"type_id\":%u,\"dir\":\"%s\"",i ? "," : "",
+                         d->neighbor,d->eid,d->td>>1,d->td&1 ? "IN" : "OUT");
+        append_tids(&s,&d->root,&visible);
+        appendStringInfoChar(&s,'}');
+    }
+    appendStringInfoString(&s,"]}");
+    table_close(e,NoLock);
+    table_close(v,NoLock);
+    return as_json(&s);
+}
+
+#ifdef PGADJ_TEST
+/* Only in a newly built, disposable generation inside a test transaction. */
+PG_FUNCTION_INFO_V1(pgadj_test_fault);
+Datum pgadj_test_fault(PG_FUNCTION_ARGS)
+{
+    Relation r;
+    Buffer b;
+    GenericXLogState *wal;
+    Page p;
+    GraphHeader *h;
+    int fault=PG_GETARG_INT32(1);
+    admin_only();
+    r=open_part(PG_GETARG_OID(0),NODE,AccessExclusiveLock);
+    if(r->rd_createSubid==InvalidSubTransactionId || RelationGetNumberOfBlocks(r)<2)
+        GUARD_ERROR("faults require an unpublished fixture");
+    if(fault==10){
+        RelationTruncate(r,1);
+    }else{
+        b=ReadBuffer(r,1);
+        LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+        wal=GenericXLogStart(r);
+        p=GenericXLogRegisterBuffer(wal,b,0);
+        h=header(p);
+        if(h->flags!=C32 || h->kind!=NODE_PAGE) GUARD_ERROR("wrong fault fixture");
+        switch(fault){
+            case 1: h->version=0; break;
+            case 2: h->generation++; break;
+            case 3: h->role=RXD; break;
+            case 4: h->owner++; break;
+            case 5: h->block++; break;
+            case 6: h->count=101; break;
+            case 7: h->flags=W64; break;
+            case 8: memset((char *)p+128+80,0,80); break;
+            case 9: ((PageHeader)p)->pd_lower=128; break;
+            case 11: memcpy((char *)p+128+80,(char *)p+128+160,6); break;
+            case 12: ((char *)p)[128+80+16]=1; break;
+            default: GUARD_ERROR("unexpected test fault");
+        }
+        GenericXLogFinish(wal);
+        UnlockReleaseBuffer(b);
+    }
+    relation_close(r,NoLock);
+    PG_RETURN_VOID();
+}
+#endif
+
+PG_FUNCTION_INFO_V1(pgadj_check_span);
+Datum pgadj_check_span(PG_FUNCTION_ARGS)
+{
+    int layout=PG_GETARG_INT32(0);
+    int64 maxvid=PG_GETARG_INT64(1), n=PG_GETARG_INT64(2);
+    admin_only();
+    if(n==0 && maxvid==0) PG_RETURN_VOID();
+    (void)address(layout,maxvid);
+#ifdef PGADJ_TEST
+    if(maxvid==13500045 && GetConfigOptionByName("pgadj.sparse_vectors",NULL,true) &&
+       !strcmp(GetConfigOptionByName("pgadj.sparse_vectors",NULL,true),"on"))
+        PG_RETURN_VOID();
+#endif
+    if(n<1 || (uint64)maxvid>65536+4*(uint64)n)
+        GUARD_ERROR("VID span too sparse; remap the internal IDs");
+    PG_RETURN_VOID();
+}

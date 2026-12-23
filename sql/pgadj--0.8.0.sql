@@ -1,4 +1,4 @@
--- pgadj stage A. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage B. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -12,19 +12,26 @@ AS OPERATOR 1 pg_catalog.= (bigint,bigint);
 CREATE OPERATOR CLASS pgadj.int4_ops DEFAULT FOR TYPE integer USING pgadj_bind
 AS OPERATOR 1 pg_catalog.= (integer,integer);
 
-CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer) RETURNS void
+CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer,int,bigint,oid) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_initialize' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj._link(oid,oid,oid) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_link' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid) RETURNS bigint
+CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint) RETURNS bigint
 AS 'MODULE_PATHNAME','pgadj_validate' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer) RETURNS oid
+CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid) RETURNS oid
 AS 'MODULE_PATHNAME','pgadj_make_binding' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj.address(bigint,text) RETURNS jsonb
+AS 'MODULE_PATHNAME','pgadj_address' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION pgadj._read_node(oid,bigint,bigint,oid,oid,int,bigint,bigint) RETURNS jsonb
+AS 'MODULE_PATHNAME','pgadj_read_node' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj._check_span(int,bigint,bigint) RETURNS void
+AS 'MODULE_PATHNAME','pgadj_check_span' LANGUAGE C STRICT;
 CREATE SEQUENCE pgadj.ids AS bigint NO CYCLE;
 CREATE TABLE pgadj.registry(
  name text PRIMARY KEY CHECK (name<>''),
  graph_id bigint UNIQUE NOT NULL, generation bigint UNIQUE NOT NULL,
- state text NOT NULL CHECK (state='FROZEN_A'),
+ layout int NOT NULL CHECK(layout BETWEEN 0 AND 2), maxvid bigint NOT NULL CHECK(maxvid>=0),
+ state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_B' END),
  v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
  vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
  file_ids oid[] NOT NULL, signature text NOT NULL
@@ -34,7 +41,7 @@ REVOKE ALL ON TABLE pgadj.registry FROM PUBLIC;
 CREATE FUNCTION pgadj._freeze() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
- RAISE EXCEPTION 'pgadj: graph % is frozen during 0.8-A',TG_ARGV[0] USING ERRCODE='55000';
+ RAISE EXCEPTION 'pgadj: graph % is frozen in the static graph build',TG_ARGV[0] USING ERRCODE='55000';
 END $$;
 
 -- Both base heaps must be locked in the same order on all control paths.
@@ -70,37 +77,71 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
    pg_relation_filenode(r.node),pg_relation_filenode(r.rxd),pg_relation_filenode(r.dense)]
 $$;
 
--- This is the only public read path in A. Every execution reopens all members.
-CREATE FUNCTION pgadj.graph_status(g text) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+-- Reopen all members and check their generation and physical identity.
+-- NULL lookup means status. A nonnull lookup checks the NODE meta directly
+-- in the C reader, so neither the registry nor the meta page is read twice.
+CREATE FUNCTION pgadj._inspect(g text,lookup_vid bigint) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry; vc bigint; ec bigint; n int;
 BEGIN
  SELECT * INTO STRICT r FROM pgadj.registry t WHERE t.name=g;
  PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS SHARE');
- IF r.state<>'FROZEN_A' OR pgadj._signature(r.v,r.e) IS DISTINCT FROM r.signature THEN
+ IF pgadj._signature(r.v,r.e) IS DISTINCT FROM r.signature THEN
    RAISE EXCEPTION 'pgadj: changed heap layout' USING ERRCODE='55000';
  END IF;
  SELECT count(*) INTO n FROM pg_trigger
  WHERE tgrelid IN (r.v,r.e) AND tgname='pgadj_frozen' AND tgenabled='A'
  AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
  IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
- vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v);
- ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e);
- PERFORM pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid);
- PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid);
- PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid);
+ vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
+ ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
+ PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid);
+ PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid);
  IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
     RAISE EXCEPTION 'pgadj: physical file identity changed' USING ERRCODE='55000';
  END IF;
+ IF lookup_vid IS NOT NULL THEN
+   IF r.layout=0 THEN RAISE EXCEPTION 'pgadj: control-only graph' USING ERRCODE='55000'; END IF;
+   RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid);
+ END IF;
+ IF pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid,r.layout,r.maxvid) <>
+    (CASE WHEN r.layout>0 THEN r.v::bigint ELSE 0 END) THEN
+   RAISE EXCEPTION 'pgadj: wrong vertex owner' USING ERRCODE='55000';
+ END IF;
  RETURN jsonb_build_object('graph',g,'id',r.graph_id,'generation',r.generation,
     'state',r.state,'build_vertex_roots',vc,'build_edge_roots',ec,
-    'layout','C32','node_bytes',80,'edge_bytes',16,'coverage',false,
+    'layout',CASE WHEN r.layout=2 THEN 'W64' ELSE 'C32' END,
+    'max_vid',r.maxvid,'node_bytes',CASE WHEN r.layout=2 THEN 104 ELSE 80 END,
+    'edge_bytes',CASE WHEN r.layout=2 THEN 24 ELSE 16 END,'coverage',false,
     'node',r.node::bigint,'rxd',r.rxd::bigint,'dense',r.dense::bigint);
 END $$;
 
-CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint) RETURNS jsonb
+CREATE FUNCTION pgadj.graph_status(g text) RETURNS jsonb
+LANGUAGE sql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+ SELECT pgadj._inspect(g,NULL)
+$$;
+CREATE FUNCTION pgadj.node(g text, vid bigint) RETURNS jsonb
+LANGUAGE sql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+ SELECT pgadj._inspect(g,vid)
+$$;
+
+CREATE FUNCTION pgadj.expand(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
+DECLARE node jsonb;
+BEGIN
+ IF direction IS NULL OR direction NOT IN ('IN','OUT','BOTH') OR kind NOT BETWEEN 1 AND 32767
+    OR vid IS NULL OR g IS NULL THEN RAISE EXCEPTION 'invalid Inline expansion' USING ERRCODE='22023'; END IF;
+ node:=pgadj.node(g,vid);
+ RETURN QUERY SELECT x.* FROM jsonb_to_recordset(node->'edges')
+   AS x(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
+   WHERE (kind IS NULL OR x.type_id=kind)
+     AND (x.dir=direction OR (direction='BOTH' AND (x.neighbor<>vid OR x.dir='OUT')));
+END $$;
+
+CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
-DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int;
+DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint;
 BEGIN
  IF NOT current_setting('is_superuser')::boolean THEN RAISE EXCEPTION 'pgadj administrator required'; END IF;
  IF g IS NULL OR g='' OR h1 IS NULL OR h2 IS NULL THEN RAISE EXCEPTION 'invalid graph'; END IF;
@@ -114,13 +155,32 @@ BEGIN
     OR (attrelid=h2 AND ((attname IN ('eid','src','dst') AND atttypid='int8'::regtype) OR (attname='type_id' AND atttypid='int4'::regtype))));
  IF required<>6 THEN RAISE EXCEPTION 'pgadj: expected non-null vid/label_id and src/dst/eid/type_id'; END IF;
  r.name:=g; r.graph_id:=coalesce(keep_id,nextval('pgadj.ids'));
- r.generation:=nextval('pgadj.ids'); r.state:='FROZEN_A'; r.v:=h1; r.e:=h2;
+ r.generation:=nextval('pgadj.ids'); r.v:=h1; r.e:=h2;
+ r.layout:=CASE fmt WHEN 'A' THEN 0 WHEN 'C32' THEN 1 WHEN 'W64' THEN 2 ELSE -1 END;
+ IF r.layout<0 THEN RAISE EXCEPTION 'invalid layout' USING ERRCODE='22023'; END IF;
+ r.maxvid:=0;
+ r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_B' END;
+ IF r.layout>0 THEN
+   FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
+     IF NOT EXISTS (SELECT FROM pg_index ix JOIN pg_attribute a ON
+        a.attrelid=ix.indrelid AND a.attnum=ix.indkey[0]
+        WHERE ix.indrelid=h AND ix.indisunique AND ix.indisvalid AND ix.indimmediate
+          AND ix.indnkeyatts=1 AND ix.indpred IS NULL AND ix.indexprs IS NULL
+          AND a.attname=(CASE WHEN h=h1 THEN 'vid' ELSE 'eid' END)) THEN
+       RAISE EXCEPTION 'pgadj: expected immediate unique VID and EID keys' USING ERRCODE='55000';
+     END IF;
+   END LOOP;
+   EXECUTE format('SELECT coalesce(max(vid),0),count(*) FROM ONLY %s',h1::regclass) INTO r.maxvid,vc;
+   PERFORM pgadj._check_span(r.layout,r.maxvid,vc);
+ END IF;
  FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
    EXECUTE format('CREATE TRIGGER pgadj_frozen BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION pgadj._freeze(%L)',h::regclass,g);
    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_frozen',h::regclass);
  END LOOP;
- r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4);
- r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5);
+ IF r.layout=0 THEN
+   r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,0::oid,0,0,h1);
+   r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,0::oid,0,0,h1);
+ END IF;
  FOR i IN 1..3 LOOP
    q:=format('pgadj.%I',(ARRAY['node_','rxd_','dense_'])[i]||r.generation);
    EXECUTE format('CREATE TABLE %s (marker bigint) USING pgadj_store',q);
@@ -128,20 +188,30 @@ BEGIN
    EXECUTE format('CREATE TRIGGER pgadj_no_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION pgadj._freeze(%L)',q,g);
    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_no_truncate',q);
    obj:=q::regclass;
-   PERFORM pgadj._initialize(obj,r.graph_id,r.generation,i);
-   PERFORM pgadj._link(obj,r.vi,r.ei);
+   PERFORM pgadj._initialize(obj,r.graph_id,r.generation,i,r.layout,r.maxvid,
+      CASE WHEN r.layout=0 THEN 0::oid ELSE h1 END);
    st:=array_append(st,obj);
  END LOOP;
  r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
+ IF r.layout>0 THEN
+    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1);
+    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1);
+    IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid)<>vc THEN
+       RAISE EXCEPTION 'vertex snapshot changed during build' USING ERRCODE='55000';
+    END IF;
+ END IF;
+ FOREACH obj IN ARRAY st LOOP
+    PERFORM pgadj._link(obj,r.vi,r.ei);
+ END LOOP;
  r.file_ids:=pgadj._files(r);
  r.signature:=pgadj._signature(h1,h2);
  INSERT INTO pgadj.registry SELECT r.*;
  RETURN pgadj.graph_status(g);
 END $$;
 
-CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass) RETURNS jsonb
+CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass,fmt text DEFAULT 'C32') RETURNS jsonb
 LANGUAGE sql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
- SELECT pgadj._build(g,v::oid,e::oid,NULL)
+ SELECT pgadj._build(g,v::oid,e::oid,NULL,fmt)
 $$;
 
 CREATE FUNCTION pgadj.drop_graph_index(g text) RETURNS void
@@ -158,14 +228,15 @@ BEGIN
  EXECUTE format('DROP TRIGGER pgadj_frozen ON %s',r.v::regclass);
  EXECUTE format('DROP TRIGGER pgadj_frozen ON %s',r.e::regclass);
 END $$;
-CREATE FUNCTION pgadj.rebuild_graph(g text) RETURNS jsonb
-LANGUAGE plpgsql STRICT SET search_path=pg_catalog,pgadj AS $$
+CREATE FUNCTION pgadj.rebuild_graph(g text,fmt text DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry;
 BEGIN
  LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
  SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
  PERFORM pgadj.drop_graph_index(g);
- RETURN pgadj._build(g,r.v,r.e,r.graph_id);
+ IF r.layout>0 AND fmt='A' THEN RAISE EXCEPTION 'cannot discard the Node Store' USING ERRCODE='55000'; END IF;
+ RETURN pgadj._build(g,r.v,r.e,r.graph_id,coalesce(fmt,(ARRAY['A','C32','W64'])[r.layout+1]));
 END $$;
 
 -- Reject deletion of any live member, including indirect CASCADE targets.
@@ -238,6 +309,7 @@ BEGIN
      AND NOT EXISTS (SELECT FROM pgadj.registry r WHERE r.generation=m[2] OR x.file_id=ANY(r.file_ids))
    GROUP BY m[1],m[2],m[3]
    HAVING count(*)=count(distinct m[4]) AND bool_or(m[4]=4) AND bool_or(m[4]=5)
+      AND min(m[5])=max(m[5]) AND (min(m[5])=0 OR count(*)=5)
  LOOP
    FOR j IN 1..array_length(item.roles,1) LOOP
      generation_id:=item.gen; file_id:=item.files[j]; kind:=item.roles[j]; scheduled:=apply;
