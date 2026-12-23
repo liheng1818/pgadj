@@ -1,0 +1,39 @@
+normal  redo starts at 0/178F990
+normal  redo done at 0/194D390 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s
+lab  redo starts at 0/1A57200
+lab  redo done at 0/1A86950 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+lab  redo starts at 0/1A99730
+lab  redo done at 0/1AD0910 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s
+lab  redo starts at 0/1B1A760
+lab  redo done at 0/1B56B68 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+lab  redo starts at 0/1B68618
+lab  redo done at 0/1B741E8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+lab  redo starts at 0/1B79BC0
+lab  redo done at 0/1BB02B8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+node  redo starts at 0/1C89A28
+node  redo done at 0/1CEB9A0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+node  redo starts at 0/1CF2720
+node  redo done at 0/1D36D00 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+node  redo starts at 0/1D4A2F0
+node  redo done at 0/1D93730 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+rxd  pgadj sorted incidences=12000 space=Disk kb=520 owner_buffer=12288 owner_spill=0 groups=12 fill=90
+rxd  pgadj sorted incidences=12000 space=Disk kb=520 owner_buffer=12288 owner_spill=0 groups=12 fill=90
+rxd  redo starts at 0/23AE4B8
+rxd  redo done at 0/247DE08 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+rxd  redo starts at 0/2485DA8
+rxd  redo done at 0/2535640 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+rxd  redo starts at 0/2545700
+rxd  redo done at 0/25F2B00 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+dense  redo starts at 0/4E7CFE8
+dense  redo done at 0/4FAEAC8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+dense  redo starts at 0/4FCA440
+dense  redo done at 0/510D8C0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+dense  redo starts at 0/511EB18
+dense  redo done at 0/525DAA8 system usage: CPU: user: 0.00 s, system: 0.01 s, elapsed: 0.01 s
+degree  pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=90
+degree  pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=70
+wide  pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=90
+wide  pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=70
+vm  redo starts at 0/178F990
+vm  redo done at 0/1D28328 system usage: CPU: user: 0.02 s, system: 0.02 s, elapsed: 0.05 s
+vmbench  pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=90

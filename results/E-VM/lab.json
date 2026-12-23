@@ -1,0 +1,788 @@
+{
+  "A01": [
+    {
+      "settings": {
+        "autovacuum": "on",
+        "block_size": "8192",
+        "data_checksums": "on",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "segment_size": "131072",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "synchronous_commit": "on"
+      },
+      "objects": [
+        [
+          16504,
+          "pgadj_v_2",
+          "pgadj_bind",
+          16504,
+          "base/5/16504",
+          8192
+        ],
+        [
+          16505,
+          "pgadj_e_2",
+          "pgadj_bind",
+          16505,
+          "base/5/16505",
+          8192
+        ],
+        [
+          16506,
+          "node_2",
+          "pgadj_store",
+          16506,
+          "base/5/16506",
+          8192
+        ],
+        [
+          16510,
+          "rxd_2",
+          "pgadj_store",
+          16510,
+          "base/5/16510",
+          8192
+        ],
+        [
+          16514,
+          "dense_2",
+          "pgadj_store",
+          16514,
+          "base/5/16514",
+          8192
+        ]
+      ],
+      "bindings": [
+        "16474",
+        "16483",
+        "16504",
+        "16505"
+      ],
+      "status": {
+        "id": 1,
+        "rxd": 16510,
+        "node": 16506,
+        "dense": 16514,
+        "graph": "social",
+        "state": "FROZEN_A",
+        "layout": "C32",
+        "max_vid": 0,
+        "coverage": false,
+        "edge_bytes": 16,
+        "generation": 2,
+        "node_bytes": 80,
+        "build_edge_roots": 1,
+        "build_vertex_roots": 2
+      },
+      "dependencies": 6
+    }
+  ],
+  "A06": [
+    {
+      "command": "select * from pgadj.node_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for schema pgadj"
+    },
+    {
+      "command": "select * from pgadj.rxd_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for schema pgadj"
+    },
+    {
+      "command": "select * from pgadj.dense_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for schema pgadj"
+    },
+    {
+      "command": "select pgadj.graph_status('social')",
+      "sqlstate": "42501",
+      "reason": "permission denied for function graph_status"
+    },
+    {
+      "command": "select * from pgadj.node_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for table node_2"
+    },
+    {
+      "command": "select * from pgadj.rxd_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for table rxd_2"
+    },
+    {
+      "command": "select * from pgadj.dense_2",
+      "sqlstate": "42501",
+      "reason": "permission denied for table dense_2"
+    },
+    {
+      "command": "select * from pgadj.node_2",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "insert into pgadj.node_2 values(42)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "create index on pgadj.node_2(marker)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "select * from pgadj.rxd_2",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "insert into pgadj.rxd_2 values(42)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "create index on pgadj.rxd_2(marker)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "select * from pgadj.dense_2",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "insert into pgadj.dense_2 values(42)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "command": "create index on pgadj.dense_2(marker)",
+      "sqlstate": "0A000",
+      "reason": "pgadj: internal store has no SQL row access"
+    },
+    {
+      "columns": [
+        "store",
+        "manual_vacuum",
+        "manual_analyze",
+        "autovacuum",
+        "autoanalyze"
+      ],
+      "stats": [
+        [
+          "dense_2",
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          "node_2",
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          "rxd_2",
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "worker": [
+        "pgadj maintenance analyze oid=16506 auto=0",
+        "pgadj maintenance vacuum oid=16506 auto=0",
+        "pgadj maintenance analyze oid=16510 auto=0",
+        "pgadj maintenance vacuum oid=16510 auto=0",
+        "pgadj maintenance analyze oid=16514 auto=0",
+        "pgadj maintenance vacuum oid=16514 auto=0",
+        "pgadj maintenance vacuum oid=16510 auto=1",
+        "pgadj maintenance analyze oid=16510 auto=1",
+        "pgadj maintenance vacuum oid=16514 auto=1",
+        "pgadj maintenance analyze oid=16514 auto=1",
+        "pgadj maintenance vacuum oid=16506 auto=1",
+        "pgadj maintenance analyze oid=16506 auto=1"
+      ],
+      "stimulus": "test-only PG stats notification, actual autovacuum workers"
+    }
+  ],
+  "A05": [
+    {
+      "command": "insert into vertex default values",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "update vertex set prop=prop",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "delete from vertex",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "truncate vertex cascade",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "alter table vertex disable trigger all",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "command": "drop trigger pgadj_frozen on vertex",
+      "sqlstate": "55000",
+      "reason": "pgadj: drop the logical graph first"
+    },
+    {
+      "command": "insert into edge default values",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "update edge set type_id=type_id",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "delete from edge",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "truncate edge cascade",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "alter table edge disable trigger all",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "command": "drop trigger pgadj_frozen on edge",
+      "sqlstate": "55000",
+      "reason": "pgadj: drop the logical graph first"
+    },
+    {
+      "command": "update vertex set prop=prop",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "execute checkold",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph page identity or generation mismatch"
+    },
+    {
+      "simulated": "generation=generation+100",
+      "restored": true
+    },
+    {
+      "command": "execute checkold",
+      "sqlstate": "55000",
+      "reason": "pgadj: physical file identity changed"
+    },
+    {
+      "simulated": "node=0",
+      "restored": true
+    },
+    {
+      "command": "execute checkold",
+      "sqlstate": "55000",
+      "reason": "pgadj: physical file identity changed"
+    },
+    {
+      "simulated": "rxd=dense",
+      "restored": true
+    },
+    {
+      "command": "execute checkold",
+      "sqlstate": "55000",
+      "reason": "pgadj: physical file identity changed"
+    },
+    {
+      "simulated": "file_ids[1]=0",
+      "restored": true
+    }
+  ],
+  "A04": [
+    {
+      "command": "reindex index pgadj_v_2",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "command": "reindex index pgadj_e_2",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "command": "reindex table vertex",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "command": "truncate edge",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "cluster vertex using vertex_pkey",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "command": "vacuum full edge",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "command": "drop table vertex cascade",
+      "sqlstate": "55000",
+      "reason": "pgadj: drop the logical graph first"
+    },
+    {
+      "command": "drop table edge cascade",
+      "sqlstate": "55000",
+      "reason": "pgadj: drop the logical graph first"
+    },
+    {
+      "command": "drop table pgadj.node_2 cascade",
+      "sqlstate": "55000",
+      "reason": "pgadj: drop the logical graph first"
+    },
+    {
+      "command": "alter table vertex add column extra int",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "command": "alter table edge rename type_id to kind",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "old": {
+        "id": 1,
+        "rxd": 16510,
+        "node": 16506,
+        "dense": 16514,
+        "graph": "social",
+        "state": "FROZEN_A",
+        "layout": "C32",
+        "max_vid": 0,
+        "coverage": false,
+        "edge_bytes": 16,
+        "generation": 2,
+        "node_bytes": 80,
+        "build_edge_roots": 1,
+        "build_vertex_roots": 2
+      },
+      "new": {
+        "id": 1,
+        "rxd": 16551,
+        "node": 16547,
+        "dense": 16555,
+        "graph": "social",
+        "state": "FROZEN_A",
+        "layout": "C32",
+        "max_vid": 0,
+        "coverage": false,
+        "edge_bytes": 16,
+        "generation": 3,
+        "node_bytes": 80,
+        "build_edge_roots": 1,
+        "build_vertex_roots": 2
+      },
+      "old_prepared_plan_reopened": true
+    }
+  ],
+  "A12": [
+    {
+      "command": "truncate pgadj.node_2",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "alter table pgadj.node_2 disable trigger pgadj_no_truncate",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "command": "truncate pgadj.rxd_2",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "alter table pgadj.rxd_2 disable trigger pgadj_no_truncate",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "command": "truncate pgadj.dense_2",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "alter table pgadj.dense_2 disable trigger pgadj_no_truncate",
+      "sqlstate": "55000",
+      "reason": "pgadj: coordinated graph DDL required"
+    },
+    {
+      "on_disk": [
+        "Checksum operation completed",
+        "Files scanned:   973",
+        "Blocks scanned:  396223",
+        "Bad checksums:  0",
+        "Data checksum version: 1"
+      ],
+      "stores": "three segmented relations still present"
+    }
+  ],
+  "A02": [
+    {
+      "store": "node",
+      "path": "base/5/16547",
+      "sizes": [
+        1073758208,
+        8192,
+        8192
+      ],
+      "marker_sum": 3393216,
+      "allocation": [
+        16384,
+        16384
+      ],
+      "blocks": [
+        131071,
+        131072,
+        131073
+      ],
+      "sparse": true
+    },
+    {
+      "store": "rxd",
+      "path": "base/5/16551",
+      "sizes": [
+        1073758208,
+        1073758208,
+        8192
+      ],
+      "marker_sum": 6393216,
+      "allocation": [
+        16384,
+        16384
+      ],
+      "blocks": [
+        131071,
+        131072,
+        131073
+      ],
+      "sparse": true
+    },
+    {
+      "store": "dense",
+      "path": "base/5/16555",
+      "sizes": [
+        1073758208,
+        1073758208,
+        1073758208
+      ],
+      "marker_sum": 9393216,
+      "allocation": [
+        16384,
+        16384
+      ],
+      "blocks": [
+        131071,
+        131072,
+        131073
+      ],
+      "sparse": true
+    },
+    {
+      "restart": "all nine markers re-read after checkpoint and server restart"
+    },
+    {
+      "reclaimed": true
+    }
+  ],
+  "A07": [
+    {
+      "command": "select pgadj.rebuild_graph('social')",
+      "sqlstate": "55P03",
+      "reason": "canceling statement due to lock timeout"
+    },
+    {
+      "held_generation": 4,
+      "after_commit": 5,
+      "writer": "blocked then succeeded"
+    }
+  ],
+  "A08": [
+    {
+      "command": "select pgadj.create_graph_index('duplicate','vertex','edge')",
+      "sqlstate": "P0001",
+      "reason": "pgadj: graph or heap is already bound"
+    },
+    {
+      "command": "create index rogue on vertex using pgadj_bind(vid,label_id)",
+      "sqlstate": "55000",
+      "reason": "pgadj: build or REINDEX requires coordinated graph rebuild"
+    },
+    {
+      "subtransaction": "rebuild rolled back",
+      "heap_vacuum": "unchanged",
+      "old": 5
+    },
+    {
+      "extension_cleanup": "complete"
+    }
+  ],
+  "A03": [
+    {
+      "rollback": "select pgadj.rebuild_graph('social')",
+      "state": "same generation"
+    },
+    {
+      "rollback": "select pgadj.drop_graph_index('social')",
+      "state": "same generation"
+    },
+    {
+      "rollback": "create",
+      "removed": 5
+    },
+    {
+      "crash": "partial",
+      "wait_event": [
+        "active",
+        "PgSleep"
+      ],
+      "redo": [
+        "redo starts at 0/1A57200",
+        "redo done at 0/1A86950 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "restored": null,
+      "unpublished_files": 4,
+      "remaining_after_checkpoint": {
+        "16648": 8192,
+        "16650": 8192,
+        "16649": 8192
+      }
+    },
+    {
+      "crash": "create",
+      "wait_event": [
+        "active",
+        "PgSleep"
+      ],
+      "redo": [
+        "redo starts at 0/1A99730",
+        "redo done at 0/1AD0910 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s"
+      ],
+      "restored": null,
+      "unpublished_files": 5,
+      "remaining_after_checkpoint": {
+        "24760": 8192,
+        "24756": 8192,
+        "24754": 8192,
+        "24764": 8192,
+        "24755": 8192
+      }
+    },
+    {
+      "crash": "replace",
+      "wait_event": [
+        "active",
+        "PgSleep"
+      ],
+      "redo": [
+        "redo starts at 0/1B1A760",
+        "redo done at 0/1B56B68 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "restored": 77,
+      "unpublished_files": 5,
+      "remaining_after_checkpoint": {
+        "32963": 8192,
+        "32968": 8192,
+        "32972": 8192,
+        "32964": 8192,
+        "32962": 8192
+      }
+    },
+    {
+      "crash": "drop",
+      "wait_event": [
+        "idle in transaction",
+        "ClientRead"
+      ],
+      "redo": [
+        "redo starts at 0/1B68618",
+        "redo done at 0/1B741E8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "restored": 77,
+      "unpublished_files": 0,
+      "remaining_after_checkpoint": {}
+    },
+    {
+      "crash": "after coordinated commit",
+      "redo": [
+        "redo starts at 0/1B79BC0",
+        "redo done at 0/1BB02B8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "recovered": {
+        "id": 76,
+        "rxd": 41144,
+        "node": 41140,
+        "dense": 41148,
+        "graph": "social",
+        "state": "FROZEN_A",
+        "layout": "C32",
+        "max_vid": 0,
+        "coverage": false,
+        "edge_bytes": 16,
+        "generation": 111,
+        "node_bytes": 80,
+        "build_edge_roots": 1,
+        "build_vertex_roots": 2
+      }
+    },
+    {
+      "drop": "all five objects gone; both heaps writable"
+    }
+  ],
+  "A09": [
+    {
+      "stage": "partial",
+      "dry_run": [
+        [
+          11,
+          16650,
+          1,
+          false
+        ],
+        [
+          11,
+          16648,
+          4,
+          false
+        ],
+        [
+          11,
+          16649,
+          5,
+          false
+        ]
+      ]
+    },
+    {
+      "stage": "partial",
+      "rollback_preserves": true,
+      "reclaimed": 3,
+      "repeat": 0
+    },
+    {
+      "stage": "create",
+      "dry_run": [
+        [
+          44,
+          24756,
+          1,
+          false
+        ],
+        [
+          44,
+          24760,
+          2,
+          false
+        ],
+        [
+          44,
+          24764,
+          3,
+          false
+        ],
+        [
+          44,
+          24754,
+          4,
+          false
+        ],
+        [
+          44,
+          24755,
+          5,
+          false
+        ]
+      ]
+    },
+    {
+      "stage": "create",
+      "rollback_preserves": true,
+      "reclaimed": 5,
+      "repeat": 0
+    },
+    {
+      "stage": "replace",
+      "dry_run": [
+        [
+          78,
+          32964,
+          1,
+          false
+        ],
+        [
+          78,
+          32968,
+          2,
+          false
+        ],
+        [
+          78,
+          32972,
+          3,
+          false
+        ],
+        [
+          78,
+          32962,
+          4,
+          false
+        ],
+        [
+          78,
+          32963,
+          5,
+          false
+        ]
+      ]
+    },
+    {
+      "stage": "replace",
+      "rollback_preserves": true,
+      "reclaimed": 5,
+      "repeat": 0
+    }
+  ],
+  "A10": [
+    {
+      "other_heap_left_untouched": true,
+      "partial_build_files": 3
+    },
+    {
+      "command": "select * from pgadj.recover_unpublished(true)",
+      "sqlstate": "55000",
+      "reason": "pgadj recovery requires an offline maintenance window"
+    },
+    {
+      "command": "select * from pgadj.recover_unpublished(true)",
+      "sqlstate": "42501",
+      "reason": "permission denied for function recover_unpublished"
+    }
+  ]
+}

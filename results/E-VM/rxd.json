@@ -1,0 +1,814 @@
+{
+  "C01": [
+    {
+      "settings": {
+        "autovacuum": "on",
+        "block_size": "8192",
+        "data_checksums": "on",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "segment_size": "131072",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "synchronous_commit": "on"
+      }
+    },
+    {
+      "layout": "C32",
+      "threshold": [
+        3,
+        4
+      ],
+      "cases": [
+        [
+          120,
+          128,
+          120,
+          0
+        ],
+        [
+          128,
+          128,
+          128,
+          0
+        ],
+        [
+          136,
+          192,
+          136,
+          0
+        ],
+        [
+          184,
+          192,
+          184,
+          0
+        ],
+        [
+          192,
+          192,
+          192,
+          0
+        ],
+        [
+          200,
+          256,
+          200,
+          0
+        ],
+        [
+          248,
+          256,
+          248,
+          0
+        ],
+        [
+          256,
+          256,
+          256,
+          0
+        ],
+        [
+          264,
+          384,
+          264,
+          0
+        ],
+        [
+          376,
+          384,
+          376,
+          0
+        ],
+        [
+          384,
+          384,
+          384,
+          0
+        ],
+        [
+          392,
+          512,
+          392,
+          0
+        ],
+        [
+          504,
+          512,
+          504,
+          0
+        ],
+        [
+          512,
+          512,
+          512,
+          0
+        ],
+        [
+          520,
+          768,
+          520,
+          0
+        ],
+        [
+          760,
+          768,
+          760,
+          0
+        ],
+        [
+          768,
+          768,
+          768,
+          0
+        ],
+        [
+          776,
+          1024,
+          776,
+          0
+        ],
+        [
+          1016,
+          1024,
+          1016,
+          0
+        ],
+        [
+          1024,
+          1024,
+          1024,
+          0
+        ],
+        [
+          1032,
+          1536,
+          1032,
+          0
+        ],
+        [
+          1528,
+          1536,
+          1528,
+          0
+        ],
+        [
+          1536,
+          1536,
+          1536,
+          0
+        ],
+        [
+          1544,
+          2048,
+          1544,
+          0
+        ],
+        [
+          2040,
+          2048,
+          2040,
+          0
+        ],
+        [
+          2048,
+          2048,
+          2048,
+          0
+        ],
+        [
+          2056,
+          2048,
+          2032,
+          1
+        ]
+      ],
+      "columns": [
+        "input_bytes",
+        "slot",
+        "used",
+        "dense_groups"
+      ],
+      "sizes": [
+        90112,
+        90112,
+        24576
+      ]
+    },
+    {
+      "layout": "W64",
+      "threshold": [
+        3,
+        4
+      ],
+      "cases": [
+        [
+          120,
+          128,
+          120,
+          0
+        ],
+        [
+          128,
+          128,
+          128,
+          0
+        ],
+        [
+          136,
+          192,
+          136,
+          0
+        ],
+        [
+          184,
+          192,
+          184,
+          0
+        ],
+        [
+          192,
+          192,
+          192,
+          0
+        ],
+        [
+          200,
+          256,
+          200,
+          0
+        ],
+        [
+          248,
+          256,
+          248,
+          0
+        ],
+        [
+          256,
+          256,
+          256,
+          0
+        ],
+        [
+          264,
+          384,
+          264,
+          0
+        ],
+        [
+          376,
+          384,
+          376,
+          0
+        ],
+        [
+          384,
+          384,
+          384,
+          0
+        ],
+        [
+          392,
+          512,
+          392,
+          0
+        ],
+        [
+          504,
+          512,
+          504,
+          0
+        ],
+        [
+          512,
+          512,
+          512,
+          0
+        ],
+        [
+          520,
+          768,
+          520,
+          0
+        ],
+        [
+          760,
+          768,
+          760,
+          0
+        ],
+        [
+          768,
+          768,
+          768,
+          0
+        ],
+        [
+          776,
+          1024,
+          776,
+          0
+        ],
+        [
+          1016,
+          1024,
+          1016,
+          0
+        ],
+        [
+          1024,
+          1024,
+          1024,
+          0
+        ],
+        [
+          1032,
+          1536,
+          1032,
+          0
+        ],
+        [
+          1528,
+          1536,
+          1528,
+          0
+        ],
+        [
+          1536,
+          1536,
+          1536,
+          0
+        ],
+        [
+          1544,
+          2048,
+          1544,
+          0
+        ],
+        [
+          2040,
+          2048,
+          2040,
+          0
+        ],
+        [
+          2048,
+          2048,
+          2048,
+          0
+        ],
+        [
+          2056,
+          2048,
+          2000,
+          1
+        ]
+      ],
+      "columns": [
+        "input_bytes",
+        "slot",
+        "used",
+        "dense_groups"
+      ],
+      "sizes": [
+        90112,
+        90112,
+        24576
+      ]
+    }
+  ],
+  "C02": [
+    {
+      "layout": "C32",
+      "groups": 22,
+      "lookups": 117,
+      "differences": 0
+    },
+    {
+      "layout": "W64",
+      "groups": 22,
+      "lookups": 117,
+      "differences": 0
+    }
+  ],
+  "C03": [
+    {
+      "layout": "W64",
+      "input_bytes": 3184,
+      "used": 776,
+      "slot": 1024,
+      "sparse": [
+        30,
+        1
+      ],
+      "dense_type": 3,
+      "dense_count": 100,
+      "rxd_ref": [
+        1,
+        0,
+        1
+      ],
+      "dense_ref": [
+        2,
+        0,
+        1
+      ],
+      "sizes": [
+        24576,
+        16384,
+        24576
+      ],
+      "raw_verified": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "fault": "wrong_owner",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "fault": "stale_generation",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "fault": "groups",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "fault": "items",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "fault": "used",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "fault": "offset",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "fault": "count",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "fault": "stride",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "fault": "duplicate_type",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid or free graph slot"
+    },
+    {
+      "fault": "free_slot",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "fault": "width",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "fault": "page_generation",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "fault": "store",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "fault": "overlap",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong Dense owner or direction"
+    },
+    {
+      "fault": "wrong_leaf_owner",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: nonzero RXD padding"
+    },
+    {
+      "fault": "padding",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid adjacency payload"
+    },
+    {
+      "fault": "payload_type",
+      "rollback": true
+    }
+  ],
+  "C04": [
+    {
+      "command": "select pgadj.test_pool('pgadj_scratch_pool'::regclass,2,4,1,0,1)",
+      "sqlstate": "55P03",
+      "reason": "canceling statement due to lock timeout"
+    },
+    {
+      "command": "select pgadj.test_pool('pgadj_scratch_pool'::regclass,1,4,1,0,1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "connections": 4,
+      "unique": 128,
+      "capacity": [
+        63,
+        63,
+        2
+      ],
+      "old": [
+        1,
+        0,
+        1
+      ],
+      "new": [
+        1,
+        0,
+        2
+      ],
+      "final": [
+        1,
+        0,
+        65535
+      ],
+      "after": [
+        3,
+        2,
+        1
+      ],
+      "quarantined": true
+    }
+  ],
+  "C05": [
+    {
+      "layout": "C32",
+      "other": 2,
+      "dense_groups": 2,
+      "incoming": 70,
+      "outgoing": 70,
+      "sparse_class": 0,
+      "peer": "Inline"
+    },
+    {
+      "layout": "C32",
+      "other": 6,
+      "dense_groups": 2,
+      "incoming": 70,
+      "outgoing": 70,
+      "sparse_class": 128,
+      "peer": "Inline"
+    },
+    {
+      "layout": "W64",
+      "other": 2,
+      "dense_groups": 2,
+      "incoming": 70,
+      "outgoing": 70,
+      "sparse_class": 0,
+      "peer": "Inline"
+    },
+    {
+      "layout": "W64",
+      "other": 6,
+      "dense_groups": 2,
+      "incoming": 70,
+      "outgoing": 70,
+      "sparse_class": 192,
+      "peer": "Inline"
+    }
+  ],
+  "C06": [
+    {
+      "seed": 18,
+      "tie": [
+        2,
+        9
+      ],
+      "moved": 2,
+      "remaining": 9
+    },
+    {
+      "seed": 99,
+      "tie": [
+        2,
+        9
+      ],
+      "moved": 2,
+      "remaining": 9
+    },
+    {
+      "repeat_migration": true,
+      "dense_groups": 2,
+      "retained": 50
+    }
+  ],
+  "C08": [
+    {
+      "layout": "C32",
+      "sort": "pgadj sorted incidences=12000 space=Disk kb=520 owner_buffer=12288 owner_spill=0 groups=12 fill=90",
+      "settings": "work_mem=64kB",
+      "incidences": 12000,
+      "mismatches": 0,
+      "sizes": [
+        98304,
+        401408,
+        8192
+      ]
+    },
+    {
+      "layout": "W64",
+      "sort": "pgadj sorted incidences=12000 space=Disk kb=520 owner_buffer=12288 owner_spill=0 groups=12 fill=90",
+      "settings": "work_mem=64kB",
+      "incidences": 12000,
+      "mismatches": 0,
+      "sizes": [
+        114688,
+        557056,
+        8192
+      ]
+    }
+  ],
+  "C09": [
+    {
+      "phase": "committed",
+      "redo": [
+        "redo starts at 0/23AE4B8",
+        "redo done at 0/247DE08 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "sizes": [
+        155648,
+        24576,
+        98304
+      ],
+      "generation": 64,
+      "validated": 2620
+    },
+    {
+      "phase": "uncommitted",
+      "redo": [
+        "redo starts at 0/2485DA8",
+        "redo done at 0/2535640 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "restored": 64,
+      "discarded": 96,
+      "reclaimed": 5,
+      "rollback": true,
+      "validated": 2620
+    },
+    {
+      "phase": "switched",
+      "redo": [
+        "redo starts at 0/2545700",
+        "redo done at 0/25F2B00 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "sizes": [
+        122880,
+        16384,
+        98304
+      ],
+      "generation": 129,
+      "validated": 2620
+    }
+  ],
+  "C10": [
+    {
+      "command": "select pgadj.rebuild_graph('social','W64')",
+      "sqlstate": "55000",
+      "reason": "pgadj: dense_fill must be between 50 and 100"
+    },
+    {
+      "layout": "C32",
+      "leaf_capacity": 504,
+      "overflow": 505,
+      "published": 505
+    },
+    {
+      "layout": "W64",
+      "leaf_capacity": 336,
+      "overflow": 337,
+      "published": 337
+    },
+    {
+      "rolled_back_files": 5
+    }
+  ],
+  "C11": [
+    {
+      "layout": "C32",
+      "capacities": [
+        63,
+        42,
+        31,
+        21,
+        15,
+        10,
+        7,
+        5,
+        3
+      ],
+      "data_pages": 18,
+      "sizes": [
+        303104,
+        155648,
+        8192
+      ]
+    },
+    {
+      "layout": "W64",
+      "capacities": [
+        63,
+        42,
+        31,
+        21,
+        15,
+        10,
+        7,
+        5,
+        3
+      ],
+      "data_pages": 18,
+      "sizes": [
+        319488,
+        155648,
+        8192
+      ]
+    }
+  ]
+}

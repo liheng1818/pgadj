@@ -1,8 +1,8 @@
-# pgadj 0.8-D · Dense Relationship Store
+# pgadj 0.8-E-VM · 纯拓扑遍历与 PostgreSQL 可见性映射
 
-PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。当前实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
+PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。当前实测见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
 
-**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
+**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D 和 E-VM 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
 
 ## 在全新临时实例复测
 
@@ -19,6 +19,9 @@ bash tests/run.sh rxd
 bash tests/run.sh dense
 bash tests/run.sh degree
 bash tests/run.sh wide
+bash tests/run.sh vm
+bash tests/run.sh vmbench
+bash tests/run.sh vmcoverage
 ```
 
 - normal 不含故障注入符号，执行 A11、B11、C07。输出 `build/normal.json`。
@@ -30,7 +33,30 @@ bash tests/run.sh wide
 - wide 在独立临时库中使用 W64 重复相同的 D04、D08 负载，记录为 D10，输出 `build/wide.json`。
 - 脚本对新建实例执行立即停机、WAL 恢复和离线校验。以退出码为准，失败时看 `build/progress.json` 和 `build/last-server.log`。
 - 已附 PGXS Makefile，验收采用 `tests/build.sh` 和私有 PostgreSQL 18.7 安装目录。测试不会写入系统 PostgreSQL 目录。
-- 仅核对发布包中的记录与散列时，运行 `python3 tests/verify_d.py`。它不连接数据库，不重跑用例。`tests/verify.py`、`tests/verify_b.py` 和 `tests/verify_c.py` 仅检查历史记录。
+- 仅核对发布包中的记录与散列时，运行 `python3 tests/verify_vm.py`。它不连接数据库，不重跑用例。`tests/verify.py`、`tests/verify_b.py`、`tests/verify_c.py` 和 `tests/verify_d.py` 仅检查历史记录。
+
+## 冻结图上的 VM 实验
+
+本版保留 D 的页格式与写入保护。`pgadj.enable_vm` 默认关闭，选择使用时请在同一个后端设置。点与边根 TID 按各自 Relation 的可见性映射独立检查，逻辑上的业务行回表次数在 `pgadj.last_scan()` 中分别计为 `vertex_heap` 和 `edge_heap`。`vertex_vm` 和 `edge_vm` 是跳过回表的根数，`checks` 与 `edge_heap` 同义。所有路径仍会访问绑定元数据与图索引页。实验只支持主库的管理员和普通 MVCC 快照，拒绝 Serializable 及 RLS 表。调用方的原始语句快照还需能看见已锁定的同一冻结代。
+
+```sql
+-- 在下文的 social 图上，解除绑定之前运行。VACUUM 每条语句单独提交。
+VACUUM vertex;
+VACUUM edge;
+SET pgadj.enable_vm=on;
+SELECT * FROM pgadj.walk('social',1,'OUT',3);
+SELECT pgadj.last_scan();
+SELECT * FROM pgadj.walk_into('social',1,3011,'OUT',3);
+SELECT pgadj.degree('social',1,'OUT',3);
+SELECT * FROM pgadj.bfs('social',1,6,'OUT',3);
+SELECT pgadj.last_scan();
+RESET pgadj.enable_vm;
+```
+
+- `walk` 和 `walk_into` 返回 neighbor、eid、type_id、dir。`degree` 逐边计数，不读取物理记录数作为答案。`common` 和 `has_edge` 同样支持开关。`expand`、`expand_into` 保留精确 CTID 回表路径。返回 ID 表示边的端点键，不代表读取了目标顶点属性。
+- `bfs` 返回起点以外每个可达点的 VID 和最小跳数。方向为 OUT、IN 或 BOTH，可选单类型，允许 0–64 跳。每个顶点在自己的可见性检查完成后才输出，包括最后一层。位图与队列占用约 8.125 × max_vid 字节，超过 work_mem 或单次分配上限则拒绝。SQL 结果集仍单独使用 tuplestore。
+- 打开 VM 仍要求原始图绑定、当前签名、文件身份、两张表的 ALWAYS 写保护与有效快照。没有支持属性 INCLUDE、在线写入、行锁语义、非 HOT 版本维护、任意权限角色或备库。SQL 函数不能代替 SELECT FOR UPDATE。实验包只适用于隔离测试库，勿对旧数据库原地换库文件。
+- `tests/vm.py` 覆盖 VM 部分命中、HOT 和 VACUUM、精确 CTID、两会话、重启与图代问题。`tests/vmbench.py` 和 `tests/vmcoverage.py` 分别做完整可见与分档可见的同 SQL 热测。都用普通构建，需 PostgreSQL 18 的 pg_visibility 扩展。`results/E-VM` 含本轮全部原始结果。`python3 tests/verify_vm.py` 只离线核对数据和散列。
 
 ## SQL 示例
 
@@ -104,4 +130,4 @@ DROP EXTENSION pgadj;
 | sql/pgadj--0.8.0.sql | 目录、锁、依赖、构建、重建、检查与展开接口 |
 | tests/accept.py、normal.py、node.py、rxd.py、dense.py、degree.py | 隔离实例、会话、计数、恢复与页级回归 |
 
-下一阶段按设计原稿进入 0.8-E，验证版本链、属性覆盖、可见性与快照安全性。
+0.8-E 尚余版本链、属性覆盖、权限、TID 复用和在线更新等验证。

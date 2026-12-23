@@ -1,0 +1,608 @@
+{
+  "D10": [
+    {
+      "layout": "W64",
+      "queries": [
+        {
+          "config": {
+            "block_size": "8192",
+            "data_checksums": "on",
+            "fsync": "on",
+            "full_page_writes": "on",
+            "jit": "off",
+            "maintenance_work_mem": "32768",
+            "max_wal_size": "128",
+            "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "shared_buffers": "4096",
+            "synchronous_commit": "on",
+            "work_mem": "8192"
+          },
+          "heaps_with_pk": [
+            66805760,
+            99303424
+          ],
+          "vertices": 1000004,
+          "edges": 1200064,
+          "free": 557641728
+        },
+        {
+          "label": "100000 all",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand('social',2,'OUT',1)",
+          "count": 100000,
+          "sum_neighbor": 50000900000,
+          "stats": {
+            "rows": 100000,
+            "checks": 100000,
+            "leaves": 332,
+            "method": "all",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 100000,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 7332072,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            59.7351,
+            63.7045,
+            56.7049,
+            55.1816,
+            58.7428
+          ],
+          "median_ms": 58.7428
+        },
+        {
+          "label": "100000 into",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand_into('social',2,765434,'OUT',1)",
+          "count": 1,
+          "sum_neighbor": 765434,
+          "stats": {
+            "rows": 1,
+            "checks": 1,
+            "leaves": 1,
+            "method": "into",
+            "probes": 1,
+            "edge_vm": 0,
+            "branches": 2,
+            "edge_heap": 1,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 16456,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            0.6713,
+            4.0046,
+            1.5055,
+            0.5678,
+            0.5539,
+            0.8817,
+            0.6319,
+            1.2449,
+            1.2615,
+            0.8334,
+            1.5742,
+            0.9148,
+            0.7213,
+            1.3602,
+            2.2329
+          ],
+          "median_ms": 0.9148
+        },
+        {
+          "label": "100000 merge",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',2,3,1,'OUT','merge')",
+          "count": 100000,
+          "sum_neighbor": 50000900000,
+          "stats": {
+            "rows": 100000,
+            "checks": 200000,
+            "leaves": 664,
+            "method": "merge",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 200000,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 2,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 5848584,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            107.4337,
+            106.6154,
+            102.2873,
+            100.2045,
+            105.5444
+          ],
+          "median_ms": 105.5444
+        },
+        {
+          "label": "100000 skew-merge",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',2,4,1,'OUT','merge')",
+          "count": 64,
+          "sum_neighbor": 20800256,
+          "stats": {
+            "rows": 64,
+            "checks": 64065,
+            "leaves": 213,
+            "method": "merge",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 64065,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 1,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 19464,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            24.4982,
+            25.2865,
+            24.1141,
+            139.1643,
+            29.9395
+          ],
+          "median_ms": 25.2865
+        },
+        {
+          "label": "100000 seek",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',2,4,1,'OUT','auto')",
+          "count": 64,
+          "sum_neighbor": 20800256,
+          "stats": {
+            "rows": 64,
+            "checks": 128,
+            "leaves": 64,
+            "method": "seek",
+            "probes": 64,
+            "edge_vm": 0,
+            "branches": 128,
+            "edge_heap": 128,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 1,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 19464,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            2.2352,
+            1.3008,
+            0.9016,
+            1.3411,
+            1.0484
+          ],
+          "median_ms": 1.3008
+        },
+        {
+          "label": "1000000 all",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand('social',1,'OUT',1)",
+          "count": 1000000,
+          "sum_neighbor": 500004500000,
+          "stats": {
+            "rows": 1000000,
+            "checks": 1000000,
+            "leaves": 3312,
+            "method": "all",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 1000000,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 45998080,
+            "result_spilled": true
+          },
+          "hot_ms": [
+            1190.9406,
+            1052.0867,
+            856.8822,
+            791.6978,
+            736.2685
+          ],
+          "median_ms": 856.8822
+        },
+        {
+          "label": "1000000 into",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand_into('social',1,765434,'OUT',1)",
+          "count": 1,
+          "sum_neighbor": 765434,
+          "stats": {
+            "rows": 1,
+            "checks": 1,
+            "leaves": 1,
+            "method": "into",
+            "probes": 1,
+            "edge_vm": 0,
+            "branches": 2,
+            "edge_heap": 1,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 16456,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            1.1094,
+            1.038,
+            1.3428,
+            2.2714,
+            0.704,
+            0.5849,
+            0.5905,
+            0.4286,
+            0.4404,
+            2.2299,
+            0.4339,
+            0.5281,
+            0.4549,
+            2.1236,
+            1.8463
+          ],
+          "median_ms": 0.704
+        },
+        {
+          "label": "1000000 merge",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',1,3,1,'OUT','merge')",
+          "count": 100000,
+          "sum_neighbor": 50000900000,
+          "stats": {
+            "rows": 100000,
+            "checks": 1100000,
+            "leaves": 3644,
+            "method": "merge",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 1100000,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 2,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 5848584,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            475.2784,
+            458.4479,
+            525.7854,
+            550.0816,
+            515.017
+          ],
+          "median_ms": 515.017
+        },
+        {
+          "label": "1000000 skew-merge",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',1,4,1,'OUT','merge')",
+          "count": 64,
+          "sum_neighbor": 20800256,
+          "stats": {
+            "rows": 64,
+            "checks": 640065,
+            "leaves": 2120,
+            "method": "merge",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 640065,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 1,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 19464,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            267.7311,
+            283.696,
+            308.4896,
+            273.7337,
+            266.5478
+          ],
+          "median_ms": 273.7337
+        },
+        {
+          "label": "1000000 seek",
+          "fill": 90,
+          "sql": "select count(*),sum(neighbor) from pgadj.common('social',1,4,1,'OUT','auto')",
+          "count": 64,
+          "sum_neighbor": 20800256,
+          "stats": {
+            "rows": 64,
+            "checks": 128,
+            "leaves": 64,
+            "method": "seek",
+            "probes": 64,
+            "edge_vm": 0,
+            "branches": 128,
+            "edge_heap": 128,
+            "vertex_vm": 0,
+            "visibility": "heap",
+            "directories": 1,
+            "vertex_heap": 2,
+            "cursor_bytes": 15376,
+            "result_bytes": 19464,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            1.7585,
+            1.8942,
+            2.1037,
+            0.6583,
+            2.3855
+          ],
+          "median_ms": 1.8942
+        },
+        {
+          "label": "100000 all",
+          "fill": 70,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand('social',2,'OUT',1)",
+          "count": 100000,
+          "sum_neighbor": 50000900000,
+          "stats": {
+            "rows": 100000,
+            "checks": 100000,
+            "leaves": 426,
+            "method": "all",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 100000,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 7332072,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            59.2769,
+            59.8399,
+            53.5348,
+            56.6335,
+            61.4787
+          ],
+          "median_ms": 59.2769
+        },
+        {
+          "label": "100000 into",
+          "fill": 70,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand_into('social',2,765434,'OUT',1)",
+          "count": 1,
+          "sum_neighbor": 765434,
+          "stats": {
+            "rows": 1,
+            "checks": 1,
+            "leaves": 1,
+            "method": "into",
+            "probes": 1,
+            "edge_vm": 0,
+            "branches": 2,
+            "edge_heap": 1,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 16456,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            2.1932,
+            0.5894,
+            0.7654,
+            0.6289,
+            0.722,
+            0.8824,
+            0.9067,
+            0.6279,
+            0.7922,
+            0.7286,
+            0.6682,
+            0.6564,
+            0.8052,
+            1.9108,
+            0.688
+          ],
+          "median_ms": 0.7286
+        },
+        {
+          "label": "1000000 all",
+          "fill": 70,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand('social',1,'OUT',1)",
+          "count": 1000000,
+          "sum_neighbor": 500004500000,
+          "stats": {
+            "rows": 1000000,
+            "checks": 1000000,
+            "leaves": 4256,
+            "method": "all",
+            "probes": 0,
+            "edge_vm": 0,
+            "branches": 0,
+            "edge_heap": 1000000,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 45998080,
+            "result_spilled": true
+          },
+          "hot_ms": [
+            762.0542,
+            835.9459,
+            867.8564,
+            761.8945,
+            721.0798
+          ],
+          "median_ms": 762.0542
+        },
+        {
+          "label": "1000000 into",
+          "fill": 70,
+          "sql": "select count(*),sum(neighbor) from pgadj.expand_into('social',1,765434,'OUT',1)",
+          "count": 1,
+          "sum_neighbor": 765434,
+          "stats": {
+            "rows": 1,
+            "checks": 1,
+            "leaves": 1,
+            "method": "into",
+            "probes": 1,
+            "edge_vm": 0,
+            "branches": 2,
+            "edge_heap": 1,
+            "vertex_vm": 0,
+            "visibility": "exact",
+            "directories": 1,
+            "vertex_heap": 1,
+            "cursor_bytes": 15376,
+            "result_bytes": 16456,
+            "result_spilled": false
+          },
+          "hot_ms": [
+            0.5416,
+            0.3747,
+            0.6326,
+            0.424,
+            1.6596,
+            0.577,
+            0.3612,
+            1.5216,
+            0.9144,
+            1.1236,
+            0.525,
+            1.9822,
+            0.5614,
+            0.8282,
+            0.4764
+          ],
+          "median_ms": 0.577
+        }
+      ],
+      "builds": [
+        {
+          "fill": 90,
+          "seconds": 20.928,
+          "wal_delta": 635301808,
+          "sizes": [
+            106405888,
+            32768,
+            32759808
+          ],
+          "groups": [
+            {
+              "dir": "OUT",
+              "last": 3312,
+              "root": 3327,
+              "type": 1,
+              "first": 1,
+              "height": 3,
+              "physical": 1000000
+            },
+            {
+              "dir": "OUT",
+              "last": 3660,
+              "root": 3663,
+              "type": 1,
+              "first": 3329,
+              "height": 3,
+              "physical": 100000
+            }
+          ],
+          "sort": "pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=90",
+          "free": 418320384
+        },
+        {
+          "fill": 90,
+          "verified_by_position": 100000
+        },
+        {
+          "fill": 90,
+          "verified_by_position": 1000000
+        },
+        {
+          "fill": 70,
+          "seconds": 19.857,
+          "wal_delta": 527130616,
+          "sizes": [
+            106405888,
+            32768,
+            42057728
+          ],
+          "groups": [
+            {
+              "dir": "OUT",
+              "last": 4256,
+              "root": 4274,
+              "type": 1,
+              "first": 1,
+              "height": 3,
+              "physical": 1000000
+            },
+            {
+              "dir": "OUT",
+              "last": 4701,
+              "root": 4704,
+              "type": 1,
+              "first": 4276,
+              "height": 3,
+              "physical": 100000
+            }
+          ],
+          "sort": "pgadj sorted incidences=2400128 space=Disk kb=94064 owner_buffer=12288 owner_spill=28800000 groups=1 fill=70",
+          "free": 408977408
+        },
+        {
+          "fill": 70,
+          "verified_by_position": 100000
+        },
+        {
+          "fill": 70,
+          "verified_by_position": 1000000
+        },
+        {
+          "resources": {
+            "min_free": 286601216,
+            "peak_rss": 110833664,
+            "peak_anon": 63385600
+          }
+        }
+      ]
+    }
+  ]
+}

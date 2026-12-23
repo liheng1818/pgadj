@@ -1,0 +1,711 @@
+{
+  "VM07": [
+    {
+      "pct": 100,
+      "visible_entries": 100000,
+      "fetches": 0,
+      "median_ms": {
+        "off": 34.507554999999996,
+        "on": 6.06161
+      },
+      "speedup": 5.6928035620899395,
+      "changed": 0,
+      "all_visible": 1053,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "timings": {
+        "off": [
+          30.10851,
+          36.56871,
+          35.50961,
+          34.92696,
+          35.89654,
+          39.41314,
+          33.59534,
+          32.88142,
+          34.08815,
+          31.62615,
+          29.39885,
+          37.13847
+        ],
+        "on": [
+          7.44622,
+          4.22257,
+          4.91949,
+          5.44561,
+          6.67761,
+          7.70247,
+          4.99238,
+          9.19324,
+          7.43549,
+          4.89854,
+          5.31428,
+          6.80523
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 0,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 100000,
+          "branches": 0,
+          "edge_heap": 0,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 90,
+      "visible_entries": 90025,
+      "fetches": 9975,
+      "median_ms": {
+        "off": 33.753345,
+        "on": 9.763255000000001
+      },
+      "speedup": 3.4571815444746656,
+      "changed": 105,
+      "all_visible": 948,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          9976
+        ]
+      },
+      "timings": {
+        "off": [
+          35.16832,
+          39.66985,
+          33.54834,
+          26.19823,
+          30.48839,
+          22.85033,
+          33.95835,
+          36.89142,
+          36.82823,
+          37.8948,
+          31.88868,
+          30.60813
+        ],
+        "on": [
+          9.2063,
+          9.95192,
+          10.8539,
+          8.87239,
+          5.94243,
+          5.71021,
+          11.266,
+          8.35651,
+          10.12811,
+          9.74934,
+          9.77717,
+          9.8857
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 9975,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 90025,
+          "branches": 0,
+          "edge_heap": 9975,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 75,
+      "visible_entries": 75015,
+      "fetches": 24985,
+      "median_ms": {
+        "off": 41.072019999999995,
+        "on": 18.011944999999997
+      },
+      "speedup": 2.280265679247855,
+      "changed": 158,
+      "all_visible": 790,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          24986
+        ]
+      },
+      "timings": {
+        "off": [
+          64.45188,
+          40.86617,
+          40.68714,
+          41.702,
+          54.27185,
+          45.25199,
+          35.08988,
+          32.93715,
+          45.19405,
+          34.97046,
+          38.41662,
+          41.27787
+        ],
+        "on": [
+          19.6808,
+          19.90258,
+          13.62062,
+          15.87867,
+          18.29571,
+          18.08684,
+          18.56266,
+          17.25468,
+          24.85698,
+          15.48361,
+          17.93705,
+          12.8312
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 24985,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 75015,
+          "branches": 0,
+          "edge_heap": 24985,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 50,
+      "visible_entries": 50030,
+      "fetches": 49970,
+      "median_ms": {
+        "off": 35.136725,
+        "on": 23.272309999999997
+      },
+      "speedup": 1.5098082227333687,
+      "changed": 263,
+      "all_visible": 527,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          49971
+        ]
+      },
+      "timings": {
+        "off": [
+          35.46902,
+          54.7852,
+          45.50585,
+          34.03502,
+          37.67368,
+          34.84091,
+          34.22365,
+          35.43254,
+          34.09767,
+          33.92278,
+          32.51315,
+          41.44227
+        ],
+        "on": [
+          23.28382,
+          23.18883,
+          22.49697,
+          23.88099,
+          23.2608,
+          20.87684,
+          21.67175,
+          23.50807,
+          28.61188,
+          22.51122,
+          25.07772,
+          23.59936
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 49970,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 50030,
+          "branches": 0,
+          "edge_heap": 49970,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 25,
+      "visible_entries": 25045,
+      "fetches": 74955,
+      "median_ms": {
+        "off": 54.92438,
+        "on": 40.18634
+      },
+      "speedup": 1.3667425299243474,
+      "changed": 263,
+      "all_visible": 264,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          74956
+        ]
+      },
+      "timings": {
+        "off": [
+          60.96593,
+          50.15404,
+          54.30176,
+          35.31408,
+          34.71952,
+          58.5085,
+          55.547,
+          42.92912,
+          184.99506,
+          71.02209,
+          64.19097,
+          52.19479
+        ],
+        "on": [
+          48.87615,
+          33.76811,
+          36.52617,
+          34.29157,
+          39.75508,
+          45.3122,
+          49.96452,
+          34.12555,
+          72.59181,
+          41.03886,
+          40.6176,
+          36.65484
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 74955,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 25045,
+          "branches": 0,
+          "edge_heap": 74955,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 0,
+      "visible_entries": 0,
+      "fetches": 100000,
+      "median_ms": {
+        "off": 38.754315,
+        "on": 41.540625000000006
+      },
+      "speedup": 0.9329256601218685,
+      "changed": 264,
+      "all_visible": 0,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100001
+        ]
+      },
+      "timings": {
+        "off": [
+          42.5434,
+          37.41633,
+          39.65856,
+          37.44084,
+          41.28814,
+          43.88148,
+          38.74162,
+          38.76701,
+          44.51497,
+          32.9728,
+          38.21039,
+          34.8593
+        ],
+        "on": [
+          42.74783,
+          41.14566,
+          42.54776,
+          42.65069,
+          41.40041,
+          40.2786,
+          40.6596,
+          36.77992,
+          44.71789,
+          41.68084,
+          39.73877,
+          45.39454
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    },
+    {
+      "pct": 100,
+      "visible_entries": 100000,
+      "fetches": 0,
+      "median_ms": {
+        "off": 57.13331,
+        "on": 8.971495
+      },
+      "speedup": 6.368315425689921,
+      "changed": 0,
+      "all_visible": 1053,
+      "pages": 1053,
+      "blocks": {
+        "off": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          100000
+        ],
+        "on": [
+          2,
+          1,
+          223,
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "timings": {
+        "off": [
+          38.5794,
+          40.2696,
+          34.64867,
+          30.38886,
+          64.97836,
+          57.63876,
+          56.75764,
+          58.35016,
+          63.61723,
+          60.65734,
+          57.50898,
+          54.61255
+        ],
+        "on": [
+          9.6841,
+          5.94491,
+          6.8402,
+          5.71113,
+          11.44629,
+          13.76424,
+          8.72921,
+          11.68358,
+          7.63858,
+          9.21378,
+          5.31662,
+          10.04318
+        ]
+      },
+      "scan": {
+        "off": {
+          "rows": 100000,
+          "checks": 100000,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 0,
+          "branches": 0,
+          "edge_heap": 100000,
+          "vertex_vm": 0,
+          "visibility": "heap",
+          "directories": 1,
+          "vertex_heap": 1,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        },
+        "on": {
+          "rows": 100000,
+          "checks": 0,
+          "leaves": 221,
+          "method": "degree",
+          "probes": 0,
+          "edge_vm": 100000,
+          "branches": 0,
+          "edge_heap": 0,
+          "vertex_vm": 1,
+          "visibility": "vm",
+          "directories": 1,
+          "vertex_heap": 0,
+          "cursor_bytes": 15376,
+          "result_bytes": 0,
+          "result_spilled": false
+        }
+      },
+      "sql": "select pgadj.degree('social',1,'OUT',1)"
+    }
+  ],
+  "updates": [
+    {
+      "total": 1053,
+      "hot": 1053,
+      "pages": 1053
+    }
+  ]
+}
