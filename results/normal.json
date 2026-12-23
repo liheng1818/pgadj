@@ -1,0 +1,21 @@
+{
+  "A11": [
+    {
+      "command": "delete from another.e",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph second is frozen during 0.8-A"
+    },
+    {
+      "test_hooks": false,
+      "initial_members": 10,
+      "remaining_after_single_drop": 5,
+      "after_final_drop": 0,
+      "unbound_heap_writable": true,
+      "other_guard_live": true,
+      "redo": [
+        "redo starts at 0/178F990",
+        "redo done at 0/18AE9E0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s"
+      ]
+    }
+  ]
+}
