@@ -1,8 +1,8 @@
-# pgadj 0.8-C · Relationship XD Store
+# pgadj 0.8-D · Dense Relationship Store
 
-PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。当前实测见 `results/C/`，A、B 历史结果分别在 `results/`、`results/B/`。
+PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。当前实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
 
-**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
+**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
 
 ## 在全新临时实例复测
 
@@ -16,15 +16,21 @@ bash tests/run.sh normal
 bash tests/run.sh lab
 bash tests/run.sh node
 bash tests/run.sh rxd
+bash tests/run.sh dense
+bash tests/run.sh degree
+bash tests/run.sh wide
 ```
 
 - normal 不含故障注入符号，执行 A11、B11、C07。输出 `build/normal.json`。
 - lab 在测试二进制中启用 A 阶段控制页布局，复测 A01–A10、A12。输出 `build/passed.json`。
 - node 使用同一测试编译选项，执行 B01–B10。输出 `build/node.json`。仅在 B01 中打开限定向量的稀疏分段夹具。
 - rxd 执行 C01–C06、C08–C11。输出 `build/rxd.json`。C04 使用独立测试池与四个真实连接。
+- dense 在有测试入口的构建中执行 D01–D03、D05–D07、D09，输出 `build/dense.json`。
+- degree 使用普通构建和 C32 执行 D04、D08。生成 1000004 个顶点、1200064 条边，输出 `build/degree.json`。此组使用磁盘上的 Heap 与索引，建议至少预留 1 GiB 可用空间。保护监控在可用空间低于 50 MiB 时取消测试语句。
+- wide 在独立临时库中使用 W64 重复相同的 D04、D08 负载，记录为 D10，输出 `build/wide.json`。
 - 脚本对新建实例执行立即停机、WAL 恢复和离线校验。以退出码为准，失败时看 `build/progress.json` 和 `build/last-server.log`。
 - 已附 PGXS Makefile，验收采用 `tests/build.sh` 和私有 PostgreSQL 18.7 安装目录。测试不会写入系统 PostgreSQL 目录。
-- 仅核对发布包中的记录与散列时，运行 `python3 tests/verify_c.py`。它不连接数据库，不重跑用例。`tests/verify.py` 和 `tests/verify_b.py` 仅检查历史记录。
+- 仅核对发布包中的记录与散列时，运行 `python3 tests/verify_d.py`。它不连接数据库，不重跑用例。`tests/verify.py`、`tests/verify_b.py` 和 `tests/verify_c.py` 仅检查历史记录。
 
 ## SQL 示例
 
@@ -35,22 +41,36 @@ CREATE EXTENSION pgadj;
 CREATE TABLE vertex(vid bigint PRIMARY KEY, label_id integer NOT NULL, prop text);
 CREATE TABLE edge(eid bigint PRIMARY KEY, src bigint NOT NULL REFERENCES vertex,
                   dst bigint NOT NULL REFERENCES vertex, type_id integer NOT NULL);
-INSERT INTO vertex SELECT i,1,i::text FROM generate_series(1,132) i;
+INSERT INTO vertex SELECT i,1,i::text FROM generate_series(1,3532) i;
 INSERT INTO edge SELECT i,1,i+1,CASE WHEN i<=30 THEN 1 WHEN i=31 THEN 2 ELSE 3 END
-  FROM generate_series(1,131) i;
+  FROM generate_series(1,3531) i;
 SELECT pgadj.create_graph_index('social','vertex','edge','W64');
 SELECT pgadj.graph_status('social');
 SELECT pgadj.address(1,'W64');
 SELECT pgadj.node('social',1) - 'edges';
 SELECT * FROM pgadj.expand('social',1,'OUT',2);
 SELECT count(*) FROM pgadj.expand('social',1,'OUT',3);
+SELECT pgadj.last_scan();
+SELECT * FROM pgadj.expand_into('social',1,3011,'OUT',3);
+SELECT pgadj.last_scan();
+SELECT pgadj.has_edge('social',1,3011,'OUT',3);
+SELECT pgadj.dense_info('social',1,3);
+SELECT * FROM pgadj.common('social',1,2,3,'OUT','auto');
+SET pgadj.dense_fill='70';
 SELECT prop FROM vertex WHERE ctid=(pgadj.node('social',1)->>'visible_tid')::tid;
 SELECT pgadj.rebuild_graph('social','C32');
 SELECT pgadj.drop_graph_index('social');
 DROP EXTENSION pgadj;
 ```
 
-`pgadj.node` 返回用于验收的 JSONB，包括页号、槽号、标签、根 TID、当前可见 TID 与有序物理邻接。有效范围内的空槽或超过图高水位的可表示 VID 返回 NULL。越界或发现身份错误时抛出异常。`expand` 返回按方向和可选类型筛选后的行。自环物理写 IN、OUT 两项，BOTH 只取 OUT。平行边保留独立 EID。读取时先查 Dense 目录，再定位剩余稀疏组，只对匹配的方向与类型按快照回表。诊断函数 node 读取全部邻接。CTID 仅可在同一快照和受保护的布局中使用。
+`pgadj.node` 返回用于验收的 JSONB，包括页号、槽号、标签、根 TID、当前可见 TID 与有序物理邻接。有效范围内的空槽或超过图高水位的可表示 VID 返回 NULL。越界或发现身份错误时抛出异常。`expand` 返回按方向和可选类型筛选后的行。自环物理写 IN、OUT 两项，BOTH 只取 OUT。平行边保留独立 EID。读取时先查 Dense 目录，再定位剩余稀疏组，只对匹配的方向与类型按快照回表。诊断函数 node 限制为 65536 项，超过时用 expand 或 dense_info。CTID 仅可在同一快照和受保护的布局中使用。
+
+## 遍历和观测接口
+
+- `pgadj.expand(g,vid,direction,kind)` 从每个目标组的 first_leaf 开始，沿 next 扫描。`expand_into(g,vid,target,direction,kind)` 从根下探，并继续读取下一页中所有相同邻居。二者返回邻居、EID、类型、方向、根 TID 与快照可见的 TID。默认 BOTH，省略类型则访问所有类型。`has_edge` 签名与 expand_into 相同，在首条可见匹配后结束。
+- `pgadj.common(g,left_vid,right_vid,kind,direction,strategy)` 在同一类型、同一方向上求交。方向取 OUT 或 IN。merge 归并两个有序流。seek 扫描较小流，对每个不同邻居定位较大流。auto 在两组物理基数之比不小于单叶容量时采用 seek。返回 neighbor、left_count、right_count，后两列乘积给出保留平行边重数的组合数。基数只用于选路，每项仍核对 Heap 可见性。
+- `pgadj.last_scan()` 在同一后端、上一次成功的展开或求交后调用。字段 directories、branches、leaves 为 Dense 逻辑页访问次数。checks 为边 Heap 可见性检查数。probes 为目标定位次数。result_spilled 与 result_bytes 来自 PostgreSQL tuplestore。cursor_bytes 是单个 C 游标结构大小，未包含目录、结果集、排序或共享缓冲。`dense_info(g,vid,kind)` 独立递归核验完整上界、子页、链路与物理记录数，会清除上次计数，不用于热路径计时。
+- 本版 SQL 返回集合采用 PostgreSQL 的物化 SRF。图遍历游标按页处理，结果集超过 work_mem 可落盘。外层 LIMIT 不能令已物化的展开提前结束。存在性检查请使用 has_edge。
 
 ## 物理与事务约束
 
@@ -58,13 +78,15 @@ DROP EXTENSION pgadj;
 - ID 必须为正数。label_id 范围 1–65535，type_id 范围 1–32767。C32 接受至 2³²−1，W64 的 EID 至正 bigint 最大值，VID 仍受 PG 物理块号限制。静态构建保护条件为 `max_vid <= 65536 + 4 × 顶点数`，异常跨度需先映射内部编号。`address` 只测寻址算术。
 - 128 B 页头后，每槽 80 或 104 B。第一页数据从块 1 开始，VID 0 保留。每页末尾 16 B 独立位图存槽有效位，复用原有尾部空闲区。8–15 字节保留给点版本，16–23 和 24–31 分别为 RXD 与 Dense 引用。块 0 描述布局、高水位和关系身份。NODE 元页 nentries 记录顶点 Heap OID，数据页 nentries 记录页首 VID，owner 校验顶点 Heap OID。所有页面使用 PostgreSQL 缓冲区、内容锁和 Generic WAL。
 - 每次整图构建写入未发布的新 Relation，失败由事务中止回收。已发布图使用 ALWAYS 触发器和 DDL 保护冻结写入。第四条物理邻接使稀疏集合整体外置。点、边根由 table_index_build_scan 提供，访问时统一调用 table_index_fetch_tuple 追踪 HOT 链并复核业务键。尚无多版本在线维护、属性覆盖、规划器扫描路径或 Cypher。
-- 主库崩溃后若存在未发布文件，先 CHECKPOINT，再在无其他客户端的默认表空间实验库使用 `SELECT * FROM pgadj.recover_unpublished()` 预览。需要管理员、数据校验和、READ COMMITTED，并会锁定注册表和 pg_class。显式 true 会复核后通过 RelationDropStorage 安排提交时回收。A 控制布局需要双维护页，C 要求五个成员完整可验证、同图同代同事务且已中止，核验三个 Store 的长度、每个数据页头及页校验和。缺少任何证明、构建过早中断、非默认表空间或超过 100000 个事务的候选均保留，不自动清理。未验证备库和逻辑备份恢复。
+- 主库崩溃后若存在未发布文件，先 CHECKPOINT，再在无其他客户端的默认表空间实验库使用 `SELECT * FROM pgadj.recover_unpublished()` 预览。需要管理员、数据校验和、READ COMMITTED，并会锁定注册表和 pg_class。显式 true 会复核后通过 RelationDropStorage 安排提交时回收。A 控制布局需要双维护页，D 要求五个成员完整可验证、同图同代同事务且已中止，核验三个 Store 的长度、每个数据页头及页校验和。缺少任何证明、构建过早中断、非默认表空间或超过 100000 个事务的候选均保留，不自动清理。未验证备库和逻辑备份恢复。
 
-## 阶段 C 的物理约定
+## 阶段 D 的物理约定
 
-- 新代页头的 stage 为 `0x080c0001`，拒绝用 B 格式打开。端点排序使用 PostgreSQL tuplesort，键顺序为 owner、type_dir、neighbor、eid、根 TID。排序临时键按网络字节序编码，持久化整数使用集群本机字节序。排序受 work_mem 限制，另有按当前阶段容量限制的单顶点暂存区。先物化子页并与排序输入逐项复核，再发布 NODE 引用。
+- 新代页头的 stage 为 `0x080d0001`，拒绝用 C 格式打开。端点排序使用 PostgreSQL tuplesort，键顺序为 owner、type_dir、neighbor、eid、根 TID。排序临时键按网络字节序编码，持久化整数使用集群本机字节序。排序受 work_mem 限制，每个顶点最多缓存 512 条原始键，超出后使用 PostgreSQL BufFile 顺序暂存。分组描述符按类型方向数增长，上限为 65534。先物化子页并与排序输入逐项复核，再发布 NODE 引用。
 - 128 B 页头，8064 B 载荷。RXD 与小 Dense 目录共用 9 档分配器，每页只用一种宽度。元页 count 保存数据页数。槽页 count 表示宽度，owner 表示槽数，nentries 与 reserved 分别保存分配和隔离位图。空闲提示只在构建器中存在，冷提示按页重新核验。引用由 block、slot、generation 组成，宽度分别为 4、2、2 B。
-- RXD 槽头 16 B，分组目录项 8 B，组内按邻居、EID、TID 排列。超出 2048 B 时按类型合并两个方向的编码大小，最大类型整体迁出，并列选较小的类型 ID。剩余至多三条则保留 Inline。小目录项 24 B，当前最多 84 个方向组，一个方向组只有一张有序叶，C32 为 504 条，W64 为 336 条。超限原子拒绝。无多层树、在线扩容或分裂。
+- RXD 槽头 16 B，分组目录项 8 B，组内按邻居、EID、TID 排列。超出 2048 B 时按类型合并两个方向的编码大小，最大类型整体迁出，并列选较小的类型 ID。剩余至多三条则保留 Inline。目录项 24 B，小目录最多容纳 84 个方向组。超过此值写入目录根和有序目录叶，每个目录叶最多 336 项，根按各叶的最大类型方向键寻址。
+- 每个 Dense 方向组有独立的局部 B+Tree。C32 与 W64 单叶容量分别为 504 和 336 条，内部页最多分别容纳 336 和 252 个完整上界及子块号。叶和内部页头的 reserved 字段分别复用为 next 与 level。首次超过满叶容量时均衡拆页。多页组按目标填充率均匀分配，避免末页过空。`SET pgadj.dense_fill='90'` 在构建或重建时生效，默认为 90，合法范围 50–100。目标填充率不改变单叶物理容量。
+- 离线批量构建连续写叶，再自底向上构造内部页。先检查叶链和根遍历的一致性，再与排序输入逐项核对。支持冻结代整体重建和回收。未开放在线 DML、在已发布树上局部分裂、DFREE 单页复用或多版本更新。
 - 已发布代仅可整图替换与回收。分配、旧读者屏障、槽代递增和回绕隔离通过独立测试池验证。测试使用元页重量级锁串行保护分配与退休，注入接近上限的代号。没有给已发布图开放单槽释放或业务增量写入口。
 
 ## 代码入口
@@ -73,11 +95,13 @@ DROP EXTENSION pgadj;
 |---|---|
 | src/storage/node.c | 寻址、编解码、构建回调、双向 Inline、快照可见性、测试故障 |
 | src/storage/rxd.c | 端点排序、稀疏和稠密归属、编码、分组过滤 |
-| src/storage/pool.c | 单尺寸级页面、分配位图、槽代保护、单叶读写 |
+| src/storage/pool.c | 单尺寸级页面、分配位图、槽代保护及通用页面身份检查 |
+| src/storage/dense.c | 批量构树、大小目录、全量核验、叶链和定点游标 |
+| src/storage/scan.c | SQL、Heap 可见性、单向及双游标遍历、访问计数 |
 | src/storage/page.c | 统一页头、物理身份、Generic WAL、受限回收 |
 | src/storage/store.c | 私有 Table AM，拒绝常规行扫描，处理维护回调 |
 | src/access/binding.c | 两个 Index AM 绑定，控制构建和静态写保护 |
 | sql/pgadj--0.8.0.sql | 目录、锁、依赖、构建、重建、检查与展开接口 |
-| tests/accept.py、normal.py、node.py、rxd.py | 隔离实例、会话、计数、恢复与页级回归 |
+| tests/accept.py、normal.py、node.py、rxd.py、dense.py、degree.py | 隔离实例、会话、计数、恢复与页级回归 |
 
-下一阶段进入 0.8-D，完成大目录、多层 Dense 树、叶链、分裂与定点查找。当前结果仅评价静态物理索引正确性和指定查询的访问次数。
+下一阶段按设计原稿进入 0.8-E，验证版本链、属性覆盖、可见性与快照安全性。
