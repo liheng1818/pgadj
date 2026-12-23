@@ -1,0 +1,8 @@
+EXTENSION = pgadj
+MODULE_big = pgadj
+OBJS = src/storage/page.o src/storage/store.o src/access/binding.o
+DATA = sql/pgadj--0.8.0.sql
+PG_CPPFLAGS = -I$(srcdir)/include
+PG_CONFIG ?= pg_config
+PGXS := $(shell $(PG_CONFIG) --pgxs)
+include $(PGXS)

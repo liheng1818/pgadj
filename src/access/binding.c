@@ -1,0 +1,124 @@
+/* Two real index registrations, no searchable path until stage B.
+ * Only a coordinated CREATE can initialize the per-heap binding. */
+#include "graph.h"
+#include "access/amapi.h"
+#include "access/genam.h"
+#include "access/tableam.h"
+#include "executor/spi.h"
+#include "utils/lsyscache.h"
+#include "utils/builtins.h"
+#include "catalog/namespace.h"
+#include "nodes/execnodes.h"
+
+typedef struct BuildToken {
+    Oid heap;
+    int role;
+    int64 graph;
+    int64 gen;
+    const char *name;
+    bool used;
+} BuildToken;
+
+static BuildToken *active;
+
+static void count_root(Relation i,ItemPointer tid,Datum *v,bool *nulls,bool live,void *arg)
+{
+    uint64 *n=arg;
+    (*n)++;
+}
+static IndexBuildResult *
+build(Relation t,Relation i,IndexInfo *info)
+{
+    uint64 roots=0;
+    IndexBuildResult *out=palloc0(sizeof(*out));
+    if(!active || active->used || RelationGetRelid(t)!=active->heap ||
+       strcmp(RelationGetRelationName(i),active->name) || info->ii_Concurrent ||
+       info->ii_Predicate || info->ii_Expressions ||
+       info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2:4))
+        GUARD_ERROR("build or REINDEX requires coordinated graph rebuild");
+    active->used=true;
+    out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
+    graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots);
+    out->index_tuples=0; /* A stores a root count, never advertises a TID path */
+    return out;
+}
+static bool deny_insert(Relation i,Datum *v,bool *n,ItemPointer tid,Relation h,
+                        IndexUniqueCheck c,bool unchanged,IndexInfo *info)
+{
+    GUARD_ERROR("frozen graph, unbind before writing");
+}
+static void deny_empty(Relation i){GUARD_ERROR("no unlogged graph binding");}
+static IndexBulkDeleteResult *
+clean(IndexVacuumInfo *info,IndexBulkDeleteResult *s)
+{
+    if(!s) s=palloc0(sizeof(*s));
+    s->num_pages=RelationGetNumberOfBlocks(info->index);
+    s->num_index_tuples=0;
+    return s;
+}
+static IndexBulkDeleteResult *
+bulk(IndexVacuumInfo *info,IndexBulkDeleteResult *s,IndexBulkDeleteCallback cb,void *state)
+{
+    return clean(info,s);
+}
+static bool valid(Oid op){return true;}
+static void cost(struct PlannerInfo *r,struct IndexPath *p,double n,Cost *a,Cost *b,
+                 Selectivity *sel,double *corr,double *pages)
+{
+    *a=*b=1.e30; *sel=1; *corr=0; *pages=1;
+}
+PG_FUNCTION_INFO_V1(pgadj_bind_handler);
+Datum
+pgadj_bind_handler(PG_FUNCTION_ARGS)
+{
+    IndexAmRoutine *am=makeNode(IndexAmRoutine);
+    am->amstrategies=1;
+    am->amcanmulticol=true;
+    am->ambuild=build;
+    am->ambuildempty=deny_empty;
+    am->aminsert=deny_insert;
+    am->ambulkdelete=bulk;
+    am->amvacuumcleanup=clean;
+    am->amvalidate=valid;
+    am->amcostestimate=cost;
+    PG_RETURN_POINTER(am);
+}
+
+PG_FUNCTION_INFO_V1(pgadj_make_binding);
+Datum
+pgadj_make_binding(PG_FUNCTION_ARGS)
+{
+    BuildToken tok={0};
+    Oid ns,id;
+    const char *q;
+    admin_only();
+    tok.heap=PG_GETARG_OID(0);
+    tok.graph=PG_GETARG_INT64(1);
+    tok.gen=PG_GETARG_INT64(2);
+    tok.role=PG_GETARG_INT32(3);
+    if(active || (tok.role!=VERTEX_BIND && tok.role!=EDGE_BIND) ||
+       tok.gen<=0 || tok.graph<=0)
+        GUARD_ERROR("invalid build request");
+    ns=get_rel_namespace(tok.heap);
+    if(!OidIsValid(ns)) GUARD_ERROR("missing bound heap");
+    tok.name=psprintf("pgadj_%s_" INT64_FORMAT,tok.role==VERTEX_BIND?"v":"e",tok.gen);
+    q=psprintf("CREATE INDEX %s ON %s USING pgadj_bind (%s)",tok.name,
+               quote_qualified_identifier(get_namespace_name(ns),get_rel_name(tok.heap)),
+               tok.role==VERTEX_BIND?"vid,label_id":"src,dst,eid,type_id");
+    if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot enter SPI");
+    PG_TRY();
+    {
+        active=&tok;
+        if(SPI_execute(q,false,0)!=SPI_OK_UTILITY || !tok.used)
+            GUARD_ERROR("binding was not built");
+    }
+    PG_FINALLY();
+    {
+        active=NULL;
+    }
+    PG_END_TRY();
+    SPI_finish();
+    id=get_relname_relid(tok.name,ns);
+    if(!OidIsValid(id)) GUARD_ERROR("binding missing after build");
+    PG_RETURN_OID(id);
+}

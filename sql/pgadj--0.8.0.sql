@@ -1,0 +1,249 @@
+-- pgadj stage A. Run only on an isolated PostgreSQL 18 instance.
+CREATE SCHEMA pgadj;
+REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
+CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
+AS 'MODULE_PATHNAME','pgadj_store_handler' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj.bind_handler(internal) RETURNS index_am_handler
+AS 'MODULE_PATHNAME','pgadj_bind_handler' LANGUAGE C STRICT;
+CREATE ACCESS METHOD pgadj_store TYPE TABLE HANDLER pgadj.store_handler;
+CREATE ACCESS METHOD pgadj_bind TYPE INDEX HANDLER pgadj.bind_handler;
+CREATE OPERATOR CLASS pgadj.int8_ops DEFAULT FOR TYPE bigint USING pgadj_bind
+AS OPERATOR 1 pg_catalog.= (bigint,bigint);
+CREATE OPERATOR CLASS pgadj.int4_ops DEFAULT FOR TYPE integer USING pgadj_bind
+AS OPERATOR 1 pg_catalog.= (integer,integer);
+
+CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer) RETURNS void
+AS 'MODULE_PATHNAME','pgadj_initialize' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj._link(oid,oid,oid) RETURNS void
+AS 'MODULE_PATHNAME','pgadj_link' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid) RETURNS bigint
+AS 'MODULE_PATHNAME','pgadj_validate' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer) RETURNS oid
+AS 'MODULE_PATHNAME','pgadj_make_binding' LANGUAGE C STRICT;
+CREATE SEQUENCE pgadj.ids AS bigint NO CYCLE;
+CREATE TABLE pgadj.registry(
+ name text PRIMARY KEY CHECK (name<>''),
+ graph_id bigint UNIQUE NOT NULL, generation bigint UNIQUE NOT NULL,
+ state text NOT NULL CHECK (state='FROZEN_A'),
+ v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
+ vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
+ file_ids oid[] NOT NULL, signature text NOT NULL
+);
+REVOKE ALL ON TABLE pgadj.registry FROM PUBLIC;
+
+CREATE FUNCTION pgadj._freeze() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'pgadj: graph % is frozen during 0.8-A',TG_ARGV[0] USING ERRCODE='55000';
+END $$;
+
+-- Both base heaps must be locked in the same order on all control paths.
+CREATE FUNCTION pgadj._lock_pair(v oid,e oid,mode text) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
+DECLARE h oid;
+BEGIN
+ IF mode NOT IN ('SHARE','ACCESS EXCLUSIVE','ACCESS SHARE') OR mode IS NULL OR v=e THEN
+   RAISE EXCEPTION 'invalid pair or lock mode';
+ END IF;
+ FOREACH h IN ARRAY ARRAY[least(v,e),greatest(v,e)] LOOP
+   IF NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_am a ON a.oid=c.relam
+     WHERE c.oid=h AND c.relkind='r' AND c.relpersistence='p' AND a.amname='heap'
+       AND NOT c.relispartition AND NOT c.relrowsecurity AND NOT c.relisshared
+       AND c.relnamespace NOT IN ('pg_catalog'::regnamespace,'pgadj'::regnamespace)
+       AND NOT EXISTS (SELECT FROM pg_inherits i WHERE i.inhparent=h OR i.inhrelid=h)) THEN
+     RAISE EXCEPTION 'pgadj: unsupported or missing heap %',h USING ERRCODE='55000';
+   END IF;
+   EXECUTE format('LOCK TABLE ONLY %s IN %s MODE',h::regclass,mode);
+ END LOOP;
+END $$;
+
+CREATE FUNCTION pgadj._signature(v oid,e oid) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT string_agg(concat_ws('/',attrelid,attnum,attname,atttypid,atttypmod,attnotnull,
+    attisdropped,attgenerated,attcollation),',' ORDER BY attrelid,attnum)
+ FROM pg_attribute WHERE attrelid IN (v,e) AND attnum>0
+$$;
+CREATE FUNCTION pgadj._files(r pgadj.registry) RETURNS oid[]
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT ARRAY[pg_relation_filenode(r.v),pg_relation_filenode(r.e),
+   pg_relation_filenode(r.vi),pg_relation_filenode(r.ei),
+   pg_relation_filenode(r.node),pg_relation_filenode(r.rxd),pg_relation_filenode(r.dense)]
+$$;
+
+-- This is the only public read path in A. Every execution reopens all members.
+CREATE FUNCTION pgadj.graph_status(g text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry; vc bigint; ec bigint; n int;
+BEGIN
+ SELECT * INTO STRICT r FROM pgadj.registry t WHERE t.name=g;
+ PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS SHARE');
+ IF r.state<>'FROZEN_A' OR pgadj._signature(r.v,r.e) IS DISTINCT FROM r.signature THEN
+   RAISE EXCEPTION 'pgadj: changed heap layout' USING ERRCODE='55000';
+ END IF;
+ SELECT count(*) INTO n FROM pg_trigger
+ WHERE tgrelid IN (r.v,r.e) AND tgname='pgadj_frozen' AND tgenabled='A'
+ AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
+ IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
+ vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v);
+ ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e);
+ PERFORM pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid);
+ PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid);
+ PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid);
+ IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
+    RAISE EXCEPTION 'pgadj: physical file identity changed' USING ERRCODE='55000';
+ END IF;
+ RETURN jsonb_build_object('graph',g,'id',r.graph_id,'generation',r.generation,
+    'state',r.state,'build_vertex_roots',vc,'build_edge_roots',ec,
+    'layout','C32','node_bytes',80,'edge_bytes',16,'coverage',false,
+    'node',r.node::bigint,'rxd',r.rxd::bigint,'dense',r.dense::bigint);
+END $$;
+
+CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint) RETURNS jsonb
+LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int;
+BEGIN
+ IF NOT current_setting('is_superuser')::boolean THEN RAISE EXCEPTION 'pgadj administrator required'; END IF;
+ IF g IS NULL OR g='' OR h1 IS NULL OR h2 IS NULL THEN RAISE EXCEPTION 'invalid graph'; END IF;
+ LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+ PERFORM pgadj._lock_pair(h1,h2,'SHARE');
+ IF EXISTS (SELECT FROM pgadj.registry x WHERE x.v IN(h1,h2) OR x.e IN(h1,h2) OR x.name=g) THEN
+   RAISE EXCEPTION 'pgadj: graph or heap is already bound';
+ END IF;
+ SELECT count(*) INTO required FROM pg_attribute WHERE attnum>0 AND NOT attisdropped AND attnotnull AND
+   ((attrelid=h1 AND ((attname='vid' AND atttypid='int8'::regtype) OR (attname='label_id' AND atttypid='int4'::regtype)))
+    OR (attrelid=h2 AND ((attname IN ('eid','src','dst') AND atttypid='int8'::regtype) OR (attname='type_id' AND atttypid='int4'::regtype))));
+ IF required<>6 THEN RAISE EXCEPTION 'pgadj: expected non-null vid/label_id and src/dst/eid/type_id'; END IF;
+ r.name:=g; r.graph_id:=coalesce(keep_id,nextval('pgadj.ids'));
+ r.generation:=nextval('pgadj.ids'); r.state:='FROZEN_A'; r.v:=h1; r.e:=h2;
+ FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
+   EXECUTE format('CREATE TRIGGER pgadj_frozen BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION pgadj._freeze(%L)',h::regclass,g);
+   EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_frozen',h::regclass);
+ END LOOP;
+ r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4);
+ r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5);
+ FOR i IN 1..3 LOOP
+   q:=format('pgadj.%I',(ARRAY['node_','rxd_','dense_'])[i]||r.generation);
+   EXECUTE format('CREATE TABLE %s (marker bigint) USING pgadj_store',q);
+   EXECUTE format('REVOKE ALL ON %s FROM PUBLIC',q);
+   EXECUTE format('CREATE TRIGGER pgadj_no_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION pgadj._freeze(%L)',q,g);
+   EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_no_truncate',q);
+   obj:=q::regclass;
+   PERFORM pgadj._initialize(obj,r.graph_id,r.generation,i);
+   PERFORM pgadj._link(obj,r.vi,r.ei);
+   st:=array_append(st,obj);
+ END LOOP;
+ r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
+ r.file_ids:=pgadj._files(r);
+ r.signature:=pgadj._signature(h1,h2);
+ INSERT INTO pgadj.registry SELECT r.*;
+ RETURN pgadj.graph_status(g);
+END $$;
+
+CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass) RETURNS jsonb
+LANGUAGE sql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+ SELECT pgadj._build(g,v::oid,e::oid,NULL)
+$$;
+
+CREATE FUNCTION pgadj.drop_graph_index(g text) RETURNS void
+LANGUAGE plpgsql STRICT SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry;
+BEGIN
+ LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+ SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
+ PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS EXCLUSIVE');
+ PERFORM pgadj.graph_status(g);
+ DELETE FROM pgadj.registry WHERE name=g;
+ EXECUTE format('DROP TABLE %s,%s,%s',r.node::regclass,r.rxd::regclass,r.dense::regclass);
+ EXECUTE format('DROP INDEX %s,%s',r.vi::regclass,r.ei::regclass);
+ EXECUTE format('DROP TRIGGER pgadj_frozen ON %s',r.v::regclass);
+ EXECUTE format('DROP TRIGGER pgadj_frozen ON %s',r.e::regclass);
+END $$;
+CREATE FUNCTION pgadj.rebuild_graph(g text) RETURNS jsonb
+LANGUAGE plpgsql STRICT SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry;
+BEGIN
+ LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+ SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
+ PERFORM pgadj.drop_graph_index(g);
+ RETURN pgadj._build(g,r.v,r.e,r.graph_id);
+END $$;
+
+-- Reject deletion of any live member, including indirect CASCADE targets.
+CREATE FUNCTION pgadj._guard_drop() RETURNS event_trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF to_regclass('pgadj.registry') IS NULL THEN RETURN; END IF;
+ IF EXISTS (SELECT FROM pg_event_trigger_dropped_objects() x, pgadj.registry r
+    WHERE (x.classid='pg_class'::regclass AND x.objid IN(r.v,r.e,r.vi,r.ei,r.node,r.rxd,r.dense))
+      OR (x.classid='pg_trigger'::regclass AND
+          (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid IN (r.v,r.e) AND t.tgname='pgadj_frozen')<>2)) THEN
+   RAISE EXCEPTION 'pgadj: drop the logical graph first' USING ERRCODE='55000';
+ END IF;
+END $$;
+CREATE EVENT TRIGGER pgadj_drop_guard ON sql_drop EXECUTE FUNCTION pgadj._guard_drop();
+CREATE FUNCTION pgadj._guard_ddl() RETURNS event_trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE r pgadj.registry;
+BEGIN
+ FOR r IN SELECT * FROM pgadj.registry LOOP
+   IF (SELECT count(*) FROM pg_trigger WHERE tgrelid IN(r.v,r.e) AND
+        tgname='pgadj_frozen' AND tgenabled='A' AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62)<>2
+      OR (SELECT count(*) FROM pg_trigger WHERE tgrelid IN(r.node,r.rxd,r.dense) AND
+         tgname='pgadj_no_truncate' AND tgenabled='A' AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=34)<>3
+      OR EXISTS(SELECT FROM pg_class c WHERE c.oid IN(r.v,r.e) AND (c.relrowsecurity OR c.relispartition OR c.relhassubclass))
+      OR pgadj._signature(r.v,r.e) IS DISTINCT FROM r.signature
+      OR pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
+     RAISE EXCEPTION 'pgadj: coordinated graph DDL required' USING ERRCODE='55000';
+   END IF;
+ END LOOP;
+END $$;
+CREATE EVENT TRIGGER pgadj_ddl_guard ON ddl_command_end WHEN TAG IN ('ALTER TABLE','ALTER INDEX','ALTER TRIGGER','DROP TRIGGER','CREATE TRIGGER')
+ EXECUTE FUNCTION pgadj._guard_ddl();
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA pgadj FROM PUBLIC;
+
+CREATE FUNCTION pgadj._orphan_info(oid) RETURNS bigint[]
+AS 'MODULE_PATHNAME','pgadj_orphan_info' LANGUAGE C STRICT;
+CREATE FUNCTION pgadj._retire(oid,bigint,bigint,bigint,int) RETURNS void
+AS 'MODULE_PATHNAME','pgadj_retire' LANGUAGE C STRICT;
+-- Offline administrator only, with an explicit opt-in. Handles only complete
+-- proof of the two matching binding pages and optional initialized stores.
+CREATE FUNCTION pgadj.recover_unpublished(apply boolean DEFAULT false)
+RETURNS TABLE (generation_id bigint, file_id oid, kind integer, scheduled boolean)
+LANGUAGE plpgsql STRICT SET search_path=pg_catalog,pgadj AS $$
+DECLARE item record; d oid; j int;
+BEGIN
+ IF NOT current_setting('is_superuser')::boolean OR pg_is_in_recovery() OR
+   current_setting('transaction_isolation') <> 'read committed' OR
+   current_setting('data_checksums')<>'on' THEN
+   RAISE EXCEPTION 'offline recovery requires an administrator, primary and data checksums';
+ END IF;
+ SELECT oid INTO STRICT d FROM pg_database WHERE datname=current_database() AND dattablespace=1663;
+ IF EXISTS(SELECT FROM pg_stat_activity WHERE datid=d AND backend_type='client backend' AND pid<>pg_backend_pid()) THEN
+   RAISE EXCEPTION 'pgadj recovery requires an offline maintenance window' USING ERRCODE='55000';
+ END IF;
+ LOCK TABLE pgadj.registry IN ACCESS EXCLUSIVE MODE NOWAIT;
+ LOCK TABLE pg_catalog.pg_class IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+ FOR item IN
+   WITH names AS MATERIALIZED (
+     SELECT f::oid AS file_id FROM pg_ls_dir('base/'||d) f WHERE f ~ '^[1-9][0-9]{0,9}$'
+   ), meta AS MATERIALIZED (
+     SELECT n.file_id,pgadj._orphan_info(n.file_id) m FROM names n
+     WHERE pg_filenode_relation(0,n.file_id) IS NULL
+   )
+   SELECT m[1] AS gid,m[2] AS gen,m[3] AS tx,
+          array_agg(m[4]::int ORDER BY m[4]) roles,
+          array_agg(x.file_id ORDER BY m[4]) files
+   FROM meta x WHERE m IS NOT NULL
+     AND pg_xact_status(m[3]::text::xid8)='aborted'
+     AND NOT EXISTS (SELECT FROM pgadj.registry r WHERE r.generation=m[2] OR x.file_id=ANY(r.file_ids))
+   GROUP BY m[1],m[2],m[3]
+   HAVING count(*)=count(distinct m[4]) AND bool_or(m[4]=4) AND bool_or(m[4]=5)
+ LOOP
+   FOR j IN 1..array_length(item.roles,1) LOOP
+     generation_id:=item.gen; file_id:=item.files[j]; kind:=item.roles[j]; scheduled:=apply;
+     IF apply THEN PERFORM pgadj._retire(file_id,item.gid,generation_id,item.tx,kind); END IF;
+     RETURN NEXT;
+   END LOOP;
+ END LOOP;
+END $$;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA pgadj FROM PUBLIC;

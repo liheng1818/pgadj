@@ -1,0 +1,5 @@
+comment = 'pgadj 0.8-A: three-store lifecycle research prototype for PostgreSQL 18'
+default_version = '0.8.0'
+module_pathname = '$libdir/pgadj'
+relocatable = false
+superuser = true
