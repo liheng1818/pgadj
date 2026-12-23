@@ -566,8 +566,9 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
 /* Fetch a vertex root and its routing fields, validating the same snapshot
  * as the edge cursor. No data-page pin is held across the heap access. */
 bool
-lookup_route(Relation node,GraphHeader *meta,Relation vertex,int64 vid,Route *route)
+lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *route)
 {
+    Relation vertex=gate->heap;
     Address a=address(meta->flags,vid);
     Buffer b;
     Record rec;
@@ -580,7 +581,8 @@ lookup_route(Relation node,GraphHeader *meta,Relation vertex,int64 vid,Route *ro
     found=decode(BufferGetPage(b),a,meta->flags,&rec);
     UnlockReleaseBuffer(b);
     if(!found) return false;
-    (void)visible_root(vertex,rec.root,&rec,vid,NULL);
+    if(!graph_vm_hit(gate,&rec.root))
+        (void)visible_root(vertex,rec.root,&rec,vid,NULL);
     *route=rec.route;
     return true;
 }

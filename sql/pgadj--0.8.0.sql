@@ -1,4 +1,4 @@
--- pgadj stage D. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage E, frozen VM experiment. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -142,6 +142,22 @@ AS 'MODULE_PATHNAME','pgadj_expand' LANGUAGE C VOLATILE;
 CREATE FUNCTION pgadj.expand_into(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
 AS 'MODULE_PATHNAME','pgadj_expand_into' LANGUAGE C VOLATILE;
+
+-- Topology has no exact-TID or uncovered property projection.
+CREATE FUNCTION pgadj.walk(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text)
+AS 'MODULE_PATHNAME','pgadj_walk' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.walk_into(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text)
+AS 'MODULE_PATHNAME','pgadj_walk_into' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.degree(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS bigint AS 'MODULE_PATHNAME','pgadj_degree' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.bfs(g text,vid bigint,max_depth int,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,distance int)
+AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;

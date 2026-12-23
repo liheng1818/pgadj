@@ -96,5 +96,15 @@ extern Adj *route_read(Pool *,Pool *,uint64,Route *,int,int,unsigned *);
 extern void edge_sort_put(Tuplesortstate *,uint64,Adj *);
 typedef void (*PublishRoute)(void *,uint64,Route *);
 extern void edge_sort_finish(Tuplesortstate *,Pool *,Pool *,PublishRoute,void *,uint64);
-extern bool lookup_route(Relation,GraphHeader *,Relation,int64,Route *);
+/* One visibility-map buffer per heap and per reader. Never cache a VM
+ * bit across tuples, statements, graph generations or relations. */
+typedef struct HeapGate {
+    Relation heap;
+    BlockNumber blocks;
+    Buffer vm;
+    uint64 hits,fetches;
+    bool enabled;
+} HeapGate;
+extern bool graph_vm_hit(HeapGate *,ItemPointer);
+extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif
