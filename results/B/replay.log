@@ -1,0 +1,30 @@
+ LOG:  pgadj maintenance analyze oid=16496 auto=0
+ LOG:  pgadj maintenance vacuum oid=16496 auto=0
+ LOG:  pgadj maintenance analyze oid=16500 auto=0
+ LOG:  pgadj maintenance vacuum oid=16500 auto=0
+ LOG:  pgadj maintenance analyze oid=16504 auto=0
+ LOG:  pgadj maintenance vacuum oid=16504 auto=0
+ LOG:  pgadj maintenance vacuum oid=16500 auto=1
+ LOG:  pgadj maintenance analyze oid=16500 auto=1
+ LOG:  pgadj maintenance vacuum oid=16504 auto=1
+ LOG:  pgadj maintenance analyze oid=16504 auto=1
+ LOG:  pgadj maintenance vacuum oid=16496 auto=1
+ LOG:  pgadj maintenance analyze oid=16496 auto=1
+ LOG:  redo starts at 0/1A04BB0
+ LOG:  redo done at 0/1A4C108 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1A62160
+ LOG:  redo done at 0/1A985D0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1AE1718
+ LOG:  redo done at 0/1B1CE08 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1B2E8B8
+ LOG:  redo done at 0/1B3A168 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1B3FB40
+ LOG:  redo done at 0/1B75620 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/178F990
+ LOG:  redo done at 0/18FF6D0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s
+ LOG:  redo starts at 0/1C5E5D0
+ LOG:  redo done at 0/1CA2FF0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1CA9A50
+ LOG:  redo done at 0/1CF6780 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+ LOG:  redo starts at 0/1D0AAA8
+ LOG:  redo done at 0/1D55778 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s

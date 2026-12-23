@@ -1,16 +1,12 @@
-# pgadj 0.8-A · PostgreSQL 18 图存储生命周期原型
+# pgadj 0.8-B · Native Node Store
 
-本仓库从空目录构建。代码以 PostgreSQL 18 服务器接口为基础，无 0.7 源码或动态库依赖。0.7.9-E10 已冻结，发布包与私有工作区快照的 SHA-256 见 `docs/E10.lock`。设计原文与原始待办表在 docs 下，阶段实测在 results 下。后续修改应单列新用例并保留已通过的回归。
+PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调把根 TID 和双向邻接写进独立的 NODE Relation。RXD 和 DENSE 本阶段仅有元页。设计原稿位于 `docs/pgadj-0.8-design.md`，0.7.9-E10 冻结哈希见 `docs/E10.lock`。当前证据与逐项清单位于 `results/B/`，上一级的结果为 A 阶段历史记录。
 
-## 范围
+**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
 
-本阶段是实验性静态原型。使用普通持久化的 vertex、edge 两张 Heap，分别绑定一个 pgadj_bind 类型的维护索引。它们记录建图时扫描的索引根计数。三个独立 pgadj_store Relation 由 PostgreSQL 管理文件与缓冲区，元页上的图 ID、代号、Store 角色、格式、物理标识和布局均可核验。`pgadj.graph_status` 每次重新核验五个对象。两张 Heap 上的 ALWAYS 语句级触发器和索引插入保护会拒绝写入。建图、整图重建和拆除同步提交，旧读者通过关系锁保护。
+## 在全新临时实例复测
 
-**只在隔离测试实例使用。** 本阶段尚未物化 X1 邻接，未向规划器暴露可查 TID 路径，未实现在线增量维护、完整 MVCC 遍历或 Cypher。创建扩展会注册数据库级 DDL 事件触发器，要求管理员权限。请先用 `pgadj.drop_graph_index` 解除绑定再修改表或卸载。普通 VACUUM / ANALYZE 有专门回调，尚未承担未来 B–F 阶段的死边和版本清理。
-
-## 从空集群复测
-
-环境为 Linux、标准 8 KiB 页和每段 131072 块的 PostgreSQL 18、相同版本服务器头文件、系统 cc、binutils、Bash、Python 3、psycopg2。复测使用 Debian 布局的私有 PostgreSQL 目录，以下路径按机器安装位置替换。若前缀在系统目录，测试仅复制 PostgreSQL 18 的 lib 和 share 子目录。脚本不连接现有数据库。
+需要 Linux、Bash、cc、binutils、Python 3、psycopg2、PostgreSQL 18 与同版本开发头文件。使用 Debian 安装布局、8 KiB 页、131072 块每段。以下脚本各自复制 lib 和 share 到项目 build 下的短路径，新建 Unix socket 隔离实例，并在退出时删除该临时实例。请以普通用户串行执行。需要支持稀疏文件的文件系统。故障注入只应用于脚本创建的临时库。
 
 ```bash
 export PG18_PREFIX=/usr
@@ -18,15 +14,19 @@ export PG18_INCLUDE=/usr/include/postgresql/18/server
 export LC_ALL=C
 bash tests/run.sh normal
 bash tests/run.sh lab
+bash tests/run.sh node
 ```
 
-两个模式顺序执行，均在本项目 build 下建立各自的临时 PGDATA、套接字与私有安装目录，只允许本机目录内的 Unix socket，退出时清理临时实例。工作目录请使用短路径以满足 Unix socket 长度限制。脚本会对**新建的临时集群**执行 immediate stop、恢复和离线校验。lab 使用稀疏文件验证 1 GiB 边界，文件系统需支持空洞且允许三个超过 1 GiB 的逻辑文件。单次测试的结构化结果在 `build/normal.json` 或 `build/passed.json`，失败时检查 `build/progress.json` 及 `build/last-server.log`，以进程返回码为准。不要并行运行同一工作目录的两套脚本。
+- normal 不含故障注入符号，执行 A11、B11。输出 `build/normal.json`。
+- lab 在测试二进制中启用 A 阶段控制页布局，复测 A01–A10、A12。输出 `build/passed.json`。
+- node 使用同一测试编译选项，执行 B01–B10。输出 `build/node.json`。仅在 B01 中打开限定向量的稀疏分段夹具。
+- 脚本对新建实例执行立即停机、WAL 恢复和离线校验。以退出码为准，失败时看 `build/progress.json` 和 `build/last-server.log`。
+- 已附 PGXS Makefile，验收采用 `tests/build.sh` 和私有 PostgreSQL 18.7 安装目录。测试不会写入系统 PostgreSQL 目录。
+- 仅核对发布包中的记录与散列时，运行 `python3 tests/verify_b.py`。它不连接数据库，不重跑用例。`tests/verify.py` 仅检查历史 A 记录。
 
-normal 无 PGADJ_TEST，检查双图隔离、重建、重启、解绑及卸载。lab 额外编入边界写入、统计唤醒和创建中断点，函数只在 `tests/fixture.sql` 中注册。按正式安装规则提供 PGXS Makefile。当前实测使用 tests/build.sh 和私有 PG18 前缀，未向系统目录安装。
+## SQL 示例
 
-## 最小接口
-
-以下流程要求在已安装普通版扩展的空实验库中执行。测试脚本已包含等价操作。列名与类型固定，业务层需要保证 ID 和端点约束。A 阶段只检查列类型、非空和 Heap 种类，不证明所有用户定义约束都满足完整图语义。
+适用于已经安装当前扩展文件的新实验库。
 
 ```sql
 CREATE EXTENSION pgadj;
@@ -37,27 +37,34 @@ INSERT INTO vertex VALUES (1,1,'x'), (2,1,'y');
 INSERT INTO edge VALUES (1,1,2,1);
 SELECT pgadj.create_graph_index('social','vertex','edge');
 SELECT pgadj.graph_status('social');
-SELECT pgadj.rebuild_graph('social');
+SELECT pgadj.address(1,'C32');
+SELECT pgadj.node('social',1);
+SELECT * FROM pgadj.expand('social',1,'OUT',1);
+SELECT prop FROM vertex WHERE ctid=(pgadj.node('social',1)->>'visible_tid')::tid;
+SELECT pgadj.rebuild_graph('social','W64');
 SELECT pgadj.drop_graph_index('social');
 DROP EXTENSION pgadj;
 ```
 
-## 崩溃处理
+`pgadj.node` 返回用于验收的 JSONB，包括页号、槽号、标签、根 TID、当前可见 TID 与有序物理邻接。有效范围内的空槽或超过图高水位的可表示 VID 返回 NULL。越界或发现身份错误时抛出异常。`expand` 返回按方向和可选类型筛选后的行。自环物理写 IN、OUT 两项，BOTH 只取 OUT。平行边保留独立 EID。当前检查型接口会核对全部 Inline 根，再过滤方向和类型。CTID 仅可在同一快照和受保护的布局中使用。
 
-普通事务回滚会删除新建对象。崩溃后可能留下未进入可见目录的物理页。A 阶段加入受限的离线恢复接口，默认只读候选清单。`SELECT * FROM pgadj.recover_unpublished()` 要求已结束恢复、默认表空间、页校验开启、READ COMMITTED、管理员、无其他客户端，并需短时独占注册表及取得 pg_class 的 SHARE ROW EXCLUSIVE 锁。调用会影响其他 DDL，只用于停写的实验环境。执行前需完成 CHECKPOINT 并复核候选。
+## 物理与事务约束
 
-在隔离测试中，显式参数 true 会再次核验身份并调用 PostgreSQL RelationDropStorage，在提交时登记删除，回滚可撤销。没有操作系统路径删除逻辑。只支持可识别的 A 版单页文件，检查本集群标识、数据库、表空间、文件号、页校验、角色、创建事务、图代、目录无引用，以及同组两张维护索引的证据。超过 100000 个事务的候选、缺少双维护页、无元页、非默认表空间、多页或身份不明的文件不自动处理。该辅助流程不能直接用于下一阶段的多页图数据。原始回归中故意引入一个无关未提交 Heap，回收程序保留该文件，退出时整个临时测试集群由脚本清理。
+- 普通版接受 C32、W64，默认 C32。必须具备独立即时唯一的 VID、EID 约束或等价索引，点表和边表必须是两张不同的永久 Heap。保留主键和外键索引。建图按列名识别键，其他列由业务表维护。检查端点存在性。
+- ID 必须为正数。label_id 范围 1–65535，type_id 范围 1–32767。C32 接受至 2³²−1，W64 的 EID 至正 bigint 最大值，VID 仍受 PG 物理块号限制。静态构建保护条件为 `max_vid <= 65536 + 4 × 顶点数`，异常跨度需先映射内部编号。`address` 只测寻址算术。
+- 128 B 页头后，每槽 80 或 104 B。第一页数据从块 1 开始，VID 0 保留。每页末尾 16 B 独立位图存槽有效位，复用原有尾部空闲区。引用域暂为零。块 0 描述布局、高水位和关系身份。NODE 元页 nentries 记录顶点 Heap OID，数据页 nentries 记录页首 VID，owner 校验顶点 Heap OID。所有页面使用 PostgreSQL 缓冲区、内容锁和 Generic WAL。
+- 每次整图构建写入未发布的新 Relation，失败由事务中止回收。已发布图使用 ALWAYS 触发器和 DDL 保护冻结写入。第四条物理邻接会中止整次构建。点、边根由 table_index_build_scan 提供，访问时统一调用 table_index_fetch_tuple 追踪 HOT 链并复核业务键。尚无多版本在线维护、属性覆盖、规划器扫描路径或 Cypher。
+- 主库崩溃后若存在未发布文件，先 CHECKPOINT，再在无其他客户端的默认表空间实验库使用 `SELECT * FROM pgadj.recover_unpublished()` 预览。需要管理员、数据校验和、READ COMMITTED，并会锁定注册表和 pg_class。显式 true 会复核后通过 RelationDropStorage 安排提交时回收。A 控制布局需要双维护页，B 要求五个成员完整可验证、同图同代同事务且已中止，核验 NODE 长度和每个数据页头及页校验和。缺少任何证明、构建过早中断、非默认表空间或超过 100000 个事务的候选均保留，不自动清理。未验证备库和逻辑备份恢复。
 
 ## 代码入口
 
-| 位置 | 职责 |
+| 路径 | 职责 |
 |---|---|
-| src/storage/page.c | 128B 头、元页、Generic WAL、身份验证、受限回收与实验注入点 |
-| src/storage/store.c | 私有 Table AM、只允许维护的扫描、统计及行访问拒绝 |
-| src/access/binding.c | 两个真实索引注册、授权构建、静态插入保护 |
-| sql/pgadj--0.8.0.sql | 目录、依赖、事务化 DDL、触发器、状态复核 |
-| tests/accept.py | A01–A10、A12，临时集群及多个真实会话 |
-| tests/normal.py | A11，未编入故障钩子的普通构建 |
+| src/storage/node.c | 寻址、编解码、构建回调、双向 Inline、快照可见性、测试故障 |
+| src/storage/page.c | 统一页头、物理身份、Generic WAL、受限回收 |
+| src/storage/store.c | 私有 Table AM，拒绝常规行扫描，处理维护回调 |
+| src/access/binding.c | 两个 Index AM 绑定，控制构建和静态写保护 |
+| sql/pgadj--0.8.0.sql | 目录、锁、依赖、构建、重建、检查与展开接口 |
+| tests/accept.py、normal.py、node.py | 隔离实例、会话、计数、恢复与页级回归 |
 
-已知限制包括事件触发器的库级范围、依赖 PG18 内部 API、A 阶段禁止写入、无备库验证、无逻辑备份恢复验证。下一项为 B01–B05，先完成 C32/W64 固定槽和实际顶点、邻接入口的读回，再对非元页制定掉电与回收测试。
-
+下一阶段按原设计进入 0.8-C，先实现 RXD，验证第四条邻接的外置与双向一致性。

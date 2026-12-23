@@ -1,0 +1,87 @@
+{
+  "B11": [
+    {
+      "test_hooks": false,
+      "layout": "C32",
+      "samples": 32,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "control": [
+        32,
+        32,
+        32,
+        0,
+        0,
+        0,
+        0
+      ],
+      "inline": [
+        64,
+        32,
+        32,
+        0,
+        0,
+        32,
+        32
+      ]
+    },
+    {
+      "test_hooks": false,
+      "layout": "W64",
+      "samples": 32,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "control": [
+        32,
+        32,
+        32,
+        0,
+        0,
+        0,
+        0
+      ],
+      "inline": [
+        64,
+        32,
+        32,
+        0,
+        0,
+        32,
+        32
+      ]
+    }
+  ],
+  "A11": [
+    {
+      "command": "delete from another.e",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph second is frozen in the static graph build"
+    },
+    {
+      "test_hooks": false,
+      "initial_members": 10,
+      "remaining_after_single_drop": 5,
+      "after_final_drop": 0,
+      "unbound_heap_writable": true,
+      "other_guard_live": true,
+      "redo": [
+        "redo starts at 0/178F990",
+        "redo done at 0/18FF6D0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s"
+      ]
+    }
+  ]
+}
