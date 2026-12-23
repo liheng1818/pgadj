@@ -1,8 +1,8 @@
-# pgadj 0.8-E-VM · 纯拓扑遍历与 PostgreSQL 可见性映射
+# pgadj 0.8-F1 · BFS 游标复用
 
-PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。当前实测见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
+PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。F1 的复用约束与验收见 `docs/F1.md`、`results/F1/`，E-VM 基线见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
 
-**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D 和 E-VM 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
+**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D、E-VM 和 F1 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
 
 ## 在全新临时实例复测
 
@@ -22,8 +22,10 @@ bash tests/run.sh wide
 bash tests/run.sh vm
 bash tests/run.sh vmbench
 bash tests/run.sh vmcoverage
+bash tests/run.sh f1
 ```
 
+- f1 使用测试构建验证非零初始游标、跨类型复用、方向、深度、平行边、自环及可见性切换。输出 `build/f1.json`。
 - normal 不含故障注入符号，执行 A11、B11、C07。输出 `build/normal.json`。
 - lab 在测试二进制中启用 A 阶段控制页布局，复测 A01–A10、A12。输出 `build/passed.json`。
 - node 使用同一测试编译选项，执行 B01–B10。输出 `build/node.json`。仅在 B01 中打开限定向量的稀疏分段夹具。
@@ -56,7 +58,7 @@ RESET pgadj.enable_vm;
 - `walk` 和 `walk_into` 返回 neighbor、eid、type_id、dir。`degree` 逐边计数，不读取物理记录数作为答案。`common` 和 `has_edge` 同样支持开关。`expand`、`expand_into` 保留精确 CTID 回表路径。返回 ID 表示边的端点键，不代表读取了目标顶点属性。
 - `bfs` 返回起点以外每个可达点的 VID 和最小跳数。方向为 OUT、IN 或 BOTH，可选单类型，允许 0–64 跳。每个顶点在自己的可见性检查完成后才输出，包括最后一层。位图与队列占用约 8.125 × max_vid 字节，超过 work_mem 或单次分配上限则拒绝。SQL 结果集仍单独使用 tuplestore。
 - 打开 VM 仍要求原始图绑定、当前签名、文件身份、两张表的 ALWAYS 写保护与有效快照。没有支持属性 INCLUDE、在线写入、行锁语义、非 HOT 版本维护、任意权限角色或备库。SQL 函数不能代替 SELECT FOR UPDATE。实验包只适用于隔离测试库，勿对旧数据库原地换库文件。
-- `tests/vm.py` 覆盖 VM 部分命中、HOT 和 VACUUM、精确 CTID、两会话、重启与图代问题。`tests/vmbench.py` 和 `tests/vmcoverage.py` 分别做完整可见与分档可见的同 SQL 热测。都用普通构建，需 PostgreSQL 18 的 pg_visibility 扩展。`results/E-VM` 含本轮全部原始结果。`python3 tests/verify_vm.py` 只离线核对数据和散列。
+- `tests/vm.py` 覆盖 VM 部分命中、HOT 和 VACUUM、精确 CTID、两会话、重启与图代问题。`tests/vmbench.py` 和 `tests/vmcoverage.py` 分别做完整可见与分档可见的同 SQL 热测。都用普通构建，需 PostgreSQL 18 的 pg_visibility 扩展。`results/E-VM` 含 E-VM 阶段原始结果。`python3 tests/verify_vm.py` 只离线核对数据和散列。
 
 ## SQL 示例
 

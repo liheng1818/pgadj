@@ -399,6 +399,12 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     queue[tail++]=start;
     seen[start/8]|=1u<<(start%8);
     it=palloc(sizeof(Iter));
+#ifdef PGADJ_TEST
+    /* Exercise first use with dirty scratch space in the lab build. */
+    memset(it,0xa5,sizeof(*it));
+#endif
+    it->reader=&r;
+    it->dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 end=tail;
         while(head<end){
@@ -416,10 +422,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 r.stats.rows++;
             }
             if(depth==limit) continue;
-            memset(it,0,sizeof(*it));
+            /* Rebind within this BFS only. advance() writes valid/item
+             * before use, and stream_init resets the live ranges. */
             it->vid=vid;
-            it->dir=dir;
-            it->reader=&r;
             stream_init(&it->stream,&r.xd,&r.ds,vid,&route,type,dir,&r.stats);
             while(advance(it)){
                 uint64 id=it->item.neighbor;

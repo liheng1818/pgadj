@@ -234,6 +234,12 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
     unsigned l=xd->meta.flags,stride=layouts[l].edge_width;
     unsigned i,j,prev=0,si=0;
     bool dense_hit=false;
+    /* Fresh storage need not be zeroed. On reuse the caller must first
+     * release the preceding directory with stream_free(). No sparse item
+     * is readable beyond ns. stream_rewind resets positions and started,
+     * so stream_next opens a new Dense group before touching its leaf. */
+    s->groups=NULL;
+    s->ng=s->ns=0;
     s->ds=ds;
     s->vid=vid;
     s->stats=stats;
