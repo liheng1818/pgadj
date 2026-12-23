@@ -11,7 +11,7 @@
 #error "pgadj 0.8 requires PostgreSQL 18 with 8 KiB blocks"
 #endif
 enum GraphRole { NODE=1, RXD=2, DENSE=3, VERTEX_BIND=4, EDGE_BIND=5 };
-enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, TEST_BOUNDARY_PAGE=250 };
+enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, RXD_PAGE=3, DDIR_PAGE=4, DLEAF_PAGE=5, TEST_BOUNDARY_PAGE=250 };
 #define GRAPH_MAGIC 0x50474138U
 #define GRAPH_FORMAT 1
 #define GRAPH_HEADER_BYTES 128
@@ -65,5 +65,5 @@ extern bool node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid hea
 extern BlockNumber node_last(int layout,int64 maxvid);
 struct IndexInfo;
 extern double graph_build_nodes(Relation t, Relation i,struct IndexInfo *info, Oid node, int64 graph, int64 gen,
-                                int role,int layout,Oid vertex,uint64 *roots);
+                                int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots);
 #endif

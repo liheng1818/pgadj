@@ -1,6 +1,6 @@
 EXTENSION = pgadj
 MODULE_big = pgadj
-OBJS = src/storage/page.o src/storage/node.o src/storage/store.o src/access/binding.o
+OBJS = src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/store.o src/access/binding.o
 DATA = sql/pgadj--0.8.0.sql
 PG_CPPFLAGS = -I$(srcdir)/include
 PG_CONFIG ?= pg_config

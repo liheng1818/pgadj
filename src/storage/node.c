@@ -1,5 +1,6 @@
-/* pgadj 0.8-B. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
-#include "graph.h"
+/* pgadj 0.8-C. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
+#include "rxd.h"
+#include "catalog/pg_operator_d.h"
 #include "nodes/execnodes.h"
 #include "access/table.h"
 #include "catalog/pg_am_d.h"
@@ -27,20 +28,15 @@ StaticAssertDecl(GRAPH_HEADER_BYTES+100*80<=MAP_POS && GRAPH_HEADER_BYTES+77*104
 StaticAssertDecl(X1_BYTES+3*16==80 && X1_BYTES+3*24==104,"record widths");
 
 typedef struct Address { BlockNumber blk; unsigned slot,off; } Address;
-typedef struct Adj {
-    uint64 neighbor,eid;
-    ItemPointerData root;
-    uint16 td;
-} Adj;
 /* Scratch structs are never copied to disk. */
 typedef struct Record {
     ItemPointerData root;
     uint16 label;
-    unsigned n;
-    Adj edges[INLINE_MAX];
+    Route route;
 } Record;
 typedef struct Builder {
     Relation store;
+    Tuplesortstate *sort;
     GraphHeader meta;
     uint64 roots;
     int role;
@@ -123,7 +119,7 @@ check_tid(ItemPointer tid)
        ItemPointerGetOffsetNumber(tid)>MaxHeapTuplesPerPage)
         GUARD_ERROR("invalid root TID");
 }
-static int
+int
 adj_cmp(Adj *a,Adj *b)
 {
     if(a->td!=b->td) return a->td<b->td ? -1 : 1;
@@ -160,13 +156,54 @@ node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
     return n==h->count && (blk!=1 || !(map[0]&1));
 }
 
+void
+adj_pack(char *q,int layout,const Adj *e)
+{
+    unsigned k=layouts[layout].key_width;
+    put_id(q,k,e->neighbor);
+    put_id(q+k,k,e->eid);
+    memcpy(q+2*k,&e->root,6);
+    s16(q+2*k+6,e->td);
+}
+
+void
+adj_unpack(const char *q,int layout,uint64 maxvid,Adj *e)
+{
+    unsigned k=layouts[layout].key_width;
+    e->td=g16(q+2*k+6);
+    memcpy(&e->root,q+2*k,6);
+    e->neighbor=get_id(q,k);
+    e->eid=get_id(q+k,k);
+    check_tid(&e->root);
+    check_id(layout,e->neighbor);
+    check_id(layout,e->eid);
+    if(e->td<2 || e->neighbor>maxvid) GUARD_ERROR("invalid adjacency payload");
+}
+
+static GraphRef
+get_ref(const char *p)
+{
+    GraphRef r={g32(p),g16(p+4),g16(p+6)};
+    if((!r.block && (r.slot || r.gen)) || (r.block && !r.gen))
+        GUARD_ERROR("malformed graph reference");
+    return r;
+}
+
+static void
+set_ref(char *p,GraphRef r)
+{
+    s32(p,r.block);
+    s16(p+4,r.slot);
+    s16(p+6,r.gen);
+}
+
 static bool
 decode(Page p,Address a,int layout,Record *rec)
 {
     static const char zero[104]={0};
     const GraphLayout *l=&layouts[layout];
     const char *r=(const char *)p+a.off;
-    unsigned i,k=l->key_width;
+    unsigned i;
     if(!(((unsigned char *)p)[MAP_POS+a.slot/8] & (1u<<(a.slot%8)))){
         if(memcmp(r,zero,l->node_width)) GUARD_ERROR("nonzero data in empty slot");
         return false;
@@ -174,33 +211,28 @@ decode(Page p,Address a,int layout,Record *rec)
     memcpy(&rec->root,r,6);
     check_tid(&rec->root);
     memcpy(&rec->label,r+6,2);
-    if(!rec->label || memcmp(r+8,zero,24)) GUARD_ERROR("invalid label or unsupported external reference");
-    rec->n=0;
+    if(!rec->label || memcmp(r+8,zero,8)) GUARD_ERROR("invalid label or version reference");
+    memset(&rec->route,0,sizeof(Route));
+    rec->route.xd=get_ref(r+16);
+    rec->route.dense=get_ref(r+24);
     for(i=0;i<INLINE_MAX;i++){
         const char *q=r+X1_BYTES+i*l->edge_width;
-        Adj *e=&rec->edges[i];
+        Adj *e=&rec->route.in[i];
         if(!memcmp(q,zero,l->edge_width)) continue;
-        memcpy(&e->td,q+2*k+6,2);
-        memcpy(&e->root,q+2*k,6);
-        e->neighbor=get_id(q,k);
-        e->eid=get_id(q+k,k);
-        check_tid(&e->root);
-        check_id(layout,e->neighbor);
-        check_id(layout,e->eid);
-        if(e->td<2 || rec->n!=i || e->neighbor>header(p)->marker ||
-           (i && adj_cmp(e-1,e)>=0)) GUARD_ERROR("invalid or unsorted Inline entry");
-        rec->n++;
+        adj_unpack(q,layout,header(p)->marker,e);
+        if(rec->route.xd.block || rec->route.n!=i || (i && adj_cmp(e-1,e)>=0))
+            GUARD_ERROR("invalid or unsorted Inline entry");
+        rec->route.n++;
     }
     return true;
 }
 
 static void
-write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Adj *entry)
+write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry)
 {
     int layout=ctx->meta.flags;
     Address a=address(layout,vid);
     const GraphLayout *l=&layouts[layout];
-    unsigned k=l->key_width;
     Record rec;
     GenericXLogState *wal;
     Buffer b;
@@ -208,6 +240,7 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Adj *entry)
     char *r;
     bool found;
     if(vid>ctx->meta.marker) GUARD_ERROR("endpoint beyond high water mark");
+    wal=GenericXLogStart(ctx->store);
     b=ReadBuffer(ctx->store,a.blk);
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     p=BufferGetPage(b);
@@ -215,8 +248,8 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Adj *entry)
     found=decode(p,a,layout,&rec);
     if(entry && !found) GUARD_ERROR("edge endpoint is missing");
     if(!entry && found) GUARD_ERROR("duplicate vertex root");
-    if(entry && rec.n==INLINE_MAX) GUARD_ERROR("Inline capacity exceeded; Relationship XD is required");
-    wal=GenericXLogStart(ctx->store);
+    if(entry && (rec.route.n || rec.route.xd.block || rec.route.dense.block))
+        GUARD_ERROR("duplicate relationship publication");
     p=GenericXLogRegisterBuffer(wal,b,0);
     r=(char *)p+a.off;
     if(!entry){
@@ -225,18 +258,19 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Adj *entry)
         ((unsigned char *)p)[MAP_POS+a.slot/8]|=1u<<(a.slot%8);
         header(p)->count++;
     }else{
-        unsigned pos=0;
-        char *q;
-        while(pos<rec.n && adj_cmp(&rec.edges[pos],entry)<0) pos++;
-        q=r+X1_BYTES+pos*l->edge_width;
-        memmove(q+l->edge_width,q,(rec.n-pos)*l->edge_width);
-        put_id(q,k,entry->neighbor);
-        put_id(q+k,k,entry->eid);
-        memcpy(q+2*k,&entry->root,6);
-        memcpy(q+2*k+6,&entry->td,2);
+        unsigned j;
+        set_ref(r+16,entry->xd);
+        set_ref(r+24,entry->dense);
+        for(j=0;j<entry->n;j++) adj_pack(r+X1_BYTES+j*l->edge_width,layout,&entry->in[j]);
     }
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
+}
+
+static void
+publish_route(void *ctx,uint64 vid,Route *route)
+{
+    write_slot(ctx,vid,NULL,0,route);
 }
 
 /* Build exclusively in a fresh, unpublished relation. PostgreSQL abort
@@ -264,10 +298,10 @@ visit_root(Relation index,ItemPointer tid,Datum *v,bool *nulls,bool live,void *a
         check_id(ctx->meta.flags,eid);
         if(type<1 || type>32767) GUARD_ERROR("type_id must be 1..32767");
         edge=(Adj){dst,eid,*tid,type<<1};
-        write_slot(ctx,src,NULL,0,&edge);
+        edge_sort_put(ctx->sort,src,&edge);
         edge.neighbor=src;
         edge.td|=1;
-        write_slot(ctx,dst,NULL,0,&edge);
+        edge_sort_put(ctx->sort,dst,&edge);
     }
     ctx->roots++;
 }
@@ -311,10 +345,11 @@ allocate_nodes(Builder *ctx)
 
 double
 graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int64 gen,
-                  int role,int layout,Oid vertex,uint64 *roots)
+                  int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots)
 {
     Builder ctx={0};
     double scanned;
+    Pool sparse,ds;
     ctx.store=open_part(node,NODE,AccessExclusiveLock);
     ctx.meta=check_page(ctx.store,0,graph,gen,NODE,InvalidOid);
     ctx.role=role;
@@ -323,7 +358,18 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
        ctx.meta.nentries!=vertex || (role==VERTEX_BIND && RelationGetRelid(t)!=vertex))
         GUARD_ERROR("expected a fresh Node Store bound to this vertex heap");
     if(role==VERTEX_BIND) allocate_nodes(&ctx);
+    else{
+        pool_open(&sparse,xd,RXD,&ctx.meta,true);
+        pool_open(&ds,dense,DENSE,&ctx.meta,true);
+        ctx.sort=tuplesort_begin_datum(BYTEAOID,ByteaLessOperator,InvalidOid,false,
+                                        work_mem,NULL,TUPLESORT_NONE);
+    }
     scanned=table_index_build_scan(t,i,info,true,true,visit_root,&ctx,NULL);
+    if(ctx.sort){
+        edge_sort_finish(ctx.sort,&sparse,&ds,publish_route,&ctx,ctx.roots);
+        relation_close(ds.r,NoLock);
+        relation_close(sparse.r,NoLock);
+    }
     relation_close(ctx.store,NoLock);
     *roots=ctx.roots;
     return scanned;
@@ -384,6 +430,10 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     int layout=PG_GETARG_INT32(5);
     int64 vid=PG_GETARG_INT64(6);
     Relation r,v,e;
+    Pool sparse,ds;
+    int type=PG_GETARG_INT32(10),dir=PG_GETARG_INT32(11);
+    Adj *edges;
+    unsigned n;
     Address a;
     GraphHeader meta;
     Buffer b;
@@ -399,7 +449,12 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     if(meta.flags!=layout || meta.nentries!=vertex || meta.marker!=PG_GETARG_INT64(7) ||
        RelationGetNumberOfBlocks(r)!=1+node_last(layout,meta.marker))
         GUARD_ERROR("wrong node binding or truncated store");
+    if(type<0 || type>32767 || dir<0 || dir>2) GUARD_ERROR("invalid group filter");
+    pool_open(&sparse,PG_GETARG_OID(8),RXD,&meta,false);
+    pool_open(&ds,PG_GETARG_OID(9),DENSE,&meta,false);
     if(vid>meta.marker){
+        relation_close(ds.r,NoLock);
+        relation_close(sparse.r,NoLock);
         relation_close(r,NoLock);
         PG_RETURN_NULL();
     }
@@ -410,6 +465,9 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     found=decode(BufferGetPage(b),a,layout,&rec);
     UnlockReleaseBuffer(b);
     relation_close(r,NoLock);
+    if(found) edges=route_read(&sparse,&ds,vid,&rec.route,type,dir,&n);
+    relation_close(ds.r,NoLock);
+    relation_close(sparse.r,NoLock);
     if(!found) PG_RETURN_NULL();
 
     v=table_open(vertex,AccessShareLock);
@@ -421,9 +479,13 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     appendStringInfo(&s,"{\"vid\":" INT64_FORMAT ",\"block\":%u,\"slot\":%u,\"offset\":%u,\"label_id\":%u",
                      vid,a.blk,a.slot,a.off,rec.label);
     append_tids(&s,&rec.root,&visible);
-    appendStringInfoString(&s,",\"edges\":[");
-    for(i=0;i<rec.n;i++){
-        Adj *d=&rec.edges[i];
+    appendStringInfo(&s,",\"rxd\":[%u,%u,%u],\"dense\":[%u,%u,%u],"
+                     "\"slot_bytes\":%u,\"used\":%u,\"groups\":%u,\"dense_groups\":%u,\"edges\":[",
+                     rec.route.xd.block,rec.route.xd.slot,rec.route.xd.gen,
+                     rec.route.dense.block,rec.route.dense.slot,rec.route.dense.gen,
+                     rec.route.width,rec.route.used,rec.route.groups,rec.route.dirs);
+    for(i=0;i<n;i++){
+        Adj *d=&edges[i];
         visible=visible_root(e,d->root,&rec,vid,d);
         appendStringInfo(&s,"%s{\"neighbor\":" UINT64_FORMAT ",\"eid\":" UINT64_FORMAT
                          ",\"type_id\":%u,\"dir\":\"%s\"",i ? "," : "",

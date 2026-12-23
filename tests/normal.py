@@ -49,6 +49,21 @@ assert val("select pgadj.graph_status('second')")==t
 rows("select pgadj.drop_graph_index('social')")
 assert val("select pgadj.graph_status('second')")==t and len(inventory())==5
 rows("update vertex set prop='ok'")
+# Ordinary binary. Distinguish Store accesses from TID visibility checks.
+rows("""truncate vertex,edge;
+   insert into vertex select i,1,'v' from generate_series(1,132) i;
+   insert into edge select i,1,i+1,case when i<=30 then 1 when i=31 then 2 else 3 end
+   from generate_series(1,131) i""")
+val("select pgadj.create_graph_index('social','vertex','edge','W64')")
+for kind,count,leaf in ((2,1,0),(3,100,1),(None,131,1),(4,0,0)):
+    a=counters()
+    for _ in range(8):
+        assert val("select count(*) from pgadj.expand('social',1,'OUT',%s)",(kind,))==count
+    change=delta(a,counters())
+    note('C07',test_hooks=False,kind=kind,rows=count,runs=8,
+         columns=['NODE','RXD','DENSE','v_pk_scans','e_pk_scans','v_heap','e_heap'],delta=change)
+    assert change==[16,8 if kind==3 else 16,16+8*leaf,0,0,8,8*count],change
+rows("select pgadj.drop_graph_index('social')")
 reject('A11','delete from another.e',{'55000'})
 redo=cluster('immediate')
 assert val("select pgadj.graph_status('second')")==t and len(inventory())==5

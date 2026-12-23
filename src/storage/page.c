@@ -1,5 +1,5 @@
 /* All stores are regular, logged relations. Marker writes are test-only. */
-#include "graph.h"
+#include "rxd.h"
 #include "access/xact.h"
 #ifdef PGADJ_TEST
 #include "utils/guc.h"
@@ -29,7 +29,7 @@ const GraphLayout layouts[3] = {
 static bool
 valid_layout(Page p,const GraphHeader *h)
 {
-    return h->flags<=W64 && h->stage==(h->flags ? 0x080b0001 : 0x080a0001)
+    return h->flags<=W64 && h->stage==(h->flags ? 0x080c0001 : 0x080a0001)
         && !memcmp((char *)p+GRAPH_HEADER_BYTES,&layouts[h->flags],sizeof(GraphLayout));
 }
 
@@ -39,10 +39,10 @@ write_page(Relation r, BlockNumber blk, const GraphHeader *h)
     Buffer b = ReadBuffer(r, blk);
     GenericXLogState *wal;
     Page p;
+    wal = GenericXLogStart(r);
     LockBuffer(b, BUFFER_LOCK_EXCLUSIVE);
     if (BufferGetBlockNumber(b)!=h->block || !PageIsNew(BufferGetPage(b)))
         GUARD_ERROR("expected a new graph page at the requested block");
-    wal = GenericXLogStart(r);
     p = GenericXLogRegisterBuffer(wal,b,GENERIC_XLOG_FULL_IMAGE);
     PageInit(p, BLCKSZ, 0);
     ((PageHeader)p)->pd_lower = BLCKSZ;
@@ -77,7 +77,7 @@ graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 
     h.space=r->rd_locator.spcOid;
     h.fileno=r->rd_locator.relNumber;
     h.flags=layout;
-    h.stage=layout ? 0x080b0001 : 0x080a0001;
+    h.stage=layout ? 0x080c0001 : 0x080a0001;
     h.marker=maxvid;
     h.pagesize=BLCKSZ;
     write_page(r,P_NEW,&h);
@@ -157,7 +157,8 @@ pgadj_validate(PG_FUNCTION_ARGS)
         GUARD_ERROR("invalid heap binding");
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
     if(h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
-       (h.flags && RelationGetNumberOfBlocks(r)!=1+(role==NODE ? node_last(h.flags,h.marker) : 0)))
+       (h.flags && RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) :
+           (role==RXD || role==DENSE ? h.count : 0))))
         GUARD_ERROR("layout, high water mark or relation length mismatch");
     relation_close(r,NoLock);
     PG_RETURN_INT64((int64)h.nentries);
@@ -285,16 +286,17 @@ unpublished(RelFileNumber fileno,GraphHeader *h)
        U64FromFullTransactionId(ReadNextFullTransactionId())-h->creator_xid>100000 ||
        TransactionIdIsInProgress(xid) || TransactionIdDidCommit(xid))
         return false;
-    if(!h->flags || h->role!=NODE) return nb==1;
+    if(!h->flags || h->role>DENSE) return nb==1;
     if(h->marker>PG_INT64_MAX || (h->flags==C32 && h->marker>PG_UINT32_MAX) ||
        (h->marker && h->marker/((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[h->flags].node_width)>=MaxBlockNumber) ||
-       nb!=1+node_last(h->flags,h->marker)) return false;
+       nb-1!=(h->role==NODE ? node_last(h->flags,h->marker) : h->count)) return false;
     fake=CreateFakeRelcacheEntry(loc);
     smgr=RelationGetSmgr(fake);
     for(blk=1;blk<nb;blk++){
         CHECK_FOR_INTERRUPTS();
         smgrread(smgr,MAIN_FORKNUM,blk,raw.data);
-        if(!PageIsVerified(p,blk,0,&failed) || failed || !node_identity(p,h,blk,(Oid)h->nentries)){
+        if(!PageIsVerified(p,blk,0,&failed) || failed ||
+           !(h->role==NODE ? node_identity(p,h,blk,(Oid)h->nentries) : pool_identity(p,h,blk))){
             FreeFakeRelcacheEntry(fake);
             return false;
         }

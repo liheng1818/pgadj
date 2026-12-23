@@ -1,4 +1,4 @@
--- pgadj stage B. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage C. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -18,11 +18,11 @@ CREATE FUNCTION pgadj._link(oid,oid,oid) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_link' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint) RETURNS bigint
 AS 'MODULE_PATHNAME','pgadj_validate' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid) RETURNS oid
+CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid,oid,oid) RETURNS oid
 AS 'MODULE_PATHNAME','pgadj_make_binding' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj.address(bigint,text) RETURNS jsonb
 AS 'MODULE_PATHNAME','pgadj_address' LANGUAGE C STRICT IMMUTABLE;
-CREATE FUNCTION pgadj._read_node(oid,bigint,bigint,oid,oid,int,bigint,bigint) RETURNS jsonb
+CREATE FUNCTION pgadj._read_node(oid,bigint,bigint,oid,oid,int,bigint,bigint,oid,oid,int,int) RETURNS jsonb
 AS 'MODULE_PATHNAME','pgadj_read_node' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj._check_span(int,bigint,bigint) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_check_span' LANGUAGE C STRICT;
@@ -31,7 +31,7 @@ CREATE TABLE pgadj.registry(
  name text PRIMARY KEY CHECK (name<>''),
  graph_id bigint UNIQUE NOT NULL, generation bigint UNIQUE NOT NULL,
  layout int NOT NULL CHECK(layout BETWEEN 0 AND 2), maxvid bigint NOT NULL CHECK(maxvid>=0),
- state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_B' END),
+ state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_C' END),
  v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
  vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
  file_ids oid[] NOT NULL, signature text NOT NULL
@@ -80,7 +80,7 @@ $$;
 -- Reopen all members and check their generation and physical identity.
 -- NULL lookup means status. A nonnull lookup checks the NODE meta directly
 -- in the C reader, so neither the registry nor the meta page is read twice.
-CREATE FUNCTION pgadj._inspect(g text,lookup_vid bigint) RETURNS jsonb
+CREATE FUNCTION pgadj._inspect(g text,lookup_vid bigint,filter_type int DEFAULT 0,filter_dir int DEFAULT 2) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry; vc bigint; ec bigint; n int;
 BEGIN
@@ -95,15 +95,15 @@ BEGIN
  IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
  vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
  ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
- PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid);
- PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid);
  IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
     RAISE EXCEPTION 'pgadj: physical file identity changed' USING ERRCODE='55000';
  END IF;
  IF lookup_vid IS NOT NULL THEN
    IF r.layout=0 THEN RAISE EXCEPTION 'pgadj: control-only graph' USING ERRCODE='55000'; END IF;
-   RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid);
+   RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid,r.rxd,r.dense,filter_type,filter_dir);
  END IF;
+ PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid);
+ PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid);
  IF pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid,r.layout,r.maxvid) <>
     (CASE WHEN r.layout>0 THEN r.v::bigint ELSE 0 END) THEN
    RAISE EXCEPTION 'pgadj: wrong vertex owner' USING ERRCODE='55000';
@@ -131,8 +131,8 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
 DECLARE node jsonb;
 BEGIN
  IF direction IS NULL OR direction NOT IN ('IN','OUT','BOTH') OR kind NOT BETWEEN 1 AND 32767
-    OR vid IS NULL OR g IS NULL THEN RAISE EXCEPTION 'invalid Inline expansion' USING ERRCODE='22023'; END IF;
- node:=pgadj.node(g,vid);
+    OR vid IS NULL OR g IS NULL THEN RAISE EXCEPTION 'invalid expansion' USING ERRCODE='22023'; END IF;
+ node:=pgadj._inspect(g,vid,coalesce(kind,0),CASE direction WHEN 'OUT' THEN 0 WHEN 'IN' THEN 1 ELSE 2 END);
  RETURN QUERY SELECT x.* FROM jsonb_to_recordset(node->'edges')
    AS x(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
    WHERE (kind IS NULL OR x.type_id=kind)
@@ -159,7 +159,7 @@ BEGIN
  r.layout:=CASE fmt WHEN 'A' THEN 0 WHEN 'C32' THEN 1 WHEN 'W64' THEN 2 ELSE -1 END;
  IF r.layout<0 THEN RAISE EXCEPTION 'invalid layout' USING ERRCODE='22023'; END IF;
  r.maxvid:=0;
- r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_B' END;
+ r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_C' END;
  IF r.layout>0 THEN
    FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
      IF NOT EXISTS (SELECT FROM pg_index ix JOIN pg_attribute a ON
@@ -178,8 +178,8 @@ BEGIN
    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_frozen',h::regclass);
  END LOOP;
  IF r.layout=0 THEN
-   r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,0::oid,0,0,h1);
-   r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,0::oid,0,0,h1);
+   r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,0::oid,0,0,h1,0::oid,0::oid);
+   r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,0::oid,0,0,h1,0::oid,0::oid);
  END IF;
  FOR i IN 1..3 LOOP
    q:=format('pgadj.%I',(ARRAY['node_','rxd_','dense_'])[i]||r.generation);
@@ -194,8 +194,8 @@ BEGIN
  END LOOP;
  r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
  IF r.layout>0 THEN
-    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1);
-    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1);
+    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense);
+    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense);
     IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid)<>vc THEN
        RAISE EXCEPTION 'vertex snapshot changed during build' USING ERRCODE='55000';
     END IF;

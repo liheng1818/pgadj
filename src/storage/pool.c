@@ -1,0 +1,344 @@
+/* Shared single-class slot pages. Normal builds own a new, unpublished
+ * relation. Test-only concurrent allocator clients take the meta page lock. */
+#include "rxd.h"
+#include "access/generic_xlog.h"
+#include "storage/lmgr.h"
+#include "utils/array.h"
+#include "utils/lsyscache.h"
+#include "catalog/namespace.h"
+
+static const uint16 classes[XD_CLASSES]={128,192,256,384,512,768,1024,1536,2048};
+#define NSLOTS(w) ((BLCKSZ-GRAPH_HEADER_BYTES)/(w))
+#define CELL(p,w,i) ((char *)(p)+GRAPH_HEADER_BYTES+(w)*(i))
+#define BIT64(i) (UINT64CONST(1)<<(i))
+
+unsigned
+pool_width(unsigned used)
+{
+    unsigned i;
+    for(i=0;i<XD_CLASSES;i++) if(used<=classes[i]) return classes[i];
+    return 0;
+}
+
+void
+pool_open(Pool *pool,Oid oid,int role,GraphHeader *node,bool writing)
+{
+    memset(pool,0,sizeof(*pool));
+    pool->r=open_part(oid,role,writing ? AccessExclusiveLock : AccessShareLock);
+    pool->meta=check_page(pool->r,0,node->graph,node->generation,role,InvalidOid);
+    if(pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
+       pool->meta.creator_xid!=node->creator_xid ||
+       pool->meta.count!=RelationGetNumberOfBlocks(pool->r)-1 ||
+       (writing && (pool->r->rd_createSubid==InvalidSubTransactionId || pool->meta.count)))
+        GUARD_ERROR("unexpected pool generation or length");
+}
+
+/* Slot pages reuse count for width, owner for capacity, nentries for the
+ * allocation bitmap and reserved for permanently exhausted generations.
+ * Leaf pages use nentries for the owner VID and owner for type_dir. */
+bool
+pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
+{
+    GraphHeader *h=header(p);
+    PageHeader ph=(PageHeader)p;
+    uint64 dead;
+    if(!blk || blk>m->count || PageIsNew(p) || PageGetPageSize(p)!=BLCKSZ ||
+       PageGetPageLayoutVersion(p)!=PG_PAGE_LAYOUT_VERSION ||
+       ph->pd_lower!=BLCKSZ || ph->pd_upper!=BLCKSZ || ph->pd_special!=BLCKSZ ||
+       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT || h->stage!=m->stage ||
+       h->role!=m->role || h->flags!=m->flags || h->block!=blk ||
+       h->pagesize!=BLCKSZ || h->generation!=m->generation || h->graph!=m->graph ||
+       h->self!=m->self || h->marker!=m->marker || h->system_id!=m->system_id ||
+       h->db!=m->db || h->space!=m->space || h->fileno!=m->fileno ||
+       h->creator_xid!=m->creator_xid || m->flags<C32 || m->flags>W64) return false;
+    dead=g64((char *)h->reserved);
+    if(h->kind==DLEAF_PAGE)
+        return m->role==DENSE && !dead && h->nentries && h->nentries<=h->marker &&
+               h->owner>=2 && h->owner<=65535 && h->count && h->count<=LEAF_CAP(m->flags);
+    if(h->kind!=(m->role==RXD ? RXD_PAGE : DDIR_PAGE) ||
+       !h->count || pool_width(h->count)!=h->count || h->owner!=NSLOTS(h->count)) return false;
+    return !(dead&h->nentries) && !((dead|h->nentries)>>h->owner);
+}
+
+static Buffer
+get_page(Pool *pool,BlockNumber blk,int mode)
+{
+    Buffer b;
+    if(!blk || blk>pool->meta.count) GUARD_ERROR("reference outside pool");
+    b=ReadBuffer(pool->r,blk);
+    LockBuffer(b,mode);
+    if(!pool_identity(BufferGetPage(b),&pool->meta,blk)) GUARD_ERROR("invalid pool page");
+    return b;
+}
+
+static BlockNumber
+add_page(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
+{
+    GraphHeader h=pool->meta;
+    Buffer b;
+    GenericXLogState *wal;
+    Page p;
+    if(h.count>=MaxBlockNumber) GUARD_ERROR("pool exhausted");
+    h.block=++pool->meta.count;
+    h.kind=kind;
+    h.count=count;
+    h.owner=owner;
+    h.nentries=value;
+    write_page(pool->r,P_NEW,&h);
+    b=ReadBuffer(pool->r,0);
+    wal=GenericXLogStart(pool->r);
+    LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    if(header(p)->count!=h.block-1) GUARD_ERROR("invalid pool extension order");
+    header(p)->count=h.block;
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+    return h.block;
+}
+
+static bool
+place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,GraphRef *ref)
+{
+    GenericXLogState *wal=GenericXLogStart(pool->r);
+    Buffer b=get_page(pool,blk,BUFFER_LOCK_EXCLUSIVE);
+    Page p=BufferGetPage(b);
+    GraphHeader *h=header(p);
+    unsigned i;
+    uint64 unavailable=h->nentries|g64((char *)h->reserved);
+    if(h->kind!=DLEAF_PAGE && h->count==width){
+        for(i=0;i<h->owner;i++){
+            char *dest;
+            uint16 gen;
+            if(unavailable&BIT64(i)) continue;
+            gen=g16(CELL(p,width,i)+8);
+            if(gen==PG_UINT16_MAX) GUARD_ERROR("unquarantined exhausted slot");
+            p=GenericXLogRegisterBuffer(wal,b,0);
+            dest=CELL(p,width,i);
+            memset(dest,0,width);
+            memcpy(dest,bytes,used);
+            s16(dest+8,gen+1);
+            header(p)->nentries|=BIT64(i);
+            *ref=(GraphRef){blk,i,gen+1};
+            GenericXLogFinish(wal);
+            UnlockReleaseBuffer(b);
+            return true;
+        }
+    }
+    GenericXLogAbort(wal);
+    UnlockReleaseBuffer(b);
+    return false;
+}
+
+GraphRef
+pool_write(Pool *pool,const char *bytes,unsigned used)
+{
+    unsigned width=pool_width(used),k;
+    GraphRef ref;
+    BlockNumber blk;
+    if(!width || used<16 || g16(bytes+14)!=used || !g64(bytes) || g64(bytes)>pool->meta.marker)
+        GUARD_ERROR("invalid pool write");
+    for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
+    if(k==XD_CLASSES) GUARD_ERROR("unknown slot class");
+    /* In an unpublished append-only build all older pages of a class
+     * preceding its last hint are full. A cold hint triggers a bitmap search. */
+    blk=pool->hints[k];
+    if(!blk || pool->r->rd_createSubid==InvalidSubTransactionId) blk=1;
+    for(;blk<=pool->meta.count;blk++){
+        CHECK_FOR_INTERRUPTS();
+        if(place(pool,blk,width,bytes,used,&ref)){
+            pool->hints[k]=blk;
+            return ref;
+        }
+    }
+    blk=add_page(pool,pool->meta.role==RXD ? RXD_PAGE : DDIR_PAGE,width,NSLOTS(width),0);
+    if(!place(pool,blk,width,bytes,used,&ref)) GUARD_ERROR("new slot page was full");
+    pool->hints[k]=blk;
+    return ref;
+}
+
+unsigned
+pool_copy(Pool *pool,GraphRef ref,uint64 vid,char *out)
+{
+    Buffer b=get_page(pool,ref.block,BUFFER_LOCK_SHARE);
+    Page p=BufferGetPage(b);
+    GraphHeader *h=header(p);
+    unsigned width=h->count;
+    const char *src;
+    if(h->kind==DLEAF_PAGE || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)) ||
+       !ref.gen) GUARD_ERROR("invalid or free graph slot");
+    src=CELL(p,width,ref.slot);
+    if(g64(src)!=vid || g16(src+8)!=ref.gen) GUARD_ERROR("wrong owner or stale graph slot");
+    memcpy(out,src,width);
+    UnlockReleaseBuffer(b);
+    return width;
+}
+
+/* A single ordered leaf per migrated direction is the C-stage boundary. */
+BlockNumber
+pool_leaf(Pool *pool,uint64 vid,uint16 td,Adj *items,unsigned n)
+{
+    unsigned i,l=pool->meta.flags,stride=layouts[l].edge_width;
+    BlockNumber blk;
+    GenericXLogState *wal;
+    Buffer b;
+    Page p;
+    if(!n || n>LEAF_CAP(l)) GUARD_ERROR("multi-leaf Dense group requires stage D");
+    blk=add_page(pool,DLEAF_PAGE,n,td,vid);
+    wal=GenericXLogStart(pool->r);
+    b=get_page(pool,blk,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    for(i=0;i<n;i++) adj_pack((char *)p+GRAPH_HEADER_BYTES+i*stride,l,&items[i]);
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+    return blk;
+}
+
+void
+read_leaf(Pool *pool,BlockNumber blk,uint64 vid,uint16 td,Adj *out,unsigned n)
+{
+    Buffer b=get_page(pool,blk,BUFFER_LOCK_SHARE);
+    Page p=BufferGetPage(b);
+    GraphHeader *h=header(p);
+    unsigned i,l=h->flags,stride=layouts[l].edge_width;
+    if(h->kind!=DLEAF_PAGE || h->nentries!=vid || h->owner!=td || h->count!=n)
+        GUARD_ERROR("Dense leaf identity or size mismatch");
+    for(i=0;i<n;i++){
+        adj_unpack((char *)p+GRAPH_HEADER_BYTES+i*stride,l,h->marker,&out[i]);
+        if(out[i].td!=td || (i && adj_cmp(&out[i-1],&out[i])>=0))
+            GUARD_ERROR("invalid Dense leaf order");
+    }
+    UnlockReleaseBuffer(b);
+}
+
+/* For an unlinked slot after all reader pins have drained. The only
+ * current caller is the isolated concurrent allocator exercise. The SQL
+ * graph remains immutable and drops whole generations on rebuild. */
+void
+pool_retire(Pool *pool,GraphRef ref,uint64 vid)
+{
+    GenericXLogState *wal;
+    Buffer b;
+    Page p;
+    GraphHeader *h;
+    char *cell;
+    unsigned k;
+    LockPage(pool->r,0,ExclusiveLock);
+    wal=GenericXLogStart(pool->r);
+    b=get_page(pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    h=header(p);
+    if(h->kind==DLEAF_PAGE || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)))
+        GUARD_ERROR("not a live slot");
+    cell=CELL(p,h->count,ref.slot);
+    if(!ref.gen || g64(cell)!=vid || g16(cell+8)!=ref.gen)
+        GUARD_ERROR("stale retirement");
+    memset(cell,0,h->count);
+    s16(cell+8,ref.gen);
+    h->nentries&=~BIT64(ref.slot);
+    if(ref.gen==PG_UINT16_MAX)
+        s64((char *)h->reserved,g64((char *)h->reserved)|BIT64(ref.slot));
+    for(k=0;k<XD_CLASSES;k++) if(classes[k]==h->count) pool->hints[k]=0;
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+}
+
+#ifdef PGADJ_TEST
+/* Exercise the real allocator on an unlinked scratch relation. Never retire
+ * entries from a published graph. A ShareLock pins a reader until xact end. */
+PG_FUNCTION_INFO_V1(pgadj_test_pool);
+Datum pgadj_test_pool(PG_FUNCTION_ARGS)
+{
+    Pool pool={0};
+    int op=PG_GETARG_INT32(1),owner=PG_GETARG_INT32(2);
+    GraphRef ref={PG_GETARG_INT32(3),PG_GETARG_INT32(4),PG_GETARG_INT32(5)};
+    char slot[XD_BUDGET]={0};
+    Datum result[3];
+    admin_only();
+    pool.r=open_part(PG_GETARG_OID(0),RXD,RowExclusiveLock);
+    if(strcmp(RelationGetRelationName(pool.r),"pgadj_scratch_pool") ||
+       get_rel_namespace(RelationGetRelid(pool.r))==get_namespace_oid("pgadj",false))
+        GUARD_ERROR("scratch pool required");
+    LockPage(pool.r,0,op==1 ? ShareLock : ExclusiveLock);
+    pool.meta=check_page(pool.r,0,987654321,987654322,RXD,InvalidOid);
+    if(pool.meta.flags!=C32 || owner<1 || pool.meta.count+1!=RelationGetNumberOfBlocks(pool.r))
+        GUARD_ERROR("invalid test pool");
+    if(op==0){
+        s64(slot,owner);
+        s16(slot+14,128);
+        ref=pool_write(&pool,slot,128);
+    }else{
+        pool_copy(&pool,ref,owner,slot);
+        if(op==2 || op==3){
+            if(op==3){
+                /* Jump to the penultimate generation; eligibility, final
+                 * allocation and quarantine go through the regular code. */
+                GenericXLogState *wal=GenericXLogStart(pool.r);
+                Buffer b=get_page(&pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
+                Page p=GenericXLogRegisterBuffer(wal,b,0);
+                ref.gen=PG_UINT16_MAX-1;
+                s16(CELL(p,header(p)->count,ref.slot)+8,ref.gen);
+                GenericXLogFinish(wal);
+                UnlockReleaseBuffer(b);
+            }
+            pool_retire(&pool,ref,owner);
+        }else if(op!=1) GUARD_ERROR("unknown pool operation");
+    }
+    relation_close(pool.r,NoLock);
+    result[0]=Int32GetDatum(ref.block);
+    result[1]=Int32GetDatum(ref.slot);
+    result[2]=Int32GetDatum(ref.gen);
+    PG_RETURN_ARRAYTYPE_P(construct_array_builtin(result,3,INT4OID));
+}
+#endif
+
+#ifdef PGADJ_TEST
+PG_FUNCTION_INFO_V1(pgadj_test_xd_fault);
+Datum pgadj_test_xd_fault(PG_FUNCTION_ARGS)
+{
+    int fault=PG_GETARG_INT32(1);
+    Relation r;
+    Buffer b;
+    GenericXLogState *wal;
+    Page p;
+    char *s;
+    int role=fault==15 ? DENSE : RXD;
+    admin_only();
+    r=open_part(PG_GETARG_OID(0),role,AccessExclusiveLock);
+    if(r->rd_createSubid==InvalidSubTransactionId || RelationGetNumberOfBlocks(r)<2)
+        GUARD_ERROR("faults require an unpublished pool");
+    wal=GenericXLogStart(r);
+    b=ReadBuffer(r,1);
+    LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    s=(char *)p+GRAPH_HEADER_BYTES;
+    if(role==RXD && (header(p)->kind!=RXD_PAGE || header(p)->count<128))
+        GUARD_ERROR("expected slot page");
+    switch(fault){
+        case 1: s64(s,2); break;
+        case 2: s16(s+8,2); break;
+        case 3: s16(s+10,65535); break;
+        case 4: s16(s+12,65535); break;
+        case 5: s16(s+14,65535); break;
+        case 6: s16(s+18,65535); break;
+        case 7: s16(s+20,65535); break;
+        case 8: s16(s+22,1); break;
+        case 9: s16(s+24,g16(s+16)); break;
+        case 10: header(p)->nentries=0; break;
+        case 11: header(p)->count=127; break;
+        case 12: header(p)->generation++; break;
+        case 13: header(p)->role=DENSE; break;
+        case 14: s16(s+26,g16(s+18)); break;
+        case 15: header(p)->nentries++; break;
+        case 16: s[header(p)->count-1]=42; break;
+        case 17:
+            if(g16(s+18)>header(p)->count-24) GUARD_ERROR("bad fixture");
+            s16(s+g16(s+18)+22,0);
+            break;
+        default: GUARD_ERROR("unknown RXD fault");
+    }
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+    relation_close(r,NoLock);
+    PG_RETURN_VOID();
+}
+#endif

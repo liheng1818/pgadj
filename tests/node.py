@@ -157,6 +157,12 @@ def b07():
         ('zero_type',[(1,1,'')],[(1,1,1,0)]),('zero_eid',[(1,1,'')],[(0,1,1,1)])]
     for case,v,e in cases:
         reset(v,e)
+        if case in ('fourth_entry','self_loop_overflow'):
+            build()
+            assert len(node(1)['edges'])==4 and node(1)['slot_bytes']==128
+            note('B07',promoted=case,physical_items=4)
+            drop()
+            continue
         reject('B07',"select pgadj.create_graph_index('social','vertex','edge')",{'55000'})
         assert not objects() and not rows('select * from pgadj.registry')
         rows("update vertex set prop='writable'")
