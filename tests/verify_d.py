@@ -1,10 +1,11 @@
 """Check the release evidence and zipped file manifest. No server is started."""
-import csv,hashlib,json,re
+import csv,hashlib,json,re,sys
 from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run without -O")
 base=Path(__file__).resolve().parents[1]
-root=base/'results/D'
+vm_regression=sys.argv[1:]==['--vm-regression']
+root=base/('results/E-VM' if vm_regression else 'results/D')
 def load(name):
     return json.loads((root/name).read_text())
 records={}
@@ -143,9 +144,13 @@ assert hot['hot'][0]!=hot['hot'][1] and hot['loops']==550 and hot['exists_checks
 assert sum(len(x.get('redo',[]))==2 for rows in records.values() for x in rows)==15
 with (root/'acceptance.csv').open(encoding='utf-8-sig') as f:
     cases=list(csv.reader(f))[1:]
-assert len(cases)==len({x[0] for x in cases})==64
+if vm_regression:
+    cases=[r for r in cases if r[0] in records]
+    assert len(cases)==44
+else:
+    assert len(cases)==len({x[0] for x in cases})==64
+    assert sum(x[4]=='待执行' for x in cases)==20
 assert {x[0] for x in cases if x[4]=='通过'}==set(records)
-assert sum(x[4]=='待执行' for x in cases)==20
 for row in cases:
     if row[4]=='通过':
         name,key=row[7].split('#')
@@ -155,4 +160,4 @@ if manifest.exists():
     for line in manifest.read_text().splitlines():
         digest,name=line.split('  ',1)
         assert hashlib.sha256((base/name).read_bytes()).hexdigest()==digest,name
-print("PASS 12 A + 11 B + 11 C + 10 D, 15 crash replays, 100k and 1M degree tests, 20 pending. Offline evidence only.")
+print("PASS 12 A + 11 B + 11 C + 10 D, 15 crash replays, 100k and 1M degree tests. Offline evidence only.")
