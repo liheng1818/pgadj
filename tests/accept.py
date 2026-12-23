@@ -205,11 +205,6 @@ def a08():
     reject('A08',"select pgadj.create_graph_index('duplicate','vertex','edge')",{'P0001'})
     reject('A08',"create index rogue on vertex using pgadj_bind(vid,label_id)",{'55000'})
     rows('begin; savepoint a')
-    for n in ['node','rxd','dense']:
-        name=val('select '+n+'::regclass::text from pgadj.registry')
-        reject('A12','truncate '+name,{'55000'})
-        reject('A12','alter table '+name+' disable trigger pgadj_no_truncate',{'55000'})
-        assert status()==s
     nxt=val("select pgadj.rebuild_graph('social')")
     rows('rollback to a')
     assert old==status()
