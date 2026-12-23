@@ -293,15 +293,17 @@ def c09():
     drop()
 
 def c10():
-    # No multi-leaf group yet. A narrowing failure must preserve the C32 image.
+    # Invalid rebuild policy preserves the old graph. Valid W64 now splits.
     data=[(i,1,i+1,1) for i in range(1,338)]
     load(data)
     a=build('C32')
     assert len(expand(1))==337
+    rows("set pgadj.dense_fill='101'")
     reject('C10',"select pgadj.rebuild_graph('social','W64')",{'55000'})
+    rows('reset pgadj.dense_fill')
     assert status()==a and expand(1)==oracle(1)
     drop()
-    # Right up to the one-leaf limit. The next incidence must not disappear.
+    # One more incidence now creates a second leaf.
     for fmt,cap in [('C32',504),('W64',336)]:
         data=[(i,1,i+1,2) for i in range(1,cap+2)]
         load(data[:-1])
@@ -309,9 +311,10 @@ def c10():
         assert expand(1)==oracle(1) and len(expand(1))==cap
         drop()
         load(data)
-        reject('C10',f"select pgadj.create_graph_index('social','vertex','edge','{fmt}')",{'55000'})
-        assert not objects() and not rows("select * from pgadj.registry")
-        note('C10',layout=fmt,leaf_capacity=cap,overflow=cap+1,published=0)
+        build(fmt)
+        assert len(expand(1))==cap+1 and expand(1)==oracle(1)
+        note('C10',layout=fmt,leaf_capacity=cap,overflow=cap+1,published=cap+1)
+        drop()
     load(example())
     rows('begin')
     build('W64')

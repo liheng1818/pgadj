@@ -1,4 +1,4 @@
--- pgadj stage C. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage D. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -31,7 +31,7 @@ CREATE TABLE pgadj.registry(
  name text PRIMARY KEY CHECK (name<>''),
  graph_id bigint UNIQUE NOT NULL, generation bigint UNIQUE NOT NULL,
  layout int NOT NULL CHECK(layout BETWEEN 0 AND 2), maxvid bigint NOT NULL CHECK(maxvid>=0),
- state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_C' END),
+ state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_D' END),
  v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
  vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
  file_ids oid[] NOT NULL, signature text NOT NULL
@@ -78,11 +78,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 
 -- Reopen all members and check their generation and physical identity.
--- NULL lookup means status. A nonnull lookup checks the NODE meta directly
--- in the C reader, so neither the registry nor the meta page is read twice.
-CREATE FUNCTION pgadj._inspect(g text,lookup_vid bigint,filter_type int DEFAULT 0,filter_dir int DEFAULT 2) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
-DECLARE r pgadj.registry; vc bigint; ec bigint; n int;
+CREATE FUNCTION pgadj._bound(g text,check_indexes boolean DEFAULT true) RETURNS pgadj.registry
+LANGUAGE plpgsql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry; n int;
 BEGIN
  SELECT * INTO STRICT r FROM pgadj.registry t WHERE t.name=g;
  PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS SHARE');
@@ -93,15 +91,27 @@ BEGIN
  WHERE tgrelid IN (r.v,r.e) AND tgname='pgadj_frozen' AND tgenabled='A'
  AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
  IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
- vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
- ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
+ IF check_indexes THEN
+ PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
+ PERFORM pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
+ END IF;
  IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
     RAISE EXCEPTION 'pgadj: physical file identity changed' USING ERRCODE='55000';
  END IF;
+ RETURN r;
+END $$;
+
+CREATE FUNCTION pgadj._inspect(g text,lookup_vid bigint,filter_type int DEFAULT 0,filter_dir int DEFAULT 2) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry; vc bigint; ec bigint;
+BEGIN
+ r:=pgadj._bound(g,lookup_vid IS NOT NULL);
  IF lookup_vid IS NOT NULL THEN
    IF r.layout=0 THEN RAISE EXCEPTION 'pgadj: control-only graph' USING ERRCODE='55000'; END IF;
    RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid,r.rxd,r.dense,filter_type,filter_dir);
  END IF;
+ vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
+ ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
  PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid);
  PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid);
  IF pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid,r.layout,r.maxvid) <>
@@ -127,17 +137,24 @@ $$;
 
 CREATE FUNCTION pgadj.expand(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
-LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pgadj AS $$
-DECLARE node jsonb;
-BEGIN
- IF direction IS NULL OR direction NOT IN ('IN','OUT','BOTH') OR kind NOT BETWEEN 1 AND 32767
-    OR vid IS NULL OR g IS NULL THEN RAISE EXCEPTION 'invalid expansion' USING ERRCODE='22023'; END IF;
- node:=pgadj._inspect(g,vid,coalesce(kind,0),CASE direction WHEN 'OUT' THEN 0 WHEN 'IN' THEN 1 ELSE 2 END);
- RETURN QUERY SELECT x.* FROM jsonb_to_recordset(node->'edges')
-   AS x(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
-   WHERE (kind IS NULL OR x.type_id=kind)
-     AND (x.dir=direction OR (direction='BOTH' AND (x.neighbor<>vid OR x.dir='OUT')));
-END $$;
+AS 'MODULE_PATHNAME','pgadj_expand' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.expand_into(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,root_tid tid,visible_tid tid)
+AS 'MODULE_PATHNAME','pgadj_expand_into' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
+
+CREATE FUNCTION pgadj.common(g text,l bigint,r bigint,kind int,direction text DEFAULT 'OUT',strategy text DEFAULT 'auto')
+RETURNS TABLE(neighbor bigint,left_count bigint,right_count bigint)
+AS 'MODULE_PATHNAME','pgadj_common' LANGUAGE C VOLATILE STRICT;
+
+CREATE FUNCTION pgadj.last_scan() RETURNS jsonb
+AS 'MODULE_PATHNAME','pgadj_last_scan' LANGUAGE C VOLATILE;
+CREATE FUNCTION pgadj.dense_info(g text,vid bigint,kind int DEFAULT NULL) RETURNS jsonb
+AS 'MODULE_PATHNAME','pgadj_dense_info' LANGUAGE C VOLATILE;
+
 
 CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
@@ -159,7 +176,7 @@ BEGIN
  r.layout:=CASE fmt WHEN 'A' THEN 0 WHEN 'C32' THEN 1 WHEN 'W64' THEN 2 ELSE -1 END;
  IF r.layout<0 THEN RAISE EXCEPTION 'invalid layout' USING ERRCODE='22023'; END IF;
  r.maxvid:=0;
- r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_C' END;
+ r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_D' END;
  IF r.layout>0 THEN
    FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
      IF NOT EXISTS (SELECT FROM pg_index ix JOIN pg_attribute a ON

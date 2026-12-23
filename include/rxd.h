@@ -1,6 +1,7 @@
 #ifndef PGADJ_RXD_H
 #define PGADJ_RXD_H
 #include "graph.h"
+#include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
 #define XD_CLASSES 9
@@ -45,11 +46,55 @@ extern bool pool_identity(Page,const GraphHeader *,BlockNumber);
 extern void pool_retire(Pool *,GraphRef,uint64);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
 extern unsigned pool_copy(Pool *,GraphRef,uint64,char *);
-extern BlockNumber pool_leaf(Pool *,uint64,uint16,Adj *,unsigned);
-extern void read_leaf(Pool *,BlockNumber,uint64,uint16,Adj *,unsigned);
-extern void route_write(Pool *,Pool *,uint64,Adj *,unsigned,Route *);
+#define DIR_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/24)
+#define ROOT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/8)
+#define BRANCH_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/(layouts[l].edge_width+8))
+#define SMALL_RUN 512
+typedef struct Run {
+    Adj *rows;
+    BufFile *file;
+    uint64 count,pos;
+} Run;
+typedef struct DenseGroup {
+    uint32 td,root,first,last;
+    uint64 count;
+} DenseGroup;
+typedef struct Stats {
+    uint64 directories,branches,leaves,checks,probes,rows;
+} Stats;
+typedef struct DenseCursor {
+    DenseGroup group;
+    BlockNumber next;
+    unsigned pos,n;
+    uint64 seen,goal;
+    Adj page[504];
+    Adj prev;
+    bool has_prev;
+} DenseCursor;
+typedef struct Stream {
+    Pool *ds;
+    uint64 vid,goal;
+    DenseGroup *groups;
+    unsigned ng,di,ns,si;
+    Adj sparse[128];
+    DenseCursor cursor;
+    Stats *stats;
+    bool started;
+} Stream;
+extern Buffer pool_get(Pool *,BlockNumber,int);
+extern BlockNumber pool_add(Pool *,int,unsigned,unsigned,uint64);
+extern void run_take(Run *,Adj *,unsigned);
+extern DenseGroup dense_build(Pool *,uint64,unsigned,Run *,uint64,int);
+extern GraphRef directory_write(Pool *,uint64,DenseGroup *,unsigned);
+extern DenseGroup *directory_read(Pool *,uint64,GraphRef,int,unsigned *,Stats *);
+extern unsigned dense_verify(Pool *,uint64,DenseGroup *);
+extern void stream_init(Stream *,Pool *,Pool *,uint64,Route *,int,int,Stats *);
+extern void stream_rewind(Stream *,uint64);
+extern bool stream_next(Stream *,Adj *);
+extern void stream_free(Stream *);
 extern Adj *route_read(Pool *,Pool *,uint64,Route *,int,int,unsigned *);
 extern void edge_sort_put(Tuplesortstate *,uint64,Adj *);
 typedef void (*PublishRoute)(void *,uint64,Route *);
 extern void edge_sort_finish(Tuplesortstate *,Pool *,Pool *,PublishRoute,void *,uint64);
+extern bool lookup_route(Relation,GraphHeader *,Relation,int64,Route *);
 #endif

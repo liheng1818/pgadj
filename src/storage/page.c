@@ -29,7 +29,7 @@ const GraphLayout layouts[3] = {
 static bool
 valid_layout(Page p,const GraphHeader *h)
 {
-    return h->flags<=W64 && h->stage==(h->flags ? 0x080c0001 : 0x080a0001)
+    return h->flags<=W64 && h->stage==(h->flags ? 0x080d0001 : 0x080a0001)
         && !memcmp((char *)p+GRAPH_HEADER_BYTES,&layouts[h->flags],sizeof(GraphLayout));
 }
 
@@ -77,7 +77,7 @@ graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 
     h.space=r->rd_locator.spcOid;
     h.fileno=r->rd_locator.relNumber;
     h.flags=layout;
-    h.stage=layout ? 0x080c0001 : 0x080a0001;
+    h.stage=layout ? 0x080d0001 : 0x080a0001;
     h.marker=maxvid;
     h.pagesize=BLCKSZ;
     write_page(r,P_NEW,&h);

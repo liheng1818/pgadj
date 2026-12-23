@@ -1,4 +1,4 @@
-/* pgadj 0.8-C. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
+/* pgadj 0.8-D. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
 #include "rxd.h"
 #include "catalog/pg_operator_d.h"
 #include "nodes/execnodes.h"
@@ -561,4 +561,26 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
     if(n<1 || (uint64)maxvid>65536+4*(uint64)n)
         GUARD_ERROR("VID span too sparse; remap the internal IDs");
     PG_RETURN_VOID();
+}
+
+/* Fetch a vertex root and its routing fields, validating the same snapshot
+ * as the edge cursor. No data-page pin is held across the heap access. */
+bool
+lookup_route(Relation node,GraphHeader *meta,Relation vertex,int64 vid,Route *route)
+{
+    Address a=address(meta->flags,vid);
+    Buffer b;
+    Record rec;
+    bool found;
+    if(vid>meta->marker) return false;
+    b=ReadBuffer(node,a.blk);
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    if(!node_identity(BufferGetPage(b),meta,a.blk,RelationGetRelid(vertex)))
+        GUARD_ERROR("node identity, format or occupancy mismatch");
+    found=decode(BufferGetPage(b),a,meta->flags,&rec);
+    UnlockReleaseBuffer(b);
+    if(!found) return false;
+    (void)visible_root(vertex,rec.root,&rec,vid,NULL);
+    *route=rec.route;
+    return true;
 }

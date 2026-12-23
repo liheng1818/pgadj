@@ -1,4 +1,4 @@
-comment = 'pgadj 0.8-C: relationship XD store research prototype for PostgreSQL 18'
+comment = 'pgadj 0.8-D: dense relationship store research prototype for PostgreSQL 18'
 default_version = '0.8.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false

@@ -52,16 +52,24 @@ pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
        h->db!=m->db || h->space!=m->space || h->fileno!=m->fileno ||
        h->creator_xid!=m->creator_xid || m->flags<C32 || m->flags>W64) return false;
     dead=g64((char *)h->reserved);
-    if(h->kind==DLEAF_PAGE)
-        return m->role==DENSE && !dead && h->nentries && h->nentries<=h->marker &&
-               h->owner>=2 && h->owner<=65535 && h->count && h->count<=LEAF_CAP(m->flags);
+    if(h->kind>=DLEAF_PAGE && h->kind<=DDIR_LEAF){
+        uint32 next=g32((char *)h->reserved),level=g32((char *)h->reserved+4);
+        if(m->role!=DENSE || !h->nentries || h->nentries>h->marker || !h->count)
+            return false;
+        if(h->kind==DDIR_ROOT || h->kind==DDIR_LEAF)
+            return h->owner==1 && !dead && h->count<=(h->kind==DDIR_ROOT ? ROOT_CAP : DIR_CAP);
+        if(h->owner<2 || h->owner>65535) return false;
+        if(h->kind==DLEAF_PAGE)
+            return !level && h->count<=LEAF_CAP(m->flags) && (!next || (next>blk && next<=m->count));
+        return !next && level>=1 && level<=8 && h->count>=2 && h->count<=BRANCH_CAP(m->flags);
+    }
     if(h->kind!=(m->role==RXD ? RXD_PAGE : DDIR_PAGE) ||
        !h->count || pool_width(h->count)!=h->count || h->owner!=NSLOTS(h->count)) return false;
     return !(dead&h->nentries) && !((dead|h->nentries)>>h->owner);
 }
 
-static Buffer
-get_page(Pool *pool,BlockNumber blk,int mode)
+Buffer
+pool_get(Pool *pool,BlockNumber blk,int mode)
 {
     Buffer b;
     if(!blk || blk>pool->meta.count) GUARD_ERROR("reference outside pool");
@@ -71,8 +79,8 @@ get_page(Pool *pool,BlockNumber blk,int mode)
     return b;
 }
 
-static BlockNumber
-add_page(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
+BlockNumber
+pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
 {
     GraphHeader h=pool->meta;
     Buffer b;
@@ -100,12 +108,12 @@ static bool
 place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,GraphRef *ref)
 {
     GenericXLogState *wal=GenericXLogStart(pool->r);
-    Buffer b=get_page(pool,blk,BUFFER_LOCK_EXCLUSIVE);
+    Buffer b=pool_get(pool,blk,BUFFER_LOCK_EXCLUSIVE);
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
     unsigned i;
     uint64 unavailable=h->nentries|g64((char *)h->reserved);
-    if(h->kind!=DLEAF_PAGE && h->count==width){
+    if((h->kind==RXD_PAGE || h->kind==DDIR_PAGE) && h->count==width){
         for(i=0;i<h->owner;i++){
             char *dest;
             uint16 gen;
@@ -150,7 +158,7 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
             return ref;
         }
     }
-    blk=add_page(pool,pool->meta.role==RXD ? RXD_PAGE : DDIR_PAGE,width,NSLOTS(width),0);
+    blk=pool_add(pool,pool->meta.role==RXD ? RXD_PAGE : DDIR_PAGE,width,NSLOTS(width),0);
     if(!place(pool,blk,width,bytes,used,&ref)) GUARD_ERROR("new slot page was full");
     pool->hints[k]=blk;
     return ref;
@@ -159,55 +167,18 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
 unsigned
 pool_copy(Pool *pool,GraphRef ref,uint64 vid,char *out)
 {
-    Buffer b=get_page(pool,ref.block,BUFFER_LOCK_SHARE);
+    Buffer b=pool_get(pool,ref.block,BUFFER_LOCK_SHARE);
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
     unsigned width=h->count;
     const char *src;
-    if(h->kind==DLEAF_PAGE || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)) ||
+    if((h->kind!=DDIR_PAGE && h->kind!=RXD_PAGE) || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)) ||
        !ref.gen) GUARD_ERROR("invalid or free graph slot");
     src=CELL(p,width,ref.slot);
     if(g64(src)!=vid || g16(src+8)!=ref.gen) GUARD_ERROR("wrong owner or stale graph slot");
     memcpy(out,src,width);
     UnlockReleaseBuffer(b);
     return width;
-}
-
-/* A single ordered leaf per migrated direction is the C-stage boundary. */
-BlockNumber
-pool_leaf(Pool *pool,uint64 vid,uint16 td,Adj *items,unsigned n)
-{
-    unsigned i,l=pool->meta.flags,stride=layouts[l].edge_width;
-    BlockNumber blk;
-    GenericXLogState *wal;
-    Buffer b;
-    Page p;
-    if(!n || n>LEAF_CAP(l)) GUARD_ERROR("multi-leaf Dense group requires stage D");
-    blk=add_page(pool,DLEAF_PAGE,n,td,vid);
-    wal=GenericXLogStart(pool->r);
-    b=get_page(pool,blk,BUFFER_LOCK_EXCLUSIVE);
-    p=GenericXLogRegisterBuffer(wal,b,0);
-    for(i=0;i<n;i++) adj_pack((char *)p+GRAPH_HEADER_BYTES+i*stride,l,&items[i]);
-    GenericXLogFinish(wal);
-    UnlockReleaseBuffer(b);
-    return blk;
-}
-
-void
-read_leaf(Pool *pool,BlockNumber blk,uint64 vid,uint16 td,Adj *out,unsigned n)
-{
-    Buffer b=get_page(pool,blk,BUFFER_LOCK_SHARE);
-    Page p=BufferGetPage(b);
-    GraphHeader *h=header(p);
-    unsigned i,l=h->flags,stride=layouts[l].edge_width;
-    if(h->kind!=DLEAF_PAGE || h->nentries!=vid || h->owner!=td || h->count!=n)
-        GUARD_ERROR("Dense leaf identity or size mismatch");
-    for(i=0;i<n;i++){
-        adj_unpack((char *)p+GRAPH_HEADER_BYTES+i*stride,l,h->marker,&out[i]);
-        if(out[i].td!=td || (i && adj_cmp(&out[i-1],&out[i])>=0))
-            GUARD_ERROR("invalid Dense leaf order");
-    }
-    UnlockReleaseBuffer(b);
 }
 
 /* For an unlinked slot after all reader pins have drained. The only
@@ -224,10 +195,10 @@ pool_retire(Pool *pool,GraphRef ref,uint64 vid)
     unsigned k;
     LockPage(pool->r,0,ExclusiveLock);
     wal=GenericXLogStart(pool->r);
-    b=get_page(pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
+    b=pool_get(pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
     p=GenericXLogRegisterBuffer(wal,b,0);
     h=header(p);
-    if(h->kind==DLEAF_PAGE || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)))
+    if((h->kind!=DDIR_PAGE && h->kind!=RXD_PAGE) || ref.slot>=h->owner || !(h->nentries&BIT64(ref.slot)))
         GUARD_ERROR("not a live slot");
     cell=CELL(p,h->count,ref.slot);
     if(!ref.gen || g64(cell)!=vid || g16(cell+8)!=ref.gen)
@@ -273,7 +244,7 @@ Datum pgadj_test_pool(PG_FUNCTION_ARGS)
                 /* Jump to the penultimate generation; eligibility, final
                  * allocation and quarantine go through the regular code. */
                 GenericXLogState *wal=GenericXLogStart(pool.r);
-                Buffer b=get_page(&pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
+                Buffer b=pool_get(&pool,ref.block,BUFFER_LOCK_EXCLUSIVE);
                 Page p=GenericXLogRegisterBuffer(wal,b,0);
                 ref.gen=PG_UINT16_MAX-1;
                 s16(CELL(p,header(p)->count,ref.slot)+8,ref.gen);
