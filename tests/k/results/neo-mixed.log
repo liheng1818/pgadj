@@ -1,0 +1,31 @@
+neo 1 R100 458
+neo 1 R95 272
+neo 1 R80 409
+neo 1 R50 351
+neo 1 W100 220
+neo 2 R100 473
+neo 2 R95 625
+neo 2 R80 492
+neo 2 R50 334
+neo 2 W100 273
+neo 4 R100 668
+neo 4 R95 855
+neo 4 R80 670
+neo 4 R50 509
+neo 4 W100 525
+neo 8 R100 920
+neo 8 R95 755
+neo 8 R80 796
+neo 8 R50 820
+neo 8 W100 594
+neo 16 R100 1315
+neo 16 R95 1269
+neo 16 R80 1025
+neo 16 R50 899
+neo 16 W100 831
+batch 1 4.575398
+batch 10 7.645626
+batch 100 4.544462
+batch 1000 12.419844
+batch 10000 97.396986
+PASS mixed neo 15500 5

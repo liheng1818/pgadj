@@ -168,7 +168,7 @@ bind_reader(Reader *r,Datum *cols,bool topology)
     }
     if(r->vertex->rd_rel->relrowsecurity || r->edge->rd_rel->relrowsecurity)
         GUARD_ERROR("RLS is not supported for frozen traversal");
-    r->vertices=(HeapGate){.heap=r->vertex,.blocks=RelationGetNumberOfBlocks(r->vertex),
+    r->vertices=(HeapGate){.heap=r->vertex,.fetch_owner=CurrentMemoryContext,.blocks=RelationGetNumberOfBlocks(r->vertex),
                           .vm=InvalidBuffer,.enabled=topology && enable_vm};
     r->edges=(HeapGate){.heap=r->edge,.blocks=RelationGetNumberOfBlocks(r->edge),
                        .vm=InvalidBuffer,.enabled=topology && enable_vm};

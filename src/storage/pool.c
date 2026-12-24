@@ -28,7 +28,7 @@ pool_open(Pool *pool,Oid oid,int role,GraphHeader *node,bool writing)
     pool->meta=check_page(pool->r,0,node->graph,node->generation,role,InvalidOid);
     if(pool->meta.vertex_attr!=node->vertex_attr || pool->meta.stage!=node->stage || pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
        pool->meta.creator_xid!=node->creator_xid ||
-       pool->meta.count!=RelationGetNumberOfBlocks(pool->r)-1 ||
+       pgadj_pool_size(pool->r,&pool->meta)<pool->meta.count ||
        (writing && (pool->r->rd_createSubid==InvalidSubTransactionId || pool->meta.count)))
         GUARD_ERROR("unexpected pool generation or length");
 }
@@ -90,6 +90,28 @@ pool_get(Pool *pool,BlockNumber blk,int mode)
     return b;
 }
 
+/* The writer takes the metapage lock before physical extension. A
+ * crash before WAL publication can leave one zero tail page. Never expose
+ * it and reuse it on the next extension. */
+uint32
+pgadj_pool_size(Relation r,GraphHeader *expected)
+{
+    Buffer b=ReadBuffer(r,0);
+    uint32 n,len;
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    n=header(BufferGetPage(b))->count;
+    len=RelationGetNumberOfBlocks(r);
+    if(n<expected->count || len<n+1 || len>n+2) GUARD_ERROR("invalid pool length");
+    if(len==n+2){
+        Buffer tail=ReadBuffer(r,n+1);
+        LockBuffer(tail,BUFFER_LOCK_SHARE);
+        if(!PageIsNew(BufferGetPage(tail))) GUARD_ERROR("unpublished nonzero page");
+        UnlockReleaseBuffer(tail);
+    }
+    UnlockReleaseBuffer(b);
+    return n;
+}
+
 BlockNumber
 pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
 {
@@ -105,6 +127,27 @@ pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
     h.count=count;
     h.owner=owner;
     h.nentries=value;
+    if(pool->live){
+        Buffer fresh;
+        b=ReadBuffer(pool->r,0);
+        LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+        if(header(BufferGetPage(b))->count!=h.block-1) GUARD_ERROR("conflicting pool writers");
+        fresh=ReadBuffer(pool->r,RelationGetNumberOfBlocks(pool->r)==h.block ? P_NEW : h.block);
+        LockBuffer(fresh,BUFFER_LOCK_EXCLUSIVE);
+        if(BufferGetBlockNumber(fresh)!=h.block || !PageIsNew(BufferGetPage(fresh)))
+            GUARD_ERROR("invalid pool tail");
+        wal=GenericXLogStart(pool->r);
+        p=GenericXLogRegisterBuffer(wal,fresh,GENERIC_XLOG_FULL_IMAGE);
+        PageInit(p,BLCKSZ,0);
+        ((PageHeader)p)->pd_lower=BLCKSZ;
+        memcpy(header(p),&h,sizeof(h));
+        p=GenericXLogRegisterBuffer(wal,b,0);
+        header(p)->count=h.block;
+        GenericXLogFinish(wal);
+        UnlockReleaseBuffer(fresh);
+        UnlockReleaseBuffer(b);
+        return h.block;
+    }
     write_page(pool->r,P_NEW,&h);
     b=ReadBuffer(pool->r,0);
     wal=GenericXLogStart(pool->r);
@@ -163,7 +206,8 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
     /* In an unpublished append-only build all older pages of a class
      * preceding its last hint are full. A cold hint triggers a bitmap search. */
     blk=pool->hints[k];
-    if(!blk || pool->r->rd_createSubid==InvalidSubTransactionId) blk=1;
+    if(pool->live && !blk) blk=pool->meta.count>12?pool->meta.count-11:1;
+    else if(!pool->live && (!blk || pool->r->rd_createSubid==InvalidSubTransactionId)) blk=1;
     for(;blk<=pool->meta.count;blk++){
         CHECK_FOR_INTERRUPTS();
         if(place(pool,blk,width,bytes,used,&ref)){

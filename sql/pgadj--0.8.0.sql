@@ -41,9 +41,25 @@ CREATE TABLE pgadj.registry(
 );
 REVOKE ALL ON TABLE pgadj.registry FROM PUBLIC;
 
+-- Sparse MVCC directory for replacement NODE slots. A hash probe needs
+-- an exact recheck of the generation and VID. The graph writer serializes
+-- first insertion. Ordinary VACUUM can remove obsolete slot versions.
+CREATE TABLE pgadj.slot_history(
+    gen bigint NOT NULL REFERENCES pgadj.registry(generation) ON DELETE CASCADE,
+    vid bigint NOT NULL CHECK(vid>0), image bytea NOT NULL CHECK(octet_length(image) IN (81,105))
+) WITH (fillfactor=80);
+CREATE INDEX slot_by_vid ON pgadj.slot_history USING hash(vid);
+REVOKE ALL ON pgadj.slot_history FROM PUBLIC;
+CREATE FUNCTION pgadj._writing(oid,int) RETURNS boolean
+AS 'MODULE_PATHNAME','pgadj_writing' LANGUAGE C VOLATILE STRICT PARALLEL UNSAFE;
+
 CREATE FUNCTION pgadj._freeze() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+ IF TG_LEVEL='STATEMENT' AND pgadj._writing(TG_RELID,
+       CASE TG_OP WHEN 'INSERT' THEN 1 WHEN 'UPDATE' THEN 2 WHEN 'DELETE' THEN 3 ELSE 0 END) THEN
+    RETURN NULL;
+ END IF;
  RAISE EXCEPTION 'pgadj: graph % is frozen in the static graph build',TG_ARGV[0] USING ERRCODE='55000';
 END $$;
 
@@ -241,7 +257,7 @@ CREATE FUNCTION pgadj.dense_info(g text,vid bigint,kind int DEFAULT NULL) RETURN
 AS 'MODULE_PATHNAME','pgadj_dense_info' LANGUAGE C VOLATILE;
 
 
-CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL,vertex_property text DEFAULT NULL,attrs text[] DEFAULT '{}') RETURNS jsonb
+CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL,vertex_property text DEFAULT NULL,attrs text[] DEFAULT '{}',reserve_vid bigint DEFAULT 0) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint; att int;
 BEGIN
@@ -302,6 +318,7 @@ BEGIN
      END IF;
    END LOOP;
    EXECUTE format('SELECT coalesce(max(vid),0),count(*) FROM ONLY %s',h1::regclass) INTO r.maxvid,vc;
+   r.maxvid:=greatest(r.maxvid,reserve_vid);
    PERFORM pgadj._check_span(r.layout,r.maxvid,vc);
  END IF;
  FOREACH h IN ARRAY ARRAY[h1,h2] LOOP
@@ -657,3 +674,49 @@ BEGIN
         'vertices_deleted',dv,'edges_deleted',de);
 END $$;
 REVOKE ALL ON FUNCTION pgadj.apply_changes(text,bigint,regclass,regclass,bigint[],bigint[]) FROM PUBLIC;
+
+-- Scoped opt-in dynamic operations. Direct DML remains guarded.
+CREATE FUNCTION pgadj.mutate(g text, action text, keys bigint[] DEFAULT NULL,
+    prop text DEFAULT NULL, val text DEFAULT NULL, staging regclass DEFAULT NULL)
+RETURNS jsonb AS 'MODULE_PATHNAME','pgadj_mutate'
+LANGUAGE C VOLATILE PARALLEL UNSAFE SET search_path=pg_catalog,pgadj,pg_temp;
+CREATE FUNCTION pgadj.detach_delete(g text, keys bigint[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE STRICT PARALLEL UNSAFE SET search_path=pg_catalog,pgadj AS $$
+DECLARE ids bigint[]; e jsonb; v jsonb;
+BEGIN
+ IF NOT current_setting('is_superuser')::boolean OR current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'pgadj: administrator and READ COMMITTED required' USING ERRCODE='25000'; END IF;
+ PERFORM pg_advisory_xact_lock(1415009,hashtext(g));
+ SELECT coalesce(array_agg(DISTINCT x.eid),'{}'::bigint[]) INTO ids
+   FROM unnest(keys) AS k(vid) CROSS JOIN LATERAL pgadj.expand(g,k.vid,'BOTH') AS x;
+ e:=pgadj.mutate(g,'edelete',ids);
+ v:=pgadj.mutate(g,'vdelete',keys);
+ RETURN jsonb_build_object('vertices',v,'edges',e);
+END $$;
+
+CREATE FUNCTION pgadj.reserve_vertices(g text, capacity bigint) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE STRICT PARALLEL UNSAFE SET search_path=pg_catalog,pgadj AS $$
+DECLARE r pgadj.registry; vm pgadj.vertex_model[]; em pgadj.edge_model[]; result jsonb;
+BEGIN
+ IF NOT current_setting('is_superuser')::boolean OR current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'pgadj: administrator and READ COMMITTED required' USING ERRCODE='25000'; END IF;
+ PERFORM pg_advisory_xact_lock(1415009,hashtext(g));
+ LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+ SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
+ PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS EXCLUSIVE');
+ LOCK TABLE pgadj.vertex_model,pgadj.edge_model IN SHARE ROW EXCLUSIVE MODE;
+ SELECT array_agg(m) INTO vm FROM pgadj.vertex_model m WHERE graph_name=g;
+ SELECT array_agg(m) INTO em FROM pgadj.edge_model m WHERE graph_name=g;
+ PERFORM pgadj.drop_graph_index(g);
+ result:=pgadj._build(g,r.v,r.e,r.graph_id,(ARRAY['A','C32','W64'])[r.layout+1],
+        r.cover&65535,(SELECT attname::text FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0),
+        (SELECT attname::text FROM pg_attribute WHERE attrelid=r.v AND attnum=r.vertex_attr AND attnum>0),
+        r.node_include,greatest(r.maxvid,capacity));
+ INSERT INTO pgadj.vertex_model OVERRIDING SYSTEM VALUE SELECT * FROM unnest(vm);
+ INSERT INTO pgadj.edge_model OVERRIDING SYSTEM VALUE SELECT * FROM unnest(em);
+ RETURN result;
+END $$;
+CREATE FUNCTION pgadj.compact(g text) RETURNS jsonb LANGUAGE sql VOLATILE STRICT PARALLEL UNSAFE
+SET search_path=pg_catalog,pgadj AS $$ SELECT pgadj.reserve_vertices(g,0) $$;
+REVOKE ALL ON FUNCTION pgadj.mutate(text,text,bigint[],text,text,regclass),
+ pgadj.detach_delete(text,bigint[]),pgadj.reserve_vertices(text,bigint),pgadj.compact(text) FROM PUBLIC;

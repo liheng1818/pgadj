@@ -30,3 +30,6 @@ src/access/expand.o src/access/expand.bc: include/expand.h
 src/storage/scan.o src/storage/scan.bc: src/storage/program.inc src/storage/range.inc include/program.h
 src/access/program.o src/access/program.bc src/cypher/point.o src/cypher/point.bc: include/program.h
 src/cypher/point.o src/cypher/point.bc: $(wildcard src/cypher/gx_*.inc)
+
+src/storage/node.o src/storage/node.bc: src/storage/version.inc src/storage/mutation.inc
+$(OBJS) $(OBJS:.o=.bc): include/graph.h include/rxd.h

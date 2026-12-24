@@ -35,6 +35,7 @@ typedef struct Pool {
     Relation r;
     GraphHeader meta;
     BlockNumber hints[XD_CLASSES];
+    bool live;
 } Pool;
 typedef struct Route {
     GraphRef xd,dense;
@@ -159,6 +160,7 @@ extern void stream_free(Stream *);
 extern Adj *route_read(Pool *,Pool *,uint64,Route *,int,int,unsigned *);
 extern void edge_sort_put(Tuplesortstate *,uint64,Adj *);
 typedef void (*PublishRoute)(void *,uint64,Route *);
+extern void pack_owner(Pool *,Pool *,uint64,Adj *,unsigned,PublishRoute,void *);
 extern void edge_sort_finish(Tuplesortstate *,Pool *,Pool *,PublishRoute,void *,uint64);
 /* One visibility-map buffer per heap and per reader. Never cache a VM
  * bit across tuples, statements, graph generations or relations. */
@@ -190,6 +192,7 @@ typedef struct HeapGate {
     bool enabled;
     Stats *projection;
     /* Statement-local. Only allocated on the first vertex heap visit. */
+    MemoryContext fetch_owner;
     struct IndexFetchTableData *vscan;
     TupleTableSlot *vslot;
     AttrNumber vid_att,label_att;

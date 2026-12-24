@@ -86,7 +86,9 @@ static inline bool covered(const GraphHeader *h,unsigned td) {
 static inline unsigned edge_stride(const GraphHeader *h,unsigned td) {
     return layouts[h->flags].edge_width+(covered(h,td) ? 8 : 0);
 }
+extern bool pgadj_capture(Relation,Relation,Datum *,bool *,ItemPointer);
 extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover, uint32 vertex_attr);
+extern uint32 pgadj_pool_size(Relation,GraphHeader *);
 extern void write_page(Relation r,BlockNumber blk,const GraphHeader *h);
 extern GraphHeader check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner);
 extern Relation open_part(Oid id,int role,LOCKMODE mode);

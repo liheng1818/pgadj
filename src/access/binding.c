@@ -59,6 +59,7 @@ build(Relation t,Relation i,IndexInfo *info)
 static bool deny_insert(Relation i,Datum *v,bool *n,ItemPointer tid,Relation h,
                         IndexUniqueCheck c,bool unchanged,IndexInfo *info)
 {
+    if(pgadj_capture(i,h,v,n,tid)) return false;
     GUARD_ERROR("frozen graph, unbind before writing");
 }
 static void deny_empty(Relation i){GUARD_ERROR("no unlogged graph binding");}

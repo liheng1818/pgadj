@@ -190,8 +190,8 @@ pgadj_validate(PG_FUNCTION_ARGS)
     }
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
     if(h.vertex_attr!=vattr || coverage(&h)!=cov || h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
-       (h.flags && RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) :
-           (role==RXD || role==DENSE ? h.count : 0))))
+       (h.flags && ((role==RXD || role==DENSE) ? pgadj_pool_size(r,&h)<h.count :
+          RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) : 0))))
         GUARD_ERROR("layout, high water mark or relation length mismatch");
     relation_close(r,NoLock);
     PG_RETURN_INT64((int64)h.nentries);

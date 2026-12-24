@@ -271,6 +271,8 @@ set_ref(char *p,GraphRef r)
     s16(p+6,r.gen);
 }
 
+#include "version.inc"
+
 static bool
 decode(Page p,Address a,int layout,Record *rec,Route *route,Stats *project)
 {
@@ -397,21 +399,13 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry,Dat
  * the full 48-byte tail. Fetch the live HOT member before taking the NODE
  * write lock. A NULL is encoded separately from an unrepresentable value. */
 static void
-prepare_tail(Builder *ctx,uint64 vid)
+encode_tail(Builder *ctx,TupleTableSlot *slot)
 {
-    VertexRoot root;
-    Route unused;
-    TupleTableSlot *slot;
     char *q=ctx->tail;
     unsigned pos=16;
     bool null;
     int j;
     Datum d;
-    ctx->gate.text_root=&root;
-    if(!lookup_route(ctx->store,&ctx->meta,&ctx->gate,vid,&unused))
-        GUARD_ERROR("absent XD vertex");
-    ctx->gate.text_root=NULL;
-    slot=fetch_vertex_slot(&ctx->gate,root.tid,vid,root.label);
     memset(q,0,48);
     d=slot_getattr(slot,ctx->extra[0],&null);
     s16(q,0x4000 | (null ? 0x8000 : 0) | ctx->extra[0]);
@@ -434,9 +428,22 @@ prepare_tail(Builder *ctx,uint64 vid)
         q[6+j]=(char)len;
         if((Pointer)v!=DatumGetPointer(d)) pfree(v);
     }
-    ExecClearTuple(slot);
 }
 
+static void
+prepare_tail(Builder *ctx,uint64 vid)
+{
+    VertexRoot root;
+    Route unused;
+    TupleTableSlot *slot;
+    ctx->gate.text_root=&root;
+    if(!lookup_route(ctx->store,&ctx->meta,&ctx->gate,vid,&unused))
+        GUARD_ERROR("absent XD vertex");
+    ctx->gate.text_root=NULL;
+    slot=fetch_vertex_slot(&ctx->gate,root.tid,vid,root.label);
+    encode_tail(ctx,slot);
+    ExecClearTuple(slot);
+}
 
 static void
 publish_route(void *ctx,uint64 vid,Route *route)
@@ -660,7 +667,10 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     LockBuffer(b,BUFFER_LOCK_SHARE);
     if(!node_identity(BufferGetPage(b),&meta,a.blk,vertex))
         GUARD_ERROR("node identity, format or occupancy mismatch");
-    found=decode(BufferGetPage(b),a,layout,&rec,&rec.route,NULL);
+    {
+        PGAlignedBlock scratch;
+        found=decode(k_view(b,a,vid,&scratch),a,layout,&rec,&rec.route,NULL);
+    }
     UnlockReleaseBuffer(b);
     relation_close(r,NoLock);
     if(found) edges=route_read(&sparse,&ds,vid,&rec.route,type,dir,&n);
@@ -785,9 +795,15 @@ fetch_vertex_slot(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
     bool again=false,dead=false,isnull;
     Datum v;
     if(!gate->vscan){
+        /* A visibility miss can occur inside a nested MATCH, even on an
+         * untouched VID that shares a heap page with a new tuple.  The
+         * handle and slot must survive stream/aggregate arena resets. */
+        MemoryContext old=CurrentMemoryContext;
+        if(gate->fetch_owner) MemoryContextSwitchTo(gate->fetch_owner);
         vertex_keys(gate);
         gate->vscan=table_index_fetch_begin(gate->heap);
         gate->vslot=table_slot_create(gate->heap,NULL);
+        MemoryContextSwitchTo(old);
         gate->fetch_inits++;
     }
     table_index_fetch_reset(gate->vscan);
@@ -841,6 +857,8 @@ visit_vertex(HeapGate *gate,ItemPointerData root,uint64 id,uint16 label,VertexVa
 bool
 lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *route)
 {
+    PGAlignedBlock scratch;
+    Page view;
     Relation vertex=gate->heap;
     Address a=address(meta->flags,vid);
     Buffer b;
@@ -851,16 +869,17 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     LockBuffer(b,BUFFER_LOCK_SHARE);
     if(!node_identity(BufferGetPage(b),meta,a.blk,RelationGetRelid(vertex)))
         GUARD_ERROR("node identity, format or occupancy mismatch");
-    found=decode(BufferGetPage(b),a,meta->flags,&rec,route,gate->projection);
+    view=k_view(b,a,vid,&scratch);
+    found=decode(view,a,meta->flags,&rec,route,gate->projection);
     if(found && gate->text_root){
         VertexRoot *dst=gate->text_root;
         dst->tid=rec.root;
         dst->label=rec.label;
         if(route->xd.block)
-            memcpy(dst->tail,(char *)BufferGetPage(b)+a.off+X1_BYTES,48);
+            memcpy(dst->tail,(char *)view+a.off+X1_BYTES,48);
         else s16(dst->tail,0);
     }
-    if(found && gate->inline_prop) copy_hot(BufferGetPage(b),a,&gate->current);
+    if(found && gate->inline_prop) copy_hot(view,a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
     if(!gate->text_root)
@@ -876,6 +895,7 @@ lookup_sorted_routes(Relation node,GraphHeader *meta,HeapGate *gate,
                      const uint64 *ids,int n,Route *routes)
 {
     struct {ItemPointerData root;uint16 label;} keys[100];
+    PGAlignedBlock scratch;
     Address first=address(meta->flags,ids[0]);
     Buffer buf=ReadBuffer(node,first.blk);
     Page page;
@@ -888,7 +908,7 @@ lookup_sorted_routes(Relation node,GraphHeader *meta,HeapGate *gate,
         Address a=address(meta->flags,ids[count]);
         Record rec;
         if(a.blk!=first.blk) break;
-        if(ids[count]>meta->marker || !decode(page,a,meta->flags,&rec,routes+count,NULL))
+        if(ids[count]>meta->marker || !decode(k_view(buf,a,ids[count],&scratch),a,meta->flags,&rec,routes+count,NULL))
             GUARD_ERROR("missing vertex in sorted expansion");
         keys[count].root=rec.root;
         keys[count].label=rec.label;
@@ -960,8 +980,10 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
                 uint64 id=batch[j-1];
                 unsigned slot=id-(uint64)bucket*slots;
                 Address a={blk,slot,GRAPH_HEADER_BYTES+slot*layouts[meta->flags].node_width};
+                PGAlignedBlock scratch;
+                Page view=k_view(b,a,id,&scratch);
                 Route *dest=expand ? &gate->layer_routes[base+j-1] : &rec.route;
-                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec,dest,expand ? gate->projection : NULL))
+                if(count>=lengthof(keys) || !decode(view,a,meta->flags,&rec,dest,expand ? gate->projection : NULL))
                     GUARD_ERROR("missing BFS endpoint");
                 keys[count].root=rec.root;
                 keys[count].label=rec.label;
@@ -970,10 +992,10 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
                     VertexRoot *dstrow=&gate->layer_roots[base+j-1];
                     dstrow->tid=rec.root;
                     dstrow->label=rec.label;
-                    if(dest->xd.block) memcpy(dstrow->tail,(char *)p+a.off+X1_BYTES,48);
+                    if(dest->xd.block) memcpy(dstrow->tail,(char *)view+a.off+X1_BYTES,48);
                     else s16(dstrow->tail,0);
                 }
-                if(gate->inline_prop) copy_hot(p,a,&gate->layer_values[keys[count].pos]);
+                if(gate->inline_prop) copy_hot(view,a,&gate->layer_values[keys[count].pos]);
                 keys[count++].id=id;
             }
             UnlockReleaseBuffer(b);
@@ -997,3 +1019,5 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
     pfree(heads);
     return true;
 }
+
+#include "mutation.inc"

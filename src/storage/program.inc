@@ -43,7 +43,7 @@ static TupleTableSlot *
 gx_slot(GDatabase *db,GRoot *v)
 {
     HeapGate *g=&db->r.vertices;
-    if(v->vid!=db->last){
+    if(v->vid!=db->last || TupIsNull(g->vslot)){
         MemoryContext old=MemoryContextSwitchTo(db->owner);
         fetch_vertex_slot(g,v->root.tid,v->vid,v->root.label);
         MemoryContextSwitchTo(old);

@@ -1,0 +1,3 @@
+PASS after VACUUM 3219896 17267188
+PASS after recovery OUT 268 owners 30684 incidences
+PASS after recovery IN 268 owners 56487 incidences

@@ -408,3 +408,28 @@ route_read(Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,unsigned *n)
     pfree(s);
     return out;
 }
+
+/* Incremental publication uses the identical sparse/dense encoder and
+ * verifier as bulk loading. Input contains one sorted incidence list. */
+void
+pack_owner(Pool *xd,Pool *ds,uint64 vid,Adj *rows,unsigned n,PublishRoute cb,void *arg)
+{
+    Run run={.rows=rows,.count=n};
+    Group *g;
+    unsigned ng=0;
+    Route empty={0};
+    if(!n){cb(arg,vid,&empty);return;}
+    g=palloc0(sizeof(Group)*Min(65535U,n));
+    for(unsigned i=0;i<n;i++){
+        if(i && adj_cmp(rows+i-1,rows+i)>=0) GUARD_ERROR("invalid owner order");
+        if(!i || rows[i-1].td!=rows[i].td){
+            g[ng].td=rows[i].td;
+            g[ng].packed=covered(&xd->meta,rows[i].td);
+            ng++;
+        }
+        if(!short_key_ok(rows+i)) g[ng-1].packed=false;
+        g[ng-1].n++;
+    }
+    flush_owner(xd,ds,cb,arg,vid,&run,g,ng,90);
+    pfree(g);
+}
