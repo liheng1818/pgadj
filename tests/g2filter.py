@@ -1,9 +1,11 @@
 """Non-instrumented SQL API vs an independent chronological subgraph."""
+import os
+from pathlib import Path
 from collections import defaultdict
 import hashlib,json
 from accept import root,db,rows,val,note,events
 
-fixtures=root/'tests/g2/build'
+fixtures=Path(os.getenv("G3_INPUT",root/"tests/g2/build"))
 refs=root/'tests/g1/results'
 work=json.loads((refs/'work.json').read_text())
 rows("create extension pgadj; set statement_timeout='180s'; set work_mem='8MB'")

@@ -1,0 +1,7 @@
+graph,stage,formal_calls,loop_cache_misses,checks,examined,packed
+KNOWS,paired,4800,0,PASS,3369458,3363723
+KNOWS,control,8000,0,PASS,3369458,3363723
+KNOWS,neo,2000,0,PASS,3369458,
+MIXED,paired,4800,0,PASS,3369458,3369458
+MIXED,control,8000,0,PASS,3369458,3369458
+MIXED,neo,2000,0,PASS,3369458,

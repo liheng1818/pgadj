@@ -256,7 +256,7 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
      * is readable beyond ns. stream_rewind resets positions and started,
      * so stream_next opens a new Dense group before touching its leaf. */
     s->groups=NULL;
-    s->ng=s->ns=0;
+    s->ng=s->ns=s->nruns=s->run_index=0;
     s->ds=ds;
     s->vid=vid;
     s->stats=stats;
@@ -314,11 +314,34 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
                     props=slot+pos+count*w;
                     stats->property_decodes+=count;
                 }
-                if(w==8){
-                    short_group(slot+pos,xd->meta.marker,td,count,props,s->sparse+s->ns);
+                if(stats->key_batches && w==8 && !s->ns){
+                    /* Exact type matches at most OUT and IN. Dense routing
+                     * is exclusive per type, so the leaf scratch is free. */
+                    unsigned ix=s->nruns++;
+                    unsigned first=ix ? s->runs[0].n : 0;
+                    if(ix>=2 || s->ng || first+count>lengthof(s->sparse))
+                        GUARD_ERROR("invalid direct RXD run");
+                    s->runs[ix].td=td;
+                    s->runs[ix].first=first;
+                    s->runs[ix].n=count;
+                    memcpy(s->cursor.words+first,slot+pos,count*8);
                     stats->packed_keys+=count;
-                }else adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,props,s->sparse+s->ns);
-                s->ns+=count;
+                }else{
+                    /* Two directions can use different encodings. Restore
+                     * the first run before appending a full-width second. */
+                    if(s->nruns){
+                        if(s->nruns!=1) GUARD_ERROR("invalid mixed runs");
+                        s->ns=s->runs[0].n;
+                        short_group((char *)s->cursor.words,xd->meta.marker,
+                                    s->runs[0].td,s->ns,NULL,s->sparse);
+                        s->nruns=0;
+                    }
+                    if(w==8){
+                        short_group(slot+pos,xd->meta.marker,td,count,props,s->sparse+s->ns);
+                        stats->packed_keys+=count;
+                    }else adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,props,s->sparse+s->ns);
+                    s->ns+=count;
+                }
             }
             pos+=stride*count;
         }

@@ -1,7 +1,18 @@
 """Read raw G3 records on disk and compare all three routes with the heap."""
-import struct,json
+import struct,json,subprocess,os
+from accept import reject
 from accept import root,data,rows,val,note,events,cluster,db
 
+# This private test helper never ships as part of the installed extension.
+so=root/'build/g3_codec.so'
+subprocess.run(['cc','-fPIC','-shared','-O2','-Iinclude','-isystem',os.environ['PG18_INCLUDE'],
+                'tests/g3/codec.c','-o',str(so)],check=True)
+rows("""create function public.codec(int) returns int as %s,'g3_codec' language c strict;
+        revoke all on function public.codec(int) from public""",(str(so),))
+maxoff=val('select public.codec(0)')
+assert 0<maxoff<=511
+note('G3-C3',block=32767,unpacked_from=32768,offsets=maxoff)
+for mode in range(1,7):reject('G3-C4',f'select public.codec({mode})',{'55000'})
 rows("""create extension pgadj;
 create table v(vid bigint primary key,label_id int not null);
 create table e(eid bigint primary key,src bigint not null,dst bigint not null,type_id int not null,ts bigint);
@@ -22,7 +33,7 @@ def pg(t,b):
     with (data/path).open('rb') as f:
         f.seek(8192*b)
         buf=f.read(8192)
-    assert len(buf)==8192 and buf[119]==0xb0
+    assert len(buf)==8192 and (struct.unpack_from("=I",buf,116)[0]>>28)==12
     return buf
 def cell(u):
     blk,i,_=node(u)['rxd']
@@ -88,8 +99,8 @@ for fmt,w in [('C32',16),('W64',24)]:
     r=cell(10)
     assert struct.unpack_from('=12H',r,16)==(2,40,10,8,3,200,1,w,4,208+w,3,w)
     word=struct.unpack_from('=Q',r,40+9*8)[0]
-    assert word&65535==65535 and word>>16&0xffffff==16777215
-    assert val('select ctid::text from e where eid=16777215')==f'({(word>>40)&32767},{word>>55})'
+    assert word>>48==65535 and word>>24&0xffffff==16777215
+    assert val('select ctid::text from e where eid=16777215')==f'({(word>>9)&32767},{word&511})'
     assert struct.unpack_from('=10q',r,120)==(10,20,30,40,50,60,70,80,90,-100)
     assert walk(10,913,10)['leaves']>0
     assert rows("select eid,edge_value from pgadj.walk_property('social',10,'IN',1)")==[(16777216,-101)]
@@ -122,5 +133,28 @@ for fmt,w in [('C32',16),('W64',24)]:
     rows('set pgadj.enable_vm=on')
     walk(13,1200,1200);walk(10,913,10)
     note('G3-B5',fmt=fmt,recovery=True)
+    rows("set work_mem='1MB'")
+    for flag in ('on','off'):
+        rows('set pgadj.enable_vm='+flag)
+        for u,n in [(13,1200),(14,504),(15,505),(16,10)]:
+            ref=rows('select distinct dst,1 from e where src=%s order by 1',(u,))
+            assert rows("select * from pgadj.bfs('social',%s,1,'OUT',1) order by 1",(u,))==ref
+            a=stats()
+            assert a['direct_keys']==n and a['edge_heap']==(0 if flag=='on' else n)
+            assert a['property_decodes']==0
+            assert rows("select * from pgadj.bfs('social',%s,1,'OUT',NULL) order by 1",(u,))==ref
+            assert stats()['direct_keys']==0
+        assert rows("select * from pgadj.bfs('social',17,2,'BOTH',1)")==[(18,1),(19,2)]
+        assert stats()['direct_keys']==7 and stats()['edge_heap']==(0 if flag=='on' else 6)
+    rows("set pgadj.enable_vm=on")
+    note('G3-C1',fmt=fmt,direct_leaf=[504,505,1200],rxd=10,self_loop_once=True,vm_fallback=True)
+    for u in (10,11,12):
+        ref=rows("select distinct neighbor,1 from pgadj.walk('social',%s,'BOTH',1) where neighbor<>%s order by 1",(u,u))
+        assert rows("select * from pgadj.bfs('social',%s,1,'BOTH',1) order by 1",(u,))==ref
+        assert stats()['direct_keys']==0
+    assert rows("select * from pgadj.bfs_min('social',13,1,'OUT',1,1199)")==[(90,1)]
+    assert stats()['direct_keys']==0 and stats()['property_decodes']==1200
+    note('G3-C2',fmt=fmt,wide_and_short=True,filtered=True)
+
     drop()
 (root/'build/g3.json').write_text(json.dumps(events,indent=1))

@@ -57,18 +57,19 @@ static inline bool short_key_ok(const Adj *a){
 }
 static inline void short_pack(char *p,const Adj *a){
     if(!short_key_ok(a)) GUARD_ERROR("lossy short key");
-    s64(p,a->neighbor | (a->eid<<16) |
-        ((uint64)ItemPointerGetBlockNumber(&a->root)<<40) |
-        ((uint64)ItemPointerGetOffsetNumber(&a->root)<<55));
+    /* Numeric order is exactly (neighbor, eid, block, offset). */
+    s64(p,(a->neighbor<<48) | (a->eid<<24) |
+        ((uint64)ItemPointerGetBlockNumber(&a->root)<<9) |
+        ItemPointerGetOffsetNumber(&a->root));
 }
 static inline void short_unpack(const char *p,unsigned td,uint64 maxvid,Adj *a){
     uint64 v=g64(p);
-    unsigned off=v>>55;
-    a->neighbor=(uint16)v;
-    a->eid=(v>>16)&0xffffff;
+    unsigned off=v&511;
+    a->neighbor=v>>48;
+    a->eid=(v>>24)&0xffffff;
     a->td=td;
     a->prop=PROP_ESCAPE;
-    ItemPointerSet(&a->root,(v>>40)&32767,off);
+    ItemPointerSet(&a->root,(v>>9)&32767,off);
     if(!a->neighbor || a->neighbor>maxvid || !a->eid || !off || off>MaxHeapTuplesPerPage)
         GUARD_ERROR("invalid short adjacency");
 }
@@ -100,7 +101,8 @@ typedef struct DenseGroup {
 typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
     uint64 property_decodes,packed_keys;
-    bool project;
+    uint64 direct_keys;
+    bool project,key_batches;
     int filter_type,filter_dir;
 } Stats;
 typedef struct DenseCursor {
@@ -108,7 +110,12 @@ typedef struct DenseCursor {
     BlockNumber next;
     unsigned pos,n;
     uint64 seen,goal;
-    Adj page[504];
+    /* Scalar iteration and direct-key BFS are mutually exclusive.
+     * A page pointer never survives UnlockReleaseBuffer. */
+    union {
+        Adj page[504];
+        uint64 words[SHORT_CAP];
+    };
     Adj prev;
     bool has_prev;
 } DenseCursor;
@@ -120,7 +127,9 @@ typedef struct Stream {
     Adj sparse[128];
     DenseCursor cursor;
     Stats *stats;
-    bool started;
+    bool started,direct_leaf;
+    unsigned nruns,run_index,raw_start,raw_td;
+    struct {unsigned td,first,n;} runs[2];
 } Stream;
 extern Buffer pool_get(Pool *,BlockNumber,int);
 extern BlockNumber pool_add(Pool *,int,unsigned,unsigned,uint64);

@@ -1,4 +1,14 @@
-# pgadj 0.8-G2 · 选择性边属性内联
+# pgadj 0.8-G3 · 页内键值分区与紧凑遍历
+
+面向 PostgreSQL 18 原生 8 KiB 页的实验扩展。点和边由两个持久化 Heap 管理。索引仍使用 NODE、Relationship XD、Dense 三个 Store。只对显式选择的一种关系和一个 bigint 属性启用覆盖。语法与 G2 一致，实验文件格式已变，必须在独立新实例中重建。历史 G2 用法见下节。
+
+- [逐查询对照与验收](docs/G3.md) · [复现说明](tests/g3/README.md) · [目标判定](tests/g3/results/targets.csv)
+- 使用 `python3 tests/verify_g3.py` 离线复算。普通构建的新增验收为 `bash tests/run.sh g3`。拓扑 SQL、诊断循环、筛选与原始物理页分别检查。
+- G3 的覆盖标签为 0xc0000000 与覆盖声明做按位或。NODE 从槽头写键、从槽尾反向写属性。RXD 按方向组、Dense 按叶页分别顺序存放键和值数组。分支键保持完整。没有额外的属性页或字典。
+- 覆盖组可选 64 位键，按高位到低位存邻点 16 位、EID 24 位、块号 15 位、行号 9 位。单个成员超限即回退到 16 B（C32）或 24 B（W64）的完整键。每个同页覆盖值另占 8 B。graph_status 的 covered_edge_bytes 表示宽键加值的字节数，packed_edge_bytes 表示紧凑键加值的字节数。NODE 槽容量、聚合后的 2 KiB 稀疏拓扑预算和紧凑图的物理格式保持不变。
+- 精确关系类型的纯拓扑 BFS 可以直接消费合格的 8 B 键。逐项校验顺序与可见性，VM 未命中则还原完整键并按快照取行。可通过 `pgadj.last_scan()` 核对 packed_keys、direct_keys、property_decodes、edge_vm 与 edge_heap。每次发布或重建均需冻结业务表写入。尚不支持在线更新或原地升级。
+
+## pgadj 0.8-G2 · 选择性边属性内联
 
 点和边仍在 PostgreSQL 18 Heap。每张图可选一个关系类型的一列 bigint，在两个方向的 NODE 内联项、RXD 或 Dense 叶页随邻接键存储。关系类型之外的记录保持紧凑宽度。默认四参数接口不内联属性，点属性继续取自 Heap。使用全新的独立实验数据库，禁止直接替换旧版动态库。
 

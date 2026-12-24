@@ -30,16 +30,21 @@ assert Path(val(primary,'show data_directory'))==Path(os.environ['PGDATA'])==Pat
 assert Path(os.environ['PGHOST']).parent==Path.cwd()/'build'
 assert val(primary,'show listen_addresses')=='127.0.0.1'
 meta=dict(graph=graph,driver=psycopg2.__version__,checks={},branches={})
-# For disk capacity, hold exactly two copies at a time. Each database
-# has a distinct backend and its own AM and extension object identities.
+# G2 has its own backend and AM. After the G2 comparison its database
+# is dropped. Both compact readers and G3 then use one shared PG backend
+# to remove CPU placement and backend scheduling as confounders.
 dbs={'g3':primary}
 def build(k):
-    if k!='g3':
+    if k=='g2':
         sql(primary,'create database '+k)
         dbs[k]=connect(k)
+    if k=='compact':
+        dbs[k]=primary
+        sql(primary,'create table vertex0(like vertex, primary key(vid)) with(autovacuum_enabled=false);create table edge0(like edge, primary key(eid)) with(autovacuum_enabled=false)')
     db=dbs[k]
     ext,lib=('prior','g2base') if k=='g2' else ('pgadj','pgadj')
-    sql(db,f"""create extension {ext}; create extension pg_visibility;set pgadj.enable_vm=on;
+    if k!='compact':
+        sql(db,f"""create extension {ext}; create extension pg_visibility;set pgadj.enable_vm=on;
     set work_mem='8MB'; set maintenance_work_mem='32MB'; set statement_timeout='180s';
     set max_parallel_workers_per_gather=0;
     create function pgadj.test_probe(text,bigint,int,text,int,text,boolean)
@@ -59,35 +64,38 @@ def build(k):
         revoke all on all functions in schema pgadj from public;""")
         dbs['g1']=db
     info=dict(heap={})
-    for h in ['vertex','edge']:
+    suffix='0' if k=='compact' else ''
+    graph_name='base' if k=='compact' else 'social'
+    for h in ['vertex'+suffix,'edge'+suffix]:
         file=Path(f'build/{m}.{h[0]}')
         assert hashlib.sha256(file.read_bytes()).hexdigest()==graph['files'][file.name]
         with file.open() as f,db.cursor() as cur:cur.copy_from(f,h)
         sql(db,'vacuum (freeze,analyze,disable_page_skipping) '+h)
         tally=sql(db,f"""select count(*),count(*) filter(where m.all_visible is not true),count(distinct blkno)
             from {h} h left join pg_visibility_map('{h}') m on (h.ctid::text::point)[0]::int8=m.blkno""")[0]
-        assert tally[1]==0 and tally[0]==graph['nodes' if h=='vertex' else 'edges']
+        assert tally[1]==0 and tally[0]==graph['nodes' if h.startswith('vertex') else 'edges']
         info['heap'][h]=tally
     sql(db,'checkpoint')
     extra='' if k=='compact' else ",1,'creationdate'"
-    status=val(db,"select pgadj.create_graph_index('social','vertex','edge','C32'"+extra+")")
+    status=val(db,f"select pgadj.create_graph_index('{graph_name}','vertex{suffix}','edge{suffix}','C32'"+extra+")")
     assert status['coverage']==(k!='compact')
-    info['store_bytes']=sql(db,'select pg_relation_size(node),pg_relation_size(rxd),pg_relation_size(dense) from pgadj.registry')[0]
+    info['store_bytes']=sql(db,'select pg_relation_size(node),pg_relation_size(rxd),pg_relation_size(dense) from pgadj.registry where name=\'%s\''%graph_name)[0]
     if k!='g3':
         assert list(info['store_bytes'])==load(f'../g2/results/pg{m}.json')['config']['store_bytes']['social' if k=='g2' else 'base']
     info['settings']=dict(sql(db,"select name,setting from pg_settings where name in ('server_version','block_size','shared_buffers','work_mem','max_parallel_workers_per_gather','jit','fsync','synchronous_commit','data_checksums','full_page_writes','pgadj.enable_vm')"))
-    info['values']=list(map(int,sql(db,'select count(*),sum(creationdate),sum(length(firstname)) from vertex where label_id=1')[0]+sql(db,'select count(*),sum(creationdate) from edge where type_id=1')[0]))
+    info['values']=list(map(int,sql(db,'select count(*),sum(creationdate),sum(length(firstname)) from vertex%s where label_id=1'%suffix)[0]+sql(db,'select count(*),sum(creationdate) from edge%s where type_id=1'%suffix)[0]))
     assert info['values']==load(f'../g1/results/neo{m}.json')['config']['values']
     assert info['settings']['shared_buffers']=='16384' and info['settings']['pgadj.enable_vm']=='on'
     sql(db,'checkpoint')
     meta['branches'][k]=info
     print(m,k,info)
-def args(i):
+def args(i,k='g3'):
     x=work[i]
-    return f"'social',{x['vid']},{x['depth']},'{x['dir']}',1"
-def call(i,k):return f"pgadj.{'g1_bfs' if k=='g1' else 'bfs'}({args(i)})"
+    name='base' if k in ('compact','g1') else 'social'
+    return f"'{name}',{x['vid']},{x['depth']},'{x['dir']}',1"
+def call(i,k):return f"pgadj.{'g1_bfs' if k=='g1' else 'bfs'}({args(i,k)})"
 def probe(i,k,a,check=False):
-    return f"select * from pgadj.{'g1_probe' if k=='g1' else 'test_probe'}({args(i)},'{a}',{check})"
+    return f"select * from pgadj.{'g1_probe' if k=='g1' else 'test_probe'}({args(i,k)},'{a}',{check})"
 fields='ns reached expanded examined reads vcount ecount vsum esum vvm evm batched leaves'.split()
 refs={}
 def sample(i,k,a):
@@ -122,19 +130,20 @@ def check(k):
             st=val(c,'select pgadj.last_scan()')
             if k=='g3':
                 assert st['property_decodes']==0 and st['edge_heap']==0
+                meta.setdefault('direct',[]).append(st['direct_keys'])
                 meta.setdefault('topology',[]).append([st['packed_keys'],st['leaves'],st['edge_vm']])
             assert ans==sql(c,'select * from pgadj.bfs_min('+args(i)+',0)')
             st=val(c,'select pgadj.last_scan()')
             assert st['edge_heap']==0 and st['edge_vm']==x['examined']
             if k=='g3':
-                assert st['property_decodes']==x['examined']
+                assert st['property_decodes']==x['examined'] and st['direct_keys']==0
                 meta.setdefault('property',[]).append([st['packed_keys'],st['leaves'],st['property_decodes']])
         assert ans==sql(c,probe(i,k,'VE' if k!='compact' else 'T',True))
         meta['checks'][k].append(x['answer'])
     print(m,k,'PASS 25 ID and distance sets')
 def idx(c):
     sql(c,'select pg_stat_force_next_flush()');sql(c,'select pg_stat_clear_snapshot()')
-    return dict(sql(c,"select indexrelname,idx_scan from pg_stat_user_indexes where indexrelname in ('vertex_pkey','edge_pkey')"))
+    return dict(sql(c,"select indexrelname,idx_scan from pg_stat_user_indexes where indexrelname in ('vertex_pkey','edge_pkey','vertex0_pkey','edge0_pkey')"))
 runs=dict(config=meta,begin=states(),rounds=[],counters={})
 def measure(kind,strategies):
     curs=sorted(set(k for a,keys in strategies for k in keys if k!='g1'))
@@ -159,7 +168,7 @@ def measure(kind,strategies):
                 'T ms',[round(sum(d['obs'][k]['ns'] for d in rr if d['arm']=='T' and d['sub']==0)/1e6) for k in strategies[0][1]])
             if (rep+1)%4==0:save(f'build/checkpoint{m}.json',runs)
     after={k:idx(dbs[k]) for k in curs}
-    assert before==after and all(len(v)==2 for v in after.values())
+    assert before==after and all(len(v)==(4 if kind=='control' else 2) for v in after.values())
     runs['counters'][kind]=[before,after]
 build('g3');build('g2');check('g3');check('g2')
 measure('paired',[(a,['g2','g3']) for a in arms+['SQL']])
@@ -169,4 +178,4 @@ build('compact');check('compact');check('g1')
 measure('control',[('T',['g1','compact','g3']),('SQL',['g1','compact','g3']),('E',['g1','g3'])])
 runs['end']=states()
 save(f'results/pg{m}.json',runs)
-dbs['compact'].close();primary.close()
+primary.close()

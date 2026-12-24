@@ -1,0 +1,166 @@
+{
+  "F3-01": [
+    {
+      "layout": "C32",
+      "vertices": 31,
+      "pages": 0,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": false
+    },
+    {
+      "layout": "C32",
+      "vertices": 32,
+      "pages": 1,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": false
+    },
+    {
+      "layout": "C32",
+      "vertices": 7999,
+      "pages": 81,
+      "fifo": true,
+      "low_memory_fallback": true,
+      "heap_only": false
+    },
+    {
+      "layout": "C32",
+      "vertices": 8200,
+      "pages": 84,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": true
+    },
+    {
+      "layout": "W64",
+      "vertices": 31,
+      "pages": 0,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": false
+    },
+    {
+      "layout": "W64",
+      "vertices": 32,
+      "pages": 1,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": false
+    },
+    {
+      "layout": "W64",
+      "vertices": 7999,
+      "pages": 104,
+      "fifo": true,
+      "low_memory_fallback": true,
+      "heap_only": false
+    },
+    {
+      "layout": "W64",
+      "vertices": 8200,
+      "pages": 108,
+      "fifo": true,
+      "low_memory_fallback": false,
+      "heap_only": true
+    }
+  ],
+  "F3-02": [
+    {
+      "layout": "C32",
+      "cases": 36,
+      "mixed_vm": true,
+      "ordered": true
+    },
+    {
+      "layout": "W64",
+      "cases": 36,
+      "mixed_vm": true,
+      "ordered": true
+    }
+  ],
+  "F3-03": [
+    {
+      "command": "select * from pgadj.bfs('social',201,1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',201,1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid root TID"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',201,1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: root points to a different heap key"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',201,1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: malformed graph reference"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',201,1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',1,1,'OUT',3)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',1,1,'OUT',3)",
+      "sqlstate": "55000",
+      "reason": "pgadj: bad Dense leaf or link"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',1,1,'OUT',3)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong Dense owner or direction"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',1,1,'OUT',3)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong Dense owner or direction"
+    },
+    {
+      "command": "select * from pgadj.bfs('social',1,1,'OUT',3)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "rolled_back": 10,
+      "clean_rebuild": true
+    }
+  ],
+  "F3-04": [
+    {
+      "map_switches": true,
+      "checked": 261548,
+      "phases": [
+        [
+          "empty",
+          32689,
+          0
+        ],
+        [
+          "full",
+          32689,
+          65378
+        ],
+        [
+          "partial",
+          32698,
+          65360
+        ],
+        [
+          "restored",
+          32698,
+          65396
+        ]
+      ]
+    }
+  ]
+}

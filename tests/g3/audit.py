@@ -30,7 +30,7 @@ def validate(d,i,a,k):
 def audit():
     if not __debug__:raise RuntimeError('Assertions required')
     assert len(work)==25 and sum(x['examined'] for x in work)==3369458
-    assert len(load(R/'phaseA/g3.json'))==4 and len(load(R/'g3.json'))==9
+    assert len(load(R/'phaseA/g3.json'))==4 and len(load(R/'g3.json'))==13 and len(load(R/'phaseB/g3.json'))==9
     assert set(load(R/'g2.json'))=={f'G2-{i:02d}' for i in range(1,14)}
     summary=[]
     for m,g in enumerate(graphs):
@@ -42,7 +42,8 @@ def audit():
         assert n['affinity']==[0,1] and n['mixed']==m
         assert list(sorted(c['checks']))==['compact','g1','g2','g3']
         for answers in c['checks'].values():assert answers==b['checks']==[x['answer'] for x in work]
-        assert len(c['topology'])==len(c['property'])==25
+        assert len(c['topology'])==len(c['property'])==len(c['direct'])==25
+        assert sum(c['direct'])>0 and all(0<=x<=y[0] for x,y in zip(c['direct'],c['topology']))
         for i,(top,prop) in enumerate(zip(c['topology'],c['property'])):
             assert top==prop and 0<=top[0]<=top[2]==work[i]['examined']
         for k,v in c['branches'].items():
@@ -54,7 +55,8 @@ def audit():
             if k!='g3':
                 assert v['store_bytes']==load(ROOT.parent/'g2/results'/f'pg{m}.json')['config']['store_bytes']['base' if k=='compact' else 'social']
         assert set(p['counters'])=={'paired','control'}
-        for start,end in p['counters'].values():assert start==end and all(len(z)==2 for z in start.values())
+        for step,(start,end) in p['counters'].items():
+            assert start==end and all(len(z)==(4 if step=='control' else 2) for z in start.values())
         for raw,kinds in [(p,['paired','control']),(n,['neo'])]:
             assert raw['begin']['cpu.max']=='200000 100000' and raw['begin']['memory.max']=='8589934592'
             assert raw['begin']['memory.events']==raw['end']['memory.events']
@@ -78,5 +80,13 @@ def audit():
                     assert check==Counter((i,a,j) for i in range(25) for a in modes for j in range(3 if kind=='control' and a!='E' else 1))
                 summary.append(dict(graph=g,stage=kind,formal_calls=calls,loop_cache_misses=misses,checks='PASS',
                    examined=sum(x['examined'] for x in work),packed=sum(t[0] for t in c['topology']) if kind!='neo' else ''))
+        prev=load(R/'phaseB'/f'pg{m}.json')
+        assert prev['config']['checks']==c['checks'] and prev['config']['topology']==c['topology']
+        assert prev['config']['branches']['g3']['store_bytes']==c['branches']['g3']['store_bytes']
+        for kind,(start,end) in prev['counters'].items():assert start==end
+        assert len(prev['rounds'])==56
+        for r in prev['rounds']:
+            for z in r['rows']:
+                for k,item in z['obs'].items():validate(item,z['i'],z['arm'],k)
     return summary
 if __name__=='__main__':print(audit())

@@ -61,7 +61,7 @@ extern const GraphLayout layouts[3];
 /* Coverage word: the high half is the edge heap attnum and the low half
  * is the (undirected) relationship type. Zero keeps the F3 byte format.
  * Persist it both in the layout descriptor and the versioned page tag. */
-#define G3_TAG 0xb0000000U
+#define G3_TAG 0xc0000000U
 #define COVER_MASK 0x0fffffffU
 static inline bool valid_cover(uint32 c) {
     return !c || ((c>>16)>0 && (c>>16)<=1600 && (c&65535)>0 && (c&65535)<=32767);

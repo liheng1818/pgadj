@@ -1,0 +1,989 @@
+{
+  "B01": [
+    {
+      "settings": {
+        "autovacuum": "on",
+        "block_size": "8192",
+        "data_checksums": "on",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "segment_size": "131072",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "synchronous_commit": "on"
+      }
+    },
+    {
+      "layout": "C32",
+      "vid": 99,
+      "address": {
+        "slot": 99,
+        "block": 1,
+        "offset": 8048,
+        "segment": 0,
+        "in_segment": 1,
+        "file_offset": 16240
+      },
+      "tid": "(0,1)",
+      "raw_label": 400,
+      "edges": 1
+    },
+    {
+      "layout": "C32",
+      "vid": 100,
+      "address": {
+        "slot": 0,
+        "block": 2,
+        "offset": 128,
+        "segment": 0,
+        "in_segment": 2,
+        "file_offset": 16512
+      },
+      "tid": "(0,2)",
+      "raw_label": 401,
+      "edges": 2
+    },
+    {
+      "layout": "C32",
+      "vid": 13107099,
+      "address": {
+        "slot": 99,
+        "block": 131071,
+        "offset": 8048,
+        "segment": 0,
+        "in_segment": 131071,
+        "file_offset": 1073741680
+      },
+      "tid": "(0,3)",
+      "raw_label": 402,
+      "edges": 2
+    },
+    {
+      "layout": "C32",
+      "vid": 13107100,
+      "address": {
+        "slot": 0,
+        "block": 131072,
+        "offset": 128,
+        "segment": 1,
+        "in_segment": 0,
+        "file_offset": 128
+      },
+      "tid": "(0,4)",
+      "raw_label": 403,
+      "edges": 2
+    },
+    {
+      "layout": "C32",
+      "vid": 13500045,
+      "address": {
+        "slot": 45,
+        "block": 135001,
+        "offset": 3728,
+        "segment": 1,
+        "in_segment": 3929,
+        "file_offset": 32190096
+      },
+      "tid": "(0,5)",
+      "raw_label": 404,
+      "edges": 1
+    },
+    {
+      "layout": "C32",
+      "sparse": true,
+      "sizes": [
+        1105936384,
+        8192,
+        8192
+      ],
+      "allocated": 49152,
+      "after_restart": 5,
+      "cleanup": true,
+      "checksum": [
+        "Checksum operation completed",
+        "Files scanned:   975",
+        "Blocks scanned:  138044",
+        "Bad checksums:  0",
+        "Data checksum version: 1"
+      ]
+    },
+    {
+      "layout": "W64",
+      "vid": 10092467,
+      "address": {
+        "slot": 0,
+        "block": 131072,
+        "offset": 128,
+        "segment": 1,
+        "in_segment": 0,
+        "file_offset": 128
+      },
+      "tid": "(0,1)",
+      "raw_label": 400,
+      "edges": 1
+    },
+    {
+      "layout": "W64",
+      "vid": 13500045,
+      "address": {
+        "slot": 20,
+        "block": 175326,
+        "offset": 2208,
+        "segment": 1,
+        "in_segment": 44254,
+        "file_offset": 362530976
+      },
+      "tid": "(0,2)",
+      "raw_label": 401,
+      "edges": 1
+    },
+    {
+      "layout": "W64",
+      "sparse": true,
+      "sizes": [
+        1436278784,
+        8192,
+        8192
+      ],
+      "allocated": 49152,
+      "after_restart": 2,
+      "cleanup": true,
+      "checksum": [
+        "Checksum operation completed",
+        "Files scanned:   975",
+        "Blocks scanned:  178369",
+        "Bad checksums:  0",
+        "Data checksum version: 1"
+      ]
+    }
+  ],
+  "B02": [
+    {
+      "command": "select pgadj.address(0,'C32')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select pgadj.address(-1,'W64')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select pgadj.address(4294967296,'C32')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select pgadj.address(330712481638,'W64')",
+      "sqlstate": "55000",
+      "reason": "pgadj: VID exceeds PostgreSQL block address space"
+    },
+    {
+      "command": "select pgadj.address(9223372036854775807,'W64')",
+      "sqlstate": "55000",
+      "reason": "pgadj: VID exceeds PostgreSQL block address space"
+    },
+    {
+      "command": "select pgadj.address(10,'W32')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select pgadj.node('social',4294967296)",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select pgadj.rebuild_graph('social','A')",
+      "sqlstate": "55000",
+      "reason": "cannot discard the Node Store"
+    },
+    {
+      "empty": true,
+      "holes": 8,
+      "C32_max_eid": 4294967295,
+      "W64_max_vid_arithmetic": 330712481637,
+      "id": 3,
+      "old": 4,
+      "new": 5,
+      "layout": "W64"
+    },
+    {
+      "command": "select pgadj.rebuild_graph('social','C32')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "W64_max_eid": 9223372036854775807,
+      "failed_narrow_kept_generation": 8
+    }
+  ],
+  "B03": [
+    {
+      "command": "select * from pgadj.expand('social',1,'SIDE')",
+      "sqlstate": "22023",
+      "reason": "pgadj: invalid direction"
+    },
+    {
+      "command": "select * from pgadj.expand('social',1,'BOTH',0)",
+      "sqlstate": "22023",
+      "reason": "pgadj: invalid relationship type"
+    },
+    {
+      "layout": "C32",
+      "degrees": [
+        3,
+        2,
+        2,
+        1,
+        0
+      ],
+      "in_only": 3,
+      "sizes": [
+        16384,
+        8192,
+        8192
+      ],
+      "node1": {
+        "rxd": [
+          0,
+          0,
+          0
+        ],
+        "vid": 1,
+        "slot": 1,
+        "used": 0,
+        "block": 1,
+        "dense": [
+          0,
+          0,
+          0
+        ],
+        "edges": [
+          {
+            "dir": "OUT",
+            "eid": 12,
+            "type_id": 1,
+            "neighbor": 3,
+            "root_tid": "(0,2)",
+            "visible_tid": "(0,2)"
+          },
+          {
+            "dir": "IN",
+            "eid": 15,
+            "type_id": 1,
+            "neighbor": 4,
+            "root_tid": "(0,3)",
+            "visible_tid": "(0,3)"
+          },
+          {
+            "dir": "OUT",
+            "eid": 42,
+            "type_id": 2,
+            "neighbor": 2,
+            "root_tid": "(0,1)",
+            "visible_tid": "(0,1)"
+          }
+        ],
+        "groups": 0,
+        "offset": 208,
+        "label_id": 1,
+        "root_tid": "(0,1)",
+        "slot_bytes": 0,
+        "visible_tid": "(0,1)",
+        "dense_groups": 0
+      }
+    },
+    {
+      "command": "select * from pgadj.expand('social',1,'SIDE')",
+      "sqlstate": "22023",
+      "reason": "pgadj: invalid direction"
+    },
+    {
+      "command": "select * from pgadj.expand('social',1,'BOTH',0)",
+      "sqlstate": "22023",
+      "reason": "pgadj: invalid relationship type"
+    },
+    {
+      "layout": "W64",
+      "degrees": [
+        3,
+        2,
+        2,
+        1,
+        0
+      ],
+      "in_only": 3,
+      "sizes": [
+        16384,
+        8192,
+        8192
+      ],
+      "node1": {
+        "rxd": [
+          0,
+          0,
+          0
+        ],
+        "vid": 1,
+        "slot": 1,
+        "used": 0,
+        "block": 1,
+        "dense": [
+          0,
+          0,
+          0
+        ],
+        "edges": [
+          {
+            "dir": "OUT",
+            "eid": 12,
+            "type_id": 1,
+            "neighbor": 3,
+            "root_tid": "(0,2)",
+            "visible_tid": "(0,2)"
+          },
+          {
+            "dir": "IN",
+            "eid": 15,
+            "type_id": 1,
+            "neighbor": 4,
+            "root_tid": "(0,3)",
+            "visible_tid": "(0,3)"
+          },
+          {
+            "dir": "OUT",
+            "eid": 42,
+            "type_id": 2,
+            "neighbor": 2,
+            "root_tid": "(0,1)",
+            "visible_tid": "(0,1)"
+          }
+        ],
+        "groups": 0,
+        "offset": 232,
+        "label_id": 1,
+        "root_tid": "(0,1)",
+        "slot_bytes": 0,
+        "visible_tid": "(0,1)",
+        "dense_groups": 0
+      }
+    }
+  ],
+  "B04": [
+    {
+      "same_page": true,
+      "parallel_preserved": true,
+      "layout": "C32",
+      "readback": [
+        {
+          "rxd": [
+            0,
+            0,
+            0
+          ],
+          "vid": 1,
+          "slot": 1,
+          "used": 0,
+          "block": 1,
+          "dense": [
+            0,
+            0,
+            0
+          ],
+          "edges": [
+            {
+              "dir": "IN",
+              "eid": 9,
+              "type_id": 1,
+              "neighbor": 2,
+              "root_tid": "(0,3)",
+              "visible_tid": "(0,3)"
+            },
+            {
+              "dir": "OUT",
+              "eid": 7,
+              "type_id": 3,
+              "neighbor": 2,
+              "root_tid": "(0,2)",
+              "visible_tid": "(0,2)"
+            },
+            {
+              "dir": "OUT",
+              "eid": 8,
+              "type_id": 3,
+              "neighbor": 2,
+              "root_tid": "(0,1)",
+              "visible_tid": "(0,1)"
+            }
+          ],
+          "groups": 0,
+          "offset": 208,
+          "label_id": 7,
+          "root_tid": "(0,1)",
+          "slot_bytes": 0,
+          "visible_tid": "(0,1)",
+          "dense_groups": 0
+        },
+        {
+          "rxd": [
+            0,
+            0,
+            0
+          ],
+          "vid": 2,
+          "slot": 2,
+          "used": 0,
+          "block": 1,
+          "dense": [
+            0,
+            0,
+            0
+          ],
+          "edges": [
+            {
+              "dir": "OUT",
+              "eid": 9,
+              "type_id": 1,
+              "neighbor": 1,
+              "root_tid": "(0,3)",
+              "visible_tid": "(0,3)"
+            },
+            {
+              "dir": "IN",
+              "eid": 7,
+              "type_id": 3,
+              "neighbor": 1,
+              "root_tid": "(0,2)",
+              "visible_tid": "(0,2)"
+            },
+            {
+              "dir": "IN",
+              "eid": 8,
+              "type_id": 3,
+              "neighbor": 1,
+              "root_tid": "(0,1)",
+              "visible_tid": "(0,1)"
+            }
+          ],
+          "groups": 0,
+          "offset": 288,
+          "label_id": 9,
+          "root_tid": "(0,2)",
+          "slot_bytes": 0,
+          "visible_tid": "(0,2)",
+          "dense_groups": 0
+        }
+      ]
+    },
+    {
+      "same_page": true,
+      "parallel_preserved": true,
+      "layout": "W64",
+      "readback": [
+        {
+          "rxd": [
+            0,
+            0,
+            0
+          ],
+          "vid": 1,
+          "slot": 1,
+          "used": 0,
+          "block": 1,
+          "dense": [
+            0,
+            0,
+            0
+          ],
+          "edges": [
+            {
+              "dir": "IN",
+              "eid": 9,
+              "type_id": 1,
+              "neighbor": 2,
+              "root_tid": "(0,3)",
+              "visible_tid": "(0,3)"
+            },
+            {
+              "dir": "OUT",
+              "eid": 7,
+              "type_id": 3,
+              "neighbor": 2,
+              "root_tid": "(0,2)",
+              "visible_tid": "(0,2)"
+            },
+            {
+              "dir": "OUT",
+              "eid": 8,
+              "type_id": 3,
+              "neighbor": 2,
+              "root_tid": "(0,1)",
+              "visible_tid": "(0,1)"
+            }
+          ],
+          "groups": 0,
+          "offset": 232,
+          "label_id": 7,
+          "root_tid": "(0,1)",
+          "slot_bytes": 0,
+          "visible_tid": "(0,1)",
+          "dense_groups": 0
+        },
+        {
+          "rxd": [
+            0,
+            0,
+            0
+          ],
+          "vid": 2,
+          "slot": 2,
+          "used": 0,
+          "block": 1,
+          "dense": [
+            0,
+            0,
+            0
+          ],
+          "edges": [
+            {
+              "dir": "OUT",
+              "eid": 9,
+              "type_id": 1,
+              "neighbor": 1,
+              "root_tid": "(0,3)",
+              "visible_tid": "(0,3)"
+            },
+            {
+              "dir": "IN",
+              "eid": 7,
+              "type_id": 3,
+              "neighbor": 1,
+              "root_tid": "(0,2)",
+              "visible_tid": "(0,2)"
+            },
+            {
+              "dir": "IN",
+              "eid": 8,
+              "type_id": 3,
+              "neighbor": 1,
+              "root_tid": "(0,1)",
+              "visible_tid": "(0,1)"
+            }
+          ],
+          "groups": 0,
+          "offset": 336,
+          "label_id": 9,
+          "root_tid": "(0,2)",
+          "slot_bytes": 0,
+          "visible_tid": "(0,2)",
+          "dense_groups": 0
+        }
+      ]
+    },
+    {
+      "loop": {
+        "rxd": [
+          0,
+          0,
+          0
+        ],
+        "vid": 1,
+        "slot": 1,
+        "used": 0,
+        "block": 1,
+        "dense": [
+          0,
+          0,
+          0
+        ],
+        "edges": [
+          {
+            "dir": "OUT",
+            "eid": 7,
+            "type_id": 1,
+            "neighbor": 1,
+            "root_tid": "(0,1)",
+            "visible_tid": "(0,1)"
+          },
+          {
+            "dir": "OUT",
+            "eid": 8,
+            "type_id": 1,
+            "neighbor": 2,
+            "root_tid": "(0,2)",
+            "visible_tid": "(0,2)"
+          },
+          {
+            "dir": "IN",
+            "eid": 7,
+            "type_id": 1,
+            "neighbor": 1,
+            "root_tid": "(0,1)",
+            "visible_tid": "(0,1)"
+          }
+        ],
+        "groups": 0,
+        "offset": 208,
+        "label_id": 7,
+        "root_tid": "(0,1)",
+        "slot_bytes": 0,
+        "visible_tid": "(0,1)",
+        "dense_groups": 0
+      },
+      "both": [
+        [
+          1,
+          7,
+          1,
+          "OUT",
+          "(0,1)"
+        ],
+        [
+          2,
+          8,
+          1,
+          "OUT",
+          "(0,2)"
+        ]
+      ]
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "old_format",
+      "rollback": true
+    }
+  ],
+  "B05": [
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "stale_generation",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "wrong_store",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "wrong_owner",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "wrong_block",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "bad_count",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "wrong_layout",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid root TID"
+    },
+    {
+      "fault": "missing_live_tid",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: node identity, format or occupancy mismatch"
+    },
+    {
+      "fault": "short_header",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong node binding or truncated store"
+    },
+    {
+      "fault": "truncate",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: root points to a different heap key"
+    },
+    {
+      "fault": "other_vertex_tid",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.node('social',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: malformed graph reference"
+    },
+    {
+      "fault": "bad_reference",
+      "rollback": true
+    },
+    {
+      "command": "select pgadj.address(9223372036854775807,'W64')",
+      "sqlstate": "55000",
+      "reason": "pgadj: VID exceeds PostgreSQL block address space"
+    }
+  ],
+  "B06": [
+    {
+      "command": "update vertex set prop='no'",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "command": "delete from edge",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph social is frozen in the static graph build"
+    },
+    {
+      "vertex_edge_roots": [
+        "(0,1)",
+        "(0,1)"
+      ],
+      "visible": [
+        "(0,3)",
+        "(0,2)"
+      ],
+      "hot_after_vacuum": true,
+      "properties": [
+        "new",
+        "changed"
+      ]
+    }
+  ],
+  "B07": [
+    {
+      "promoted": "fourth_entry",
+      "physical_items": 4
+    },
+    {
+      "promoted": "self_loop_overflow",
+      "physical_items": 4
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "rejected": "bad_vid",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: VID span too sparse; remap the internal IDs"
+    },
+    {
+      "rejected": "gap",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "rejected": "C32_overflow",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: label_id must be 1..65535"
+    },
+    {
+      "rejected": "bad_label",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: type_id must be 1..32767"
+    },
+    {
+      "rejected": "bad_type",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: type_id must be 1..32767"
+    },
+    {
+      "rejected": "zero_type",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','edge')",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "rejected": "zero_eid",
+      "published": 0
+    },
+    {
+      "command": "select pgadj.create_graph_index('social','vertex','unbound')",
+      "sqlstate": "55000",
+      "reason": "pgadj: edge endpoint is missing"
+    }
+  ],
+  "B08": [
+    {
+      "seed": 8071,
+      "layout": "C32",
+      "vertices": 240,
+      "edges": 360,
+      "incidences": 720,
+      "mismatches": 0,
+      "sizes": [
+        32768,
+        8192,
+        8192
+      ],
+      "loops": 0
+    },
+    {
+      "seed": 8071,
+      "layout": "W64",
+      "vertices": 240,
+      "edges": 360,
+      "incidences": 720,
+      "mismatches": 0,
+      "sizes": [
+        40960,
+        8192,
+        8192
+      ],
+      "loops": 0
+    }
+  ],
+  "B09": [
+    {
+      "phase": "committed_create",
+      "validated": 240,
+      "redo": [
+        "redo starts at 0/1C1E238",
+        "redo done at 0/1D1A7F8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "generation": 73,
+      "sizes": [
+        32768,
+        8192,
+        8192
+      ]
+    },
+    {
+      "phase": "uncommitted_rebuild",
+      "validated": 240,
+      "redo": [
+        "redo starts at 0/1D2C308",
+        "redo done at 0/1D81ED0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "restored": 73,
+      "aborted": 105,
+      "node_blocks": 5,
+      "dry_run": [
+        [
+          105,
+          24578,
+          1,
+          false
+        ],
+        [
+          105,
+          24582,
+          2,
+          false
+        ],
+        [
+          105,
+          24586,
+          3,
+          false
+        ],
+        [
+          105,
+          24590,
+          4,
+          false
+        ],
+        [
+          105,
+          24591,
+          5,
+          false
+        ]
+      ],
+      "cleanup_rollback": true,
+      "reclaimed": 5,
+      "repeat": 0
+    },
+    {
+      "phase": "committed_rebuild",
+      "validated": 240,
+      "redo": [
+        "redo starts at 0/1D9E168",
+        "redo done at 0/1DEB5F0 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+      ],
+      "generation": 138,
+      "sizes": [
+        40960,
+        8192,
+        8192
+      ]
+    }
+  ],
+  "B10": [
+    {
+      "command": "select pgadj.rebuild_graph('social','W64')",
+      "sqlstate": "55P03",
+      "reason": "canceling statement due to lock timeout"
+    },
+    {
+      "prepared_before": 3,
+      "prepared_after": 4,
+      "savepoint_restored": 173
+    }
+  ]
+}

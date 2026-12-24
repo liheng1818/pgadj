@@ -32,12 +32,24 @@ def ratio(out,v,k):
         out[key+'_'+label]=np.median(t[sl],axis=0).sum()/np.median(l[sl],axis=0).sum()
 def generate():
     gates=audit()
-    rows=[];controls=[];seeds=[];diagnostics=[];spaces=[];targets=[];raw=[]
+    rows=[];controls=[];seeds=[];diagnostics=[];spaces=[];targets=[];raw=[];earlier=[]
     for m,g in enumerate(graphs):
         p=load(R/f'pg{m}.json');n=load(R/f'neo{m}.json')
         rng=np.random.default_rng(8309+m)
         pr,ct,nr=draws(rng),draws(rng),draws(rng)
         branches=p['config']['branches']
+        # Same input and T/SQL/E repetitions. Retain the earlier pass and
+        # normalize each version to the references in its own run.
+        for label,rawpg in [('B',load(R/'phaseB'/f'pg{m}.json')),('C',p)]:
+            for d in rawpg['rounds']:
+                assert len(d['rows'])==(150 if d['kind']=='paired' else 175)
+            for arm in ['T','SQL','E']:
+                engines=['g1','g3'] if arm=='E' else ['g1','compact','g3']
+                primary=values(rawpg,'control',arm,engines,'e2e' if arm=='SQL' else 'ns',ct)
+                times={name:x[0].sum() for name,x in primary.items()}
+                earlier.append(dict(stage=label,graph=g,arm=arm,g1_ms=times['g1'],g3_ms=times['g3'],
+                    compact_ms=times.get('compact',''),over_g1=times['g3']/times['g1'],
+                    over_compact=times['g3']/times['compact'] if 'compact' in times else ''))
         for engine in ['compact','g2','g3']:
             store=branches[engine]['store_bytes']
             spaces.append(dict(graph=g,layout=engine,node=store[0],rxd=store[1],dense=store[2],total=sum(store),
@@ -46,7 +58,7 @@ def generate():
         for i,w in enumerate(work):
             t=p['config']['topology'][i]
             diagnostics.append(dict(graph=g,query=w['query'],case=w['case'],vid=w['vid'],depth=w['depth'],direction=w['dir'],
-                examined=t[2],packed=t[0],dense_leaves=t[1],covered_decodes=p['config']['property'][i][2],reached=w['reached']))
+                examined=t[2],packed=t[0],direct=p['config']['direct'][i],dense_leaves=t[1],covered_decodes=p['config']['property'][i][2],reached=w['reached']))
         for r in p['rounds']+n['rounds']:
             kind=r.get('kind','neo')
             for z in r['rows']:
@@ -86,7 +98,7 @@ def generate():
                                 targets.append(dict(graph=g,arm=a,reference=k,limit=limit,ratio=v0,lower=item[key+'_lo'],
                                   upper=item[key+'_hi'],change_pct=100*(v0-1),result='PASS' if v0<=limit else 'MISS'))
     assert [len(rows),len(controls),len(seeds),len(raw)]==[132,36,550,51800]
-    return dict(acceptance=gates,summary=rows,controls=controls,targets=targets,space=spaces,seeds=seeds,
+    return dict(iterations=earlier,acceptance=gates,summary=rows,controls=controls,targets=targets,space=spaces,seeds=seeds,
         diagnostics=diagnostics,samples=raw)
 if __name__=='__main__':
     results=generate()

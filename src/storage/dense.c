@@ -318,6 +318,19 @@ load_leaf(Stream *s,Buffer b)
     c->n=h->count;
     c->pos=0;
     c->next=NEXT(h);
+    s->direct_leaf=s->stats->key_batches && IS_SHORT(h);
+    if(s->direct_leaf){
+        Adj first;
+        memcpy(c->words,PAYLOAD(p),8*c->n);
+        UnlockReleaseBuffer(b);
+        /* Cross-page validation uses the same keys as the scalar cursor. */
+        short_unpack((char *)c->words,c->group.td,s->ds->meta.marker,&first);
+        if(c->has_prev && adj_cmp(&c->prev,&first)>=0) GUARD_ERROR("unordered packed siblings");
+        short_unpack((char *)(c->words+c->n-1),c->group.td,s->ds->meta.marker,&c->prev);
+        c->has_prev=true;
+        s->stats->packed_keys+=c->n;
+        return;
+    }
     {
         const char *props=NULL;
         if(s->stats->project && covered(h,h->owner)){
@@ -391,12 +404,21 @@ stream_rewind(Stream *s,uint64 target)
 
 /* Sequential BFS only. Return the next contiguous run in cursor order.
  * Both arrays are owned by this stream, never backed by a locked page.
- * The slice remains valid until the next cursor operation. */
+ * The slice remains valid until the next cursor operation. For direct
+ * topology runs, a positive length with NULL items names cursor.words
+ * at raw_start, all for raw_td. Only BFS enables this contract. */
 unsigned
 stream_batch(Stream *s,const Adj **items)
 {
     DenseCursor *c=&s->cursor;
     Assert(!s->goal);
+    if(s->run_index<s->nruns){
+        unsigned j=s->run_index++;
+        s->raw_start=s->runs[j].first;
+        s->raw_td=s->runs[j].td;
+        *items=NULL;
+        return s->runs[j].n;
+    }
     for(;;){
         if(!s->started){
             unsigned first=s->si;
@@ -419,7 +441,11 @@ stream_batch(Stream *s,const Adj **items)
             load_leaf(s,group_page(s->ds,c->next,s->vid,c->group.td));
             if(c->n>c->group.count-c->seen) GUARD_ERROR("invalid Dense physical count");
             c->seen+=c->n;
-            *items=c->page;
+            if(s->direct_leaf){
+                s->raw_start=0;
+                s->raw_td=c->group.td;
+                *items=NULL;
+            }else *items=c->page;
             return c->n;
         }
         if(c->seen!=c->group.count) GUARD_ERROR("incomplete Dense chain");

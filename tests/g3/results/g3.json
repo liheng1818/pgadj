@@ -1,4 +1,43 @@
 {
+ "G3-C3": [
+  {
+   "block": 32767,
+   "unpacked_from": 32768,
+   "offsets": 291
+  }
+ ],
+ "G3-C4": [
+  {
+   "command": "select public.codec(1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid short adjacency"
+  },
+  {
+   "command": "select public.codec(2)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid short adjacency"
+  },
+  {
+   "command": "select public.codec(3)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid short adjacency"
+  },
+  {
+   "command": "select public.codec(4)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid short adjacency"
+  },
+  {
+   "command": "select public.codec(5)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid short adjacency"
+  },
+  {
+   "command": "select public.codec(6)",
+   "sqlstate": "55000",
+   "reason": "pgadj: lossy short key"
+  }
+ ],
  "G3-A1": [
   {
    "fmt": "C32",
@@ -113,6 +152,42 @@
   {
    "fmt": "W64",
    "recovery": true
+  }
+ ],
+ "G3-C1": [
+  {
+   "fmt": "C32",
+   "direct_leaf": [
+    504,
+    505,
+    1200
+   ],
+   "rxd": 10,
+   "self_loop_once": true,
+   "vm_fallback": true
+  },
+  {
+   "fmt": "W64",
+   "direct_leaf": [
+    504,
+    505,
+    1200
+   ],
+   "rxd": 10,
+   "self_loop_once": true,
+   "vm_fallback": true
+  }
+ ],
+ "G3-C2": [
+  {
+   "fmt": "C32",
+   "wide_and_short": true,
+   "filtered": true
+  },
+  {
+   "fmt": "W64",
+   "wide_and_short": true,
+   "filtered": true
   }
  ]
 }

@@ -516,6 +516,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
         uint64 end=tail;
         bool batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
                            queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats);
+        if(!depth) r.stats.key_batches=!r.stats.project && type && type==(coverage(&r.meta)&65535);
         if(depth==limit) r.vertices.projection=NULL;
         while(head<end){
             uint64 vid=queue[head++];
@@ -538,6 +539,37 @@ pgadj_bfs(PG_FUNCTION_ARGS)
             stream_init(&it->stream,&r.xd,&r.ds,vid,&route,type,dir,&r.stats);
             while((len=stream_batch(&it->stream,&batch))!=0){
                 unsigned j;
+                if(!batch){
+                    /* The VM is still consulted for every examined edge.
+                     * Decode a complete Adj only on the heap path. */
+                    const uint64 *words=it->stream.cursor.words+it->stream.raw_start;
+                    unsigned td=it->stream.raw_td;
+                    uint64 prev=0;
+                    bool skip_loop=dir==2 && (td&1);
+                    r.stats.direct_keys+=len;
+                    for(j=0;j<len;j++){
+                        uint64 key=words[j],id=key>>48;
+                        unsigned off=key&511;
+                        unsigned char mask=1u<<(id%8);
+                        ItemPointerData root;
+                        if(unlikely(key<=prev || !id || id>n || !(key&UINT64CONST(0xffffff000000)) ||
+                                    !off || off>MaxHeapTuplesPerPage))
+                            GUARD_ERROR("invalid or unordered direct key");
+                        prev=key;
+                        if(skip_loop && vid==id) continue;
+                        ItemPointerSet(&root,(key>>9)&32767,off);
+                        if(unlikely(!edge_visible(&r.edges,&map,&root))){
+                            Adj full;
+                            short_unpack((const char *)(words+j),td,n,&full);
+                            edge_fetch(it,&full);
+                        }
+                        if(seen[id/8]&mask) continue;
+                        if(tail>=n) GUARD_ERROR("BFS queue overflow");
+                        seen[id/8]|=mask;
+                        queue[tail++]=id;
+                    }
+                    continue;
+                }
                 for(j=0;j<len;j++){
                     const Adj *a=batch+j;
                     uint64 id=a->neighbor;
@@ -578,9 +610,9 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"cursor_bytes\":%zu,\"visibility\":\"%s\",\"vertex_heap\":" UINT64_FORMAT
            ",\"vertex_vm\":" UINT64_FORMAT ",\"edge_heap\":" UINT64_FORMAT
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
-           ",\"packed_keys\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
-           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys);
+           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys);
 #ifdef PGADJ_TEST
     out[strlen(out)-1]=0;
     out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",
