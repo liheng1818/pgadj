@@ -14,6 +14,7 @@
 #include "utils/json.h"
 #include "utils/memutils.h"
 #include "names.inc"
+#include "binder.h"
 
 typedef struct Output {
     StringInfoData buf;
@@ -407,7 +408,7 @@ statement(Output *o, List *clauses)
 }
 
 static text *
-parse(text *input, bool wire)
+parse(text *input, bool wire, Jsonb *catalog, Jsonb *params)
 {
     MemoryContext parent=CurrentMemoryContext;
     MemoryContext ctx;
@@ -419,7 +420,16 @@ parse(text *input, bool wire)
     MemoryContextSwitchTo(ctx);
     initStringInfo(&out.buf);
     out.wire=wire;
-    statement(&out,parse_cypher(text_to_cstring(input)));
+    {
+        List *clauses=parse_cypher(text_to_cstring(input));
+        if (catalog) appendStringInfoString(&out.buf,"{\"tree\":");
+        statement(&out, list_copy(clauses));
+        if (catalog) {
+            appendStringInfoString(&out.buf,",\"bound\":");
+            pgadj_bind_tree(&out.buf,list_truncate(clauses,list_length(clauses)-1),catalog,params);
+            appendStringInfoChar(&out.buf,'}');
+        }
+    }
     MemoryContextSwitchTo(parent);
     result=cstring_to_text_with_len(out.buf.data,out.buf.len);
     MemoryContextDelete(ctx);
@@ -431,14 +441,21 @@ PG_FUNCTION_INFO_V1(pgadj_cypher_ir);
 Datum
 pgadj_cypher_ir(PG_FUNCTION_ARGS)
 {
-    PG_RETURN_TEXT_P(parse(PG_GETARG_TEXT_PP(0),true));
+    PG_RETURN_TEXT_P(parse(PG_GETARG_TEXT_PP(0),true,NULL,NULL));
 }
 
 PG_FUNCTION_INFO_V1(pgadj_cypher_ast);
 Datum
 pgadj_cypher_ast(PG_FUNCTION_ARGS)
 {
-    text *raw=parse(PG_GETARG_TEXT_PP(0),false);
+    text *raw=parse(PG_GETARG_TEXT_PP(0),false,NULL,NULL);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(text_to_cstring(raw))));
+}
+PG_FUNCTION_INFO_V1(pgadj_cypher_bind_native);
+Datum
+pgadj_cypher_bind_native(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_TEXT_P(parse(PG_GETARG_TEXT_PP(0),PG_GETARG_BOOL(3),
+                           PG_GETARG_JSONB_P(1),PG_GETARG_JSONB_P(2)));
 }
 #pragma GCC visibility pop

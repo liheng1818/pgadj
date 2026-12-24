@@ -237,6 +237,323 @@ INSERT INTO pgadj.cypher_schema(graph_id,generation,binding)
  SELECT graph_id,generation,jsonb_build_object('snb',jsonb_build_array(
  (SELECT count(*) FROM public.p),(SELECT round(avg(degree))::int FROM snb.est_e),
  (SELECT round(sum(volume)/sum(degree))::int FROM snb.est_e)))
+ || $model${
+ "labels": {
+  "Person": 1,
+  "Post": 2,
+  "Comment": 3,
+  "Forum": 4,
+  "Place": 5,
+  "Organisation": 6,
+  "Tag": 7,
+  "TagClass": 8,
+  "City": 5,
+  "Country": 5,
+  "Company": 6,
+  "University": 6,
+  "Message": [
+   2,
+   3
+  ]
+ },
+ "properties": {
+  "id": [
+   "id",
+   null,
+   null
+  ],
+  "firstName": [
+   "fn",
+   null,
+   null
+  ],
+  "lastName": [
+   "ln",
+   null,
+   null
+  ],
+  "birthday": [
+   "birthday",
+   null,
+   null
+  ],
+  "gender": [
+   "gender",
+   null,
+   null
+  ],
+  "locationIP": [
+   "ip",
+   null,
+   null
+  ],
+  "browserUsed": [
+   "browser",
+   null,
+   null
+  ],
+  "creationDate": [
+   "ts",
+   null,
+   null
+  ],
+  "speaks": [
+   "speaks",
+   null,
+   ";"
+  ],
+  "email": [
+   "email",
+   null,
+   ";"
+  ],
+  "content": [
+   "content",
+   null,
+   null
+  ],
+  "imageFile": [
+   "image",
+   null,
+   null
+  ],
+  "length": [
+   "length",
+   null,
+   null
+  ],
+  "language": [
+   "lang",
+   null,
+   null
+  ],
+  "name": [
+   "name",
+   null,
+   null
+  ],
+  "title": [
+   "title",
+   null,
+   null
+  ],
+  "url": [
+   "url",
+   null,
+   null
+  ]
+ },
+ "relationships": {
+  "KNOWS": [
+   {
+    "id": 1,
+    "src": "Person",
+    "dst": "Person",
+    "property": "creationDate"
+   }
+  ],
+  "HAS_CREATOR": [
+   {
+    "id": 2,
+    "src": "Message",
+    "dst": "Person"
+   }
+  ],
+  "REPLY_OF": [
+   {
+    "id": 3,
+    "src": "Comment",
+    "dst": "Message"
+   }
+  ],
+  "IS_LOCATED_IN": [
+   {
+    "id": 4,
+    "src": "PlaceOwner",
+    "dst": "Place"
+   },
+   {
+    "id": 14,
+    "src": "Organisation",
+    "dst": "Place"
+   }
+  ],
+  "CONTAINER_OF": [
+   {
+    "id": 5,
+    "src": "Forum",
+    "dst": "Post"
+   }
+  ],
+  "HAS_MODERATOR": [
+   {
+    "id": 6,
+    "src": "Forum",
+    "dst": "Person"
+   }
+  ],
+  "HAS_MEMBER": [
+   {
+    "id": 7,
+    "src": "Forum",
+    "dst": "Person",
+    "property": "joinDate"
+   }
+  ],
+  "LIKES": [
+   {
+    "id": 8,
+    "src": "Person",
+    "dst": "Message",
+    "property": "creationDate"
+   }
+  ],
+  "HAS_TAG": [
+   {
+    "id": 9,
+    "src": "Tagged",
+    "dst": "Tag"
+   }
+  ],
+  "HAS_INTEREST": [
+   {
+    "id": 10,
+    "src": "Person",
+    "dst": "Tag"
+   }
+  ],
+  "STUDY_AT": [
+   {
+    "id": 11,
+    "src": "Person",
+    "dst": "University",
+    "property": "classYear"
+   }
+  ],
+  "WORK_AT": [
+   {
+    "id": 12,
+    "src": "Person",
+    "dst": "Company",
+    "property": "workFrom"
+   }
+  ],
+  "IS_PART_OF": [
+   {
+    "id": 13,
+    "src": "Place",
+    "dst": "Place"
+   }
+  ],
+  "HAS_TYPE": [
+   {
+    "id": 15,
+    "src": "Tag",
+    "dst": "TagClass"
+   }
+  ],
+  "IS_SUBCLASS_OF": [
+   {
+    "id": 16,
+    "src": "TagClass",
+    "dst": "TagClass"
+   }
+  ]
+ },
+ "columns": {
+  "Person": [
+   "id",
+   "fn",
+   "ln",
+   "gender",
+   "birthday",
+   "ts",
+   "ip",
+   "browser",
+   "speaks",
+   "email"
+  ],
+  "Post": [
+   "id",
+   "image",
+   "ts",
+   "ip",
+   "browser",
+   "lang",
+   "content",
+   "length"
+  ],
+  "Comment": [
+   "id",
+   "ts",
+   "ip",
+   "browser",
+   "content",
+   "length"
+  ],
+  "Forum": [
+   "id",
+   "title",
+   "ts"
+  ],
+  "Place": [
+   "id",
+   "name",
+   "url",
+   "labels"
+  ],
+  "Organisation": [
+   "id",
+   "labels",
+   "name",
+   "url"
+  ],
+  "Tag": [
+   "id",
+   "name",
+   "url"
+  ],
+  "TagClass": [
+   "id",
+   "name",
+   "url"
+  ],
+  "Company": [
+   "id",
+   "labels",
+   "name",
+   "url"
+  ],
+  "University": [
+   "id",
+   "labels",
+   "name",
+   "url"
+  ],
+  "City": [
+   "id",
+   "name",
+   "url",
+   "labels"
+  ],
+  "Country": [
+   "id",
+   "name",
+   "url",
+   "labels"
+  ],
+  "Message": [
+   "browser",
+   "content",
+   "id",
+   "image",
+   "ip",
+   "lang",
+   "length",
+   "ts"
+  ]
+ }
+}$model$::jsonb
  FROM pgadj.registry WHERE name='sfadj'
  ON CONFLICT(graph_id) DO UPDATE SET generation=excluded.generation,binding=excluded.binding,revision=default;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA snb FROM PUBLIC;

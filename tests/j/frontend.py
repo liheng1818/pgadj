@@ -130,7 +130,7 @@ assert len(errors) == len(bad)
 assert not val("select exists(select from pg_language where lanname='plpython3u')")
 val("create extension plpython3u;create extension pgadj_cypher")
 runtime = val("select prosrc from pg_proc where oid='pgadj.cypher(text,text,jsonb)'::regprocedure")
-assert "class Parser" not in runtime and "Parser(query)" not in runtime and "pgadj._cypher_ir" in runtime
+assert "class Parser" not in runtime and "Parser(query)" not in runtime and "pgadj._bound_program" in runtime
 assert (
     val(
         "select lanname from pg_proc p join pg_language l on l.oid=p.prolang where p.oid='pgadj._cypher_ir(text)'::regprocedure"
@@ -157,7 +157,7 @@ val("begin; set local track_functions='all'")
 
 def calls():
     return val(
-        "select coalesce(sum(calls),0)::int from pg_stat_xact_user_functions where funcid='pgadj._cypher_ir(text)'::regprocedure"
+        "select coalesce(sum(calls),0)::int from pg_stat_xact_user_functions where funcid='pgadj._bind_native(text,jsonb,jsonb,boolean)'::regprocedure"
     )
 
 

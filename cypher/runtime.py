@@ -14,11 +14,10 @@ def dispatch(db, state, g, query, payload, mode):
            where r.name=$1""",
             ["text"],
         )
-        state["read"] = db.prepare(
-            "select binding from pgadj.cypher_schema where revision=$1 and graph_id=$2",
-            ["bigint", "bigint"],
+        state["bind"] = db.prepare(
+            "select * from pgadj._bound_program($1,$2,$3,true)",
+            ["text", "text", "jsonb"],
         )
-        state["parse"] = db.prepare("select pgadj._cypher_ir($1) as ir", ["text"])
         state["cache"] = {}
     found = db.execute(state["lookup"], [g])
     require(len(found) == 1, "register this graph generation with pgadj.bind_cypher first")
@@ -33,22 +32,25 @@ def dispatch(db, state, g, query, payload, mode):
         # Only the C front end sees source text. Decode its tuple/list
         # representation without tokenizing or consulting the Python test oracle.
         try:
-            ir = db.execute(state["parse"], [query])[0]["ir"]
+            data = db.execute(state["bind"], [g, query, payload])
         except db.SPIError as exc:
             if exc.sqlstate in ("42601", "42602", "42622", "0A000", "22023"):
                 raise ValueError(str(exc)) from None
             raise
-        tree = json.loads(ir, object_hook=lambda obj: tuple(obj["#"]) if "#" in obj else obj)
-        data = db.execute(state["read"], [meta["revision"], meta["graph_id"]])
-        require(len(data) == 1, "graph schema changed, retry")
+        require(len(data) == 1 and data[0]["revision"] == meta["revision"], "graph schema changed, retry")
+        program = json.loads(data[0]["program"], object_hook=lambda x: tuple(x["#"]) if "#" in x else x)
+        tree, bound = program["tree"], program["bound"]
+        require((bound["graph_id"], bound["generation"], bound["revision"]) ==
+                (meta["graph_id"], meta["generation"], meta["revision"]), "stale binding")
+        cfg = json.loads(data[0]["binding"])
         if meta["snb"]:
-            sql, cols, ops = compile_snb(tree, params, json.loads(data[0]["binding"])["snb"])
+            sql, cols, ops = compile_snb(tree, params, cfg["snb"], bound)
             keys, types = ["params"], ["jsonb"]
             if "seed" in ops[0]:
                 keys += ["degree", "fanout"]
                 types += ["integer", "integer"]
         else:
-            planner = Compiler(g, meta["heap"], json.loads(data[0]["binding"]), params, tree)
+            planner = Compiler(g, meta["heap"], cfg, params, tree, bound)
             sql, cols = planner.build(tree)
             keys = planner.params_used
             types = [param_type(params[k]) if params[k] is not None else "text" for k in keys]
@@ -57,8 +59,8 @@ def dispatch(db, state, g, query, payload, mode):
         plan = db.prepare(sql if mode == "typed" else wrapped, types)
         if len(cache) >= 128:
             cache.pop(next(iter(cache)))
-        cache[key] = (plan, sql, cols, keys, types, ops)
-    plan, sql, cols, keys, types, ops = cache[key]
+        cache[key] = (plan, sql, cols, keys, types, ops, bound)
+    plan, sql, cols, keys, types, ops, bound = cache[key]
     if meta["snb"]:
         generic = ops[0]["generic"]
         db.execute(
@@ -95,6 +97,9 @@ def dispatch(db, state, g, query, payload, mode):
             operators=ops,
             physical=physical,
             frontend="pgadj-age-c",
+            binder=bound["binder"],
+            bound=bound,
+            bound_now=not hit,
             parsed_now=not hit,
             cache_hit=hit,
             generation=meta["generation"],

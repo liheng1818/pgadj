@@ -52,10 +52,20 @@ def param_type(value):
 
 
 class Compiler(BatchRules):
-    def __init__(self, graph, heap, cfg, params, tree):
+    def __init__(self, graph, heap, cfg, params, tree, bound):
         self.graph = string(graph)
         self.heap = heap
-        self.cfg = cfg
+        # The C binder owns identity and physical columns. Keep the catalog's
+        # statistics and row estimates for costing the remaining alternatives.
+        events = bound["events"]
+        labels = {e["label"]: e["label_id"] for e in events if "label_id" in e}
+        props = {e["key"]: [e["column"], e["pg_type"], cfg["properties"][e["key"]][2]]
+                 for e in events if e["op"] == "property" and e["relation"] == "vertex"}
+        selected = {(e["tag"], e["type_id"]) for e in events if e["op"] == "expand"}
+        rels = {k: [item for item in items if (k, item["id"]) in selected]
+                for k, items in cfg["relationships"].items() if any((k,x["id"]) in selected for x in items)}
+        self.cfg = dict(cfg, labels=labels, properties=props, relationships=rels)
+        self.groups = {id(tree[e["clause"]-1]): e["keys"] for e in events if e["op"] == "project"}
         self.params = params
         self.params_used = []
         self.ops = []
@@ -581,11 +591,7 @@ class Compiler(BatchRules):
                 alias = x[2] if x[0] == "prop" else "c" + str(i)
             require(alias not in out, "duplicate result name " + alias)
             expr = self.expr(x)
-            agg = any(
-                len(y) > 1 and y[0] == "fn" and y[1] in ("count", "collect", "min", "max", "sum")
-                for y in nodes(x)
-            )
-            if not agg:
+            if i + 1 in self.groups[id(clause)]:
                 group.append(str(i + 1))
             v = self.var(x[1]) if x[0] == "v" else Slot(expr)
             require(

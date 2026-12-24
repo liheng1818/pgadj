@@ -1,5 +1,5 @@
 """SNB read rules ported from E10 compilerM.sourceM (mask 127).
-Shares the checked H parser. All writes and legacy runtime hooks are excluded."""
+Uses the AGE-derived C frontend and pgadj bindings. All writes and legacy runtime hooks are excluded."""
 
 from collections import namedtuple
 
@@ -20,42 +20,6 @@ types = {
     "University": "org",
     "Organisation": "org",
 }
-schema = {
-    "KNOWS": (1, "Person", "Person"),
-    "HAS_CREATOR": (2, "Message", "Person"),
-    "REPLY_OF": (3, "Comment", "Message"),
-    "IS_LOCATED_IN": (4, "PlaceOwner", "Place"),
-    "CONTAINER_OF": (5, "Forum", "Post"),
-    "HAS_MODERATOR": (6, "Forum", "Person"),
-    "HAS_MEMBER": (7, "Forum", "Person"),
-    "LIKES": (8, "Person", "Message"),
-    "HAS_TAG": (9, "Tagged", "Tag"),
-    "HAS_INTEREST": (10, "Person", "Tag"),
-    "STUDY_AT": (11, "Person", "University"),
-    "WORK_AT": (12, "Person", "Company"),
-    "IS_PART_OF": (13, "Place", "Place"),
-    "HAS_TYPE": (15, "Tag", "TagClass"),
-    "IS_SUBCLASS_OF": (16, "TagClass", "TagClass"),
-}
-attrs = dict(
-    id="id",
-    firstName="fn",
-    lastName="ln",
-    birthday="birthday",
-    gender="gender",
-    locationIP="ip",
-    browserUsed="browser",
-    creationDate="ts",
-    speaks="speaks",
-    email="email",
-    content="content",
-    imageFile="image",
-    length="length",
-    language="lang",
-    name="name",
-    title="title",
-    url="url",
-)
 
 
 def quote(s):
@@ -72,17 +36,23 @@ def lit(v):
     raise ValueError("literal")
 
 
-def kind(label, a):
-    k = schema[label][0]
-    return 14 if k == 4 and a in ("Company", "University", "Organisation") else k
-
-
 def op_is_single(p):
     return getattr(p, "single_person", False)
 
 
 class Plan:
-    def __init__(self, native, params):
+    def __init__(self, native, params, bound):
+        self.bound = bound
+        self.attrs = {}
+        self.schema = {}
+        self.variants = {}
+        for e in bound["events"]:
+            if e["op"] == "property" and e["relation"] == "vertex":
+                self.attrs[e["key"]] = e["column"]
+            if e["op"] == "expand":
+                desc = (e["type_id"], e["source"], e["target"])
+                self.schema.setdefault(e["tag"], desc)
+                self.variants.setdefault(e["tag"], {})[e["source"]] = desc[0]
         self.native = native
         self.distinct_end = False
         self.par = params
@@ -97,6 +67,14 @@ class Plan:
         self.edges = []
         self.edge = "pgadj.expand_many('sfadj'," if native else "bt.expand("
         self.has = "snb.has_edge('sfadj'," if native else "bt.edge_exists("
+
+    def kind(self, tag, source):
+        variants = self.variants[tag]
+        if len(variants) == 1:
+            return next(iter(variants.values()))
+        if source in ("Company", "University"):
+            source = "Organisation"
+        return variants[source] if source in variants else variants["PlaceOwner"]
 
     def fresh(self):
         self.seq += 1
@@ -130,10 +108,10 @@ class Plan:
         if v.s == "j79.et" and k == "workFrom" and "jobs_f" in self.frm[1]:
             return V("jwork.ts", "number")
         if v.s == "j79.person" and k in ("id", "firstName", "lastName") and "jobs_f" in self.frm[1]:
-            return V("jperson." + attrs[k], "number" if k == "id" else "text")
+            return V("jperson." + self.attrs[k], "number" if k == "id" else "text")
         if v.t == "rel" and k in ("creationDate", "joinDate", "classYear", "workFrom"):
             return V("(select ts from e where ctid=" + v.s + ")", "number")
-        col = attrs[k]
+        col = self.attrs[k]
         if v.t == "Comment" and col == "image":
             return V("NULL::text", "text")
         if v.t == "Message" and col in ("ts", "id") and v.s.endswith(".dst"):
@@ -331,7 +309,7 @@ class Plan:
                         self.has
                         + a.s
                         + ","
-                        + str(kind(path[1][0][1][0], a.t))
+                        + str(self.kind(path[1][0][1][0], a.t))
                         + ","
                         + quote(path[1][1])
                         + ","
@@ -531,8 +509,8 @@ class Plan:
                 "(select labels from " + types[label] + " where v=" + v.s + ")=" + quote(label.lower())
             )
         for k, e in props.items():
-            if src and not infer and not existing and k in attrs:
-                l = alias + "." + attrs[k]
+            if src and not infer and not existing and k in self.attrs:
+                l = alias + "." + self.attrs[k]
             else:
                 l = self.prop(v, k).s
             self.pred.append(l + "=" + self.expr(e).s)
@@ -557,8 +535,8 @@ class Plan:
             if not rels or pr:
                 raise ValueError("expected typed traversal")
             key = rels[0]
-            k = kind(key, a.t)
-            target = schema[key][1 if d == "IN" else 2]
+            k = self.kind(key, a.t)
+            target = self.schema[key][1 if d == "IN" else 2]
             if rels == ["HAS_TYPE", "IS_SUBCLASS_OF"]:
                 target = "TagClass"
             if fn:
@@ -648,7 +626,7 @@ class Plan:
                 else:
                     cond = "" if hi is None else " AND depth<" + str(hi)
                     unions = " union all ".join(
-                        "select dst,eid from " + expand("walk.node", kind(t, a.t)) for t in rels
+                        "select dst,eid from " + expand("walk.node", self.kind(t, a.t)) for t in rels
                     )
                     self.frm.append(
                         "lateral (with recursive walk(node,used,depth) as (select "
@@ -876,7 +854,7 @@ class Plan:
                             + ") UNION "
                             + ("ALL " if u[1] else "")
                             + "("
-                            + Plan(self.native, self.par).build(u[2])
+                            + Plan(self.native, self.par, self.bound).build(u[2])
                             + ")"
                         )
                     return q
@@ -2199,15 +2177,15 @@ def chain_j(p, op, paths):
     if len(named) != len(set(named)):
         return False
     for e in [r, t]:
-        if len(e[0][1]) != 1 or not simple(e, e[0][1][0], e[1]) or e[0][1][0] not in schema:
+        if len(e[0][1]) != 1 or not simple(e, e[0][1][0], e[1]) or e[0][1][0] not in p.schema:
             return False
     seed = p.bind(a)
     k, h = r[0][1][0], t[0][1][0]
     dirs = ["OUT", "IN", "BOTH"]
-    mid = schema[k][1 if r[1] == "IN" else 2]
-    end = schema[h][1 if t[1] == "IN" else 2]
+    mid = p.schema[k][1 if r[1] == "IN" else 2]
+    end = p.schema[h][1 if t[1] == "IN" else 2]
     al = p.fresh()
-    args = ",".join(str(i) for i in (kind(k, seed.t), dirs.index(r[1]), kind(h, mid), dirs.index(t[1])))
+    args = ",".join(str(i) for i in (p.kind(k, seed.t), dirs.index(r[1]), p.kind(h, mid), dirs.index(t[1])))
     p.frm.append("lateral pgadj.two_hop('sfadj'," + seed.s + "," + args + ",NULL::bigint[],0) " + al)
     p.edges = []
     p.bind(b, mid, al + ".mid")
@@ -2271,7 +2249,7 @@ def chain_k(p, op, paths, pred):
         return False
     names = [x[0] for x in z[::2] if x[0]]
     for (rel, types, props, rng), direction in z[1::2]:
-        if len(types) != 1 or types[0] not in schema or props or rng:
+        if len(types) != 1 or types[0] not in p.schema or props or rng:
             return False
         if rel:
             names.append(rel)
@@ -2286,10 +2264,10 @@ def chain_k(p, op, paths, pred):
         r, b, t, c = z[i + 1 : i + 5]
         k, h = r[0][1][0], t[0][1][0]
         dirs = ["OUT", "IN", "BOTH"]
-        mid = schema[k][1 if r[1] == "IN" else 2]
-        end = schema[h][1 if t[1] == "IN" else 2]
+        mid = p.schema[k][1 if r[1] == "IN" else 2]
+        end = p.schema[h][1 if t[1] == "IN" else 2]
         al = p.fresh()
-        first, second = kind(k, seed.t), kind(h, mid)
+        first, second = p.kind(k, seed.t), p.kind(h, mid)
         args = ",".join(map(str, [first, dirs.index(r[1]), second, dirs.index(t[1])]))
         parts = [compare_k(p, pred, edge[0][0]) for edge in (r, t)]
         extended = bool(r[0][0] or t[0][0])
@@ -2369,17 +2347,17 @@ def factor_l(p, q):
     tags = []
     parts = []
     for (n, labels, props, rng), d in z[1::2]:
-        if n or len(labels) != 1 or labels[0] not in schema or props or rng:
+        if n or len(labels) != 1 or labels[0] not in p.schema or props or rng:
             return
         tag = labels[0]
-        a, b = schema[tag][1:]
+        a, b = p.schema[tag][1:]
         if d == "BOTH" and a != b:
             return
         if d == "IN":
             a, b = b, a
         if typ != a and not (typ == "Message" and a in ("Tagged", "PlaceOwner")):
             return
-        edge = kind(tag, typ)
+        edge = p.kind(tag, typ)
         tags.append(edge)
         parts.extend((str(edge), str(["OUT", "IN", "BOTH"].index(d))))
         typ = b
@@ -2438,14 +2416,14 @@ def factor_m(p, q):
  else (select count(*) from prefix_m g cross join lateral {suffix} r) end as c0"""
 
 
-def compile_snb(tree, params, stats):
+def compile_snb(tree, params, stats, bound):
     require(
         tree
         and tree[-1][0] == "RETURN"
         and all(c[0] in ("MATCH", "OPTIONAL", "WITH", "UNWIND", "RETURN") for c in tree),
         "expected a read-only SNB projection",
     )
-    p = Plan(True, params)
+    p = Plan(True, params, bound)
     seed = None
     for clause in tree:
         if seed or clause[0] != "MATCH":
@@ -2474,7 +2452,7 @@ def compile_snb(tree, params, stats):
         ops[0].update(seed=seed, prior=stats[1:])
     for op in re.findall(r"\b(?:pgadj|snb)\.([a-zA-Z0-9_]+)\(", sql):
         ops.append(dict(op=op))
-    cols = [alias or "c" + str(i) for i, (_, alias) in enumerate(tree[-1][1])]
+    cols = bound["events"][-1]["columns"]
     require(len(set(cols)) == len(cols), "duplicate SNB output column")
     projection = ",".join("s.c" + str(i) + " as " + ident(x) for i, x in enumerate(cols))
     return "select " + projection + " from (" + sql + ") s", cols, ops

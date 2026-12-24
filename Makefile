@@ -1,6 +1,6 @@
 EXTENSION = pgadj pgadj_cypher
 MODULE_big = pgadj
-CYPHER_OBJS = src/cypher/frontend.o src/cypher/cypher_keywords.o src/cypher/cypher_parser.o src/cypher/generated/ag_scanner.o src/cypher/generated/cypher_gram.o
+CYPHER_OBJS = src/cypher/age_scope.o src/cypher/binder.o src/cypher/frontend.o src/cypher/cypher_keywords.o src/cypher/cypher_parser.o src/cypher/generated/ag_scanner.o src/cypher/generated/cypher_gram.o
 OBJS = $(CYPHER_OBJS) src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o src/access/reach.o
 DATA = sql/pgadj--0.8.0.sql
 DATA_built = sql/pgadj_cypher--0.8.0.sql
@@ -16,7 +16,7 @@ sql/pgadj_cypher--0.8.0.sql: $(wildcard cypher/*.py) cypher/catalog.sql
 src/storage/scan.o src/storage/scan.bc: src/storage/reach.inc src/storage/multi.inc src/storage/reduce.inc include/reach.h
 
 $(CYPHER_OBJS): override CFLAGS += -fvisibility=hidden
-$(CYPHER_OBJS) $(CYPHER_OBJS:.o=.bc): $(wildcard src/cypher/include/*/*.h) src/cypher/generated/parser/cypher_gram_def.h src/cypher/names.inc
+$(CYPHER_OBJS) $(CYPHER_OBJS:.o=.bc): $(wildcard src/cypher/include/*/*.h) src/cypher/generated/parser/cypher_gram_def.h src/cypher/names.inc src/cypher/include/binder.h
 .PHONY: cypher-regen
 cypher-regen:
 	bash src/cypher/regenerate.sh

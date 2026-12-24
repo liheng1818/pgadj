@@ -1,3 +1,9 @@
+# pgadj 0.8-J4 · AGE 语义绑定与原生图索引
+
+C 前端复用 AGE 的作用域和实体管理，将图变量、关系、属性与分组键绑定到 pgadj 元数据。现有 Python 规则和 SPI 继续生成执行计划。新旧 Binder 已在同一份 SF1 上逐条核对 33 项查询、165 组输入。详见 [完整测试报告](docs/J4.md) 与 [构建、边界和复验说明](tests/j4/README.md)。
+
+---
+
 # pgadj 0.8-J · AGE C 解析前端
 
 仅安装 pgadj 即可使用 pgadj.cypher_ast。配套扩展中的查询、类型化结果和诊断入口均使用 C 解析器，继续调用已有绑定、优化和执行模块。详见 [测试报告](docs/J.md) 和 [复现说明](tests/j/README.md)。
