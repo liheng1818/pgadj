@@ -8,7 +8,7 @@
 typedef struct Group {
     unsigned td;
     uint64 n;
-    bool dense;
+    bool dense,packed;
 } Group;
 
 void
@@ -110,23 +110,25 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
     rewind_run(run);
     for(i=0;i<ng;i++){
         if(g[i].dense){
-            groups[di]=dense_build(ds,vid,g[i].td,run,g[i].n,fill);
+            groups[di]=dense_build(ds,vid,g[i].td,run,g[i].n,fill,g[i].packed);
             dense_verify(ds,vid,&groups[di++]);
         }else if(fits){
             run_take(run,route.in+route.n,g[i].n);
             route.n+=g[i].n;
         }else{
-            unsigned stride=edge_stride(&xd->meta,g[i].td);
+            unsigned w=g[i].packed ? 8 : layouts[l].edge_width;
+            unsigned stride=w+(covered(&xd->meta,g[i].td)?8:0);
             char *entry=slot+16+8*si++;
             s16(entry,g[i].td);
             s16(entry+2,pos);
             s16(entry+4,g[i].n);
-            s16(entry+6,layouts[l].edge_width);
+            s16(entry+6,w);
+            used-=g[i].n*(layouts[l].edge_width-w);
             for(j=0;j<g[i].n;j++){
                 Adj a;
                 run_take(run,&a,1);
-                unsigned w=layouts[l].edge_width;
-                adj_pack(slot+pos+j*w,&xd->meta,&a);
+                if(g[i].packed) short_pack(slot+pos+j*w,&a);
+                else adj_pack(slot+pos+j*w,&xd->meta,&a);
                 if(stride>w) memcpy(slot+pos+g[i].n*w+j*8,&a.prop,8);
             }
             pos+=g[i].n*stride;
@@ -208,9 +210,10 @@ edge_sort_finish(Tuplesortstate *sort,Pool *xd,Pool *ds,PublishRoute publish,voi
                 cap=Min(cap*2,65534);
                 groups=repalloc(groups,cap*sizeof(Group));
             }
-            groups[ng++]=(Group){.td=a.td};
+            groups[ng++]=(Group){.td=a.td,.packed=covered(&xd->meta,a.td)};
             maxgroups=Max(maxgroups,ng);
         }
+        if(!short_key_ok(&a)) groups[ng-1].packed=false;
         groups[ng-1].n++;
         if(run.count==SMALL_RUN){
             run.file=BufFileCreateTemp(false);
@@ -282,37 +285,44 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
         const char *slot=pool_slot(xd,r->xd,vid,&pin,&width);
         unsigned l=xd->meta.flags;
         unsigned used=g16(slot+14),ng=g16(slot+10),total=g16(slot+12);
-        unsigned pos=16+8*ng,prev=0,si=0,nitems=0;
+        unsigned pos=16+8*ng,prev=0,si=0,nitems=0,original=0;
 
         r->width=width;
         r->used=used;
         r->groups=ng;
-        if(r->n || !total || !ng || pos>used || used>width || used-pos<=3*layouts[l].edge_width ||
+        if(r->n || !total || !ng || pos>used || used>width ||
            pos+total*layouts[l].edge_width>XD_BUDGET || pool_width(used)!=width)
             GUARD_ERROR("invalid RXD length or group count");
         for(i=0;i<ng;i++){
             const char *h=slot+16+8*i;
             unsigned td=g16(h),count=g16(h+4);
-            unsigned stride=edge_stride(&xd->meta,td);
+            unsigned w=g16(h+6);
+            bool inc=covered(&xd->meta,td);
+            unsigned stride=w+(inc?8:0);
             nitems+=count;
-            if(nitems>total || td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=layouts[l].edge_width ||
-               count>(used-pos)/stride) GUARD_ERROR("invalid RXD group boundary or order");
+            original+=count*(layouts[l].edge_width+(inc?8:0));
+            if(nitems>total || td<2 || td<=prev || g16(h+2)!=pos || !count ||
+               (w!=layouts[l].edge_width && !(inc && w==8)) ||
+               count*stride>used-pos) GUARD_ERROR("invalid RXD group boundary or order");
             prev=td;
             while(si<s->ng && (s->groups[si].td>>1)<(td>>1)) si++;
             if(si<s->ng && (s->groups[si].td>>1)==(td>>1))
                 GUARD_ERROR("type shared between RXD and Dense");
             if(match(td,type,dir)){
                 const char *props=NULL;
-                if(stats->project && stride>layouts[l].edge_width){
-                    props=slot+pos+count*layouts[l].edge_width;
+                if(stats->project && inc){
+                    props=slot+pos+count*w;
                     stats->property_decodes+=count;
                 }
-                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,props,s->sparse+s->ns);
+                if(w==8){
+                    short_group(slot+pos,xd->meta.marker,td,count,props,s->sparse+s->ns);
+                    stats->packed_keys+=count;
+                }else adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,props,s->sparse+s->ns);
                 s->ns+=count;
             }
             pos+=stride*count;
         }
-        if(pos!=used || nitems!=total) GUARD_ERROR("RXD payload size mismatch");
+        if(pos!=used || nitems!=total || original<=3*layouts[l].edge_width) GUARD_ERROR("RXD payload size mismatch");
         if(memcmp(slot+used,zero,width-used)) GUARD_ERROR("nonzero RXD padding");
         UnlockReleaseBuffer(pin);
     }

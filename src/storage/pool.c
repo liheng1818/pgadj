@@ -59,8 +59,11 @@ pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
         if(h->kind==DDIR_ROOT || h->kind==DDIR_LEAF)
             return h->owner==1 && !dead && h->count<=(h->kind==DDIR_ROOT ? ROOT_CAP : DIR_CAP);
         if(h->owner<2 || h->owner>65535) return false;
-        if(h->kind==DLEAF_PAGE)
-            return !level && h->count<=GROUP_CAP(m,h->owner) && (!next || (next>blk && next<=m->count));
+        if(h->kind==DLEAF_PAGE){
+            if(level && (level!=SHORT_LEAF || !covered(m,h->owner))) return false;
+            return h->count<=(level ? SHORT_CAP : GROUP_CAP(m,h->owner)) &&
+                   (!next || (next>blk && next<=m->count));
+        }
         return !next && level>=1 && level<=8 && h->count>=2 && h->count<=BRANCH_CAP(m->flags);
     }
     if(h->kind!=(m->role==RXD ? RXD_PAGE : DDIR_PAGE) ||

@@ -229,6 +229,21 @@ adj_unpack_group(const char *q,int layout,uint64 maxvid,unsigned td,unsigned n,c
     else GUARD_ERROR("unknown RXD layout");
 }
 
+/* The caller validates td, count and stripe boundaries before entering. */
+void
+short_group(const char *keys,uint64 maxvid,unsigned td,unsigned n,const char *values,Adj *out)
+{
+    unsigned i;
+    for(i=0;i<n;i++){
+        Adj a;
+        short_unpack(keys+i*8,td,maxvid,&a);
+        if(values) memcpy(&a.prop,values+i*8,8);
+        out[i]=a;
+        if(i && out[i-1].neighbor>=a.neighbor && adj_cmp(out+i-1,out+i)>=0)
+            GUARD_ERROR("bad packed adjacency order");
+    }
+}
+
 static GraphRef
 get_ref(const char *p)
 {

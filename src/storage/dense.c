@@ -5,7 +5,9 @@
 
 #define PAYLOAD(p) ((char *)(p)+GRAPH_HEADER_BYTES)
 #define BODY (BLCKSZ-GRAPH_HEADER_BYTES)
-#define LEVEL(h) g32((char *)(h)->reserved+4)
+#define RAW_LEVEL(h) g32((char *)(h)->reserved+4)
+#define LEVEL(h) (RAW_LEVEL(h)&~SHORT_LEAF)
+#define IS_SHORT(h) (RAW_LEVEL(h)==SHORT_LEAF)
 #define NEXT(h) g32((char *)(h)->reserved)
 
 static unsigned
@@ -59,17 +61,21 @@ upper(Pool *ds,BlockNumber child,uint64 vid,unsigned td,unsigned level,char *out
     unsigned width=layouts[h->flags].edge_width;
     if(LEVEL(h)!=level) GUARD_ERROR("unexpected child height");
     /* Separators remain key-only regardless of the child leaf payload. */
-    memcpy(out,PAYLOAD(p)+(h->count-1)*(level ? width+8 : width),width);
+    if(IS_SHORT(h)){
+        Adj a;
+        short_unpack(PAYLOAD(p)+(h->count-1)*8,td,h->marker,&a);
+        adj_pack(out,h,&a);
+    }else memcpy(out,PAYLOAD(p)+(h->count-1)*(level ? width+8 : width),width);
     s32(out+width,child);
     s32(out+width+4,0);
     UnlockReleaseBuffer(b);
 }
 
 DenseGroup
-dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill)
+dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill,bool packed)
 {
     unsigned l=ds->meta.flags,w=layouts[l].edge_width;
-    unsigned stride=edge_stride(&ds->meta,td);
+    unsigned key=packed?8:w,stride=key+(covered(&ds->meta,td)?8:0);
     unsigned cap=BODY/stride,goal=cap*fill/100;
     /* Balance the tail without producing an under-half-full non-root
      * leaf when the requested target is low and there are few pages. */
@@ -89,10 +95,11 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill)
             Adj a;
             run_take(run,&a,1);
             if(a.td!=td) GUARD_ERROR("misrouted Dense group");
-            adj_pack(payload+j*w,&ds->meta,&a);
-            if(stride>w) memcpy(payload+k*w+j*8,&a.prop,8);
+            if(packed) short_pack(payload+j*key,&a);
+            else adj_pack(payload+j*key,&ds->meta,&a);
+            if(stride>key) memcpy(payload+k*key+j*8,&a.prop,8);
         }
-        if(emit(ds,DLEAF_PAGE,vid,td,k,0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
+        if(emit(ds,DLEAF_PAGE,vid,td,k,packed ? SHORT_LEAF : 0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
             GUARD_ERROR("interleaved leaf build");
     }
     while(pages>1){
@@ -172,7 +179,7 @@ entries(Pool *ds,const char *data,unsigned n,unsigned prev,unsigned high,
         if(g.td<=prev || g.td<2 || g.td>65535 || !g.count || !g.first ||
            g.first>g.last || g.last>ds->meta.count || !g.root || g.root>ds->meta.count ||
            ((g.first==g.last) ? g.root!=g.first : g.root<=g.last) ||
-           g.count>(uint64)ds->meta.count*GROUP_CAP(&ds->meta,g.td))
+           g.count>(uint64)(g.last-g.first+1)*SHORT_CAP)
             GUARD_ERROR("invalid Dense directory entry");
         prev=g.td;
         if(type && (g.td>>1)!=type) break;
@@ -255,9 +262,10 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
     Buffer b=group_page(ds,blk,v->vid,v->g->td);
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
-    unsigned depth=LEVEL(h),w=layouts[h->flags].edge_width,i,n=h->count;
+    bool packed=IS_SHORT(h);
+    unsigned depth=LEVEL(h),w=packed ? 8 : layouts[h->flags].edge_width,i,n=h->count;
     BlockNumber next=NEXT(h);
-    if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : GROUP_CAP(h,h->owner))/2))
+    if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : packed ? SHORT_CAP : GROUP_CAP(h,h->owner))/2))
         GUARD_ERROR("invalid Dense child depth or occupancy");
     memcpy(payload,PAYLOAD(p),n*(w+(depth ? 8 : 0)));
     UnlockReleaseBuffer(b);
@@ -265,7 +273,8 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
     for(i=0;i<n;i++){
         Adj a;
         const char *q=payload+i*(w+(depth ? 8 : 0));
-        adj_unpack(q,ds->meta.flags,ds->meta.marker,&a);
+        if(packed) short_unpack(q,v->g->td,ds->meta.marker,&a);
+        else adj_unpack(q,ds->meta.flags,ds->meta.marker,&a);
         if(a.td!=v->g->td) GUARD_ERROR("Dense verification group mismatch");
         if(depth){
             BlockNumber child=g32(q+w);
@@ -312,10 +321,13 @@ load_leaf(Stream *s,Buffer b)
     {
         const char *props=NULL;
         if(s->stats->project && covered(h,h->owner)){
-            props=PAYLOAD(p)+c->n*layouts[l].edge_width;
+            props=PAYLOAD(p)+c->n*(IS_SHORT(h)?8:layouts[l].edge_width);
             s->stats->property_decodes+=c->n;
         }
-        adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,props,c->page);
+        if(IS_SHORT(h)){
+            short_group(PAYLOAD(p),h->marker,c->group.td,c->n,props,c->page);
+            s->stats->packed_keys+=c->n;
+        }else adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,props,c->page);
     }
     UnlockReleaseBuffer(b);
     if(c->has_prev && adj_cmp(&c->prev,c->page)>=0) GUARD_ERROR("Dense sibling order mismatch");

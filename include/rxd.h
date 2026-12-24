@@ -1,6 +1,7 @@
 #ifndef PGADJ_RXD_H
 #define PGADJ_RXD_H
 #include "graph.h"
+#include "access/htup_details.h"
 #include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
@@ -44,6 +45,33 @@ static inline uint64 g64(const char *p){uint64 x;memcpy(&x,p,8);return x;}
 static inline void s16(char *p,uint16 x){memcpy(p,&x,2);}
 static inline void s32(char *p,uint32 x){memcpy(p,&x,4);}
 static inline void s64(char *p,uint64 x){memcpy(p,&x,8);}
+/* Covered groups can store VID:16, EID:24, block:15, offset:9 in
+ * one word. Type/direction belongs to the group. No ID is remapped.
+ * Any non-representable member forces full keys for that whole group. */
+#define SHORT_LEAF 0x80000000U
+#define SHORT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/16)
+StaticAssertDecl(MaxHeapTuplesPerPage<=511,"nine-bit heap offsets");
+static inline bool short_key_ok(const Adj *a){
+    return a->neighbor<=65535 && a->eid<=0xffffff &&
+           ItemPointerGetBlockNumber(&a->root)<=32767;
+}
+static inline void short_pack(char *p,const Adj *a){
+    if(!short_key_ok(a)) GUARD_ERROR("lossy short key");
+    s64(p,a->neighbor | (a->eid<<16) |
+        ((uint64)ItemPointerGetBlockNumber(&a->root)<<40) |
+        ((uint64)ItemPointerGetOffsetNumber(&a->root)<<55));
+}
+static inline void short_unpack(const char *p,unsigned td,uint64 maxvid,Adj *a){
+    uint64 v=g64(p);
+    unsigned off=v>>55;
+    a->neighbor=(uint16)v;
+    a->eid=(v>>16)&0xffffff;
+    a->td=td;
+    a->prop=PROP_ESCAPE;
+    ItemPointerSet(&a->root,(v>>40)&32767,off);
+    if(!a->neighbor || a->neighbor>maxvid || !a->eid || !off || off>MaxHeapTuplesPerPage)
+        GUARD_ERROR("invalid short adjacency");
+}
 extern int adj_cmp(Adj *,Adj *);
 extern void adj_pack(char *,const GraphHeader *,const Adj *);
 extern void adj_unpack(const char *,int,uint64,Adj *);
@@ -55,6 +83,7 @@ extern GraphRef pool_write(Pool *,const char *,unsigned);
 /* The returned RXD cell is valid only under the caller's shared buffer lock. */
 extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);
 extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,const char *,Adj *);
+extern void short_group(const char *,uint64,unsigned,unsigned,const char *,Adj *);
 #define DIR_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/24)
 #define ROOT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/8)
 #define BRANCH_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/(layouts[l].edge_width+8))
@@ -96,7 +125,7 @@ typedef struct Stream {
 extern Buffer pool_get(Pool *,BlockNumber,int);
 extern BlockNumber pool_add(Pool *,int,unsigned,unsigned,uint64);
 extern void run_take(Run *,Adj *,unsigned);
-extern DenseGroup dense_build(Pool *,uint64,unsigned,Run *,uint64,int);
+extern DenseGroup dense_build(Pool *,uint64,unsigned,Run *,uint64,int,bool);
 extern GraphRef directory_write(Pool *,uint64,DenseGroup *,unsigned);
 extern DenseGroup *directory_read(Pool *,uint64,GraphRef,int,unsigned *,Stats *);
 extern unsigned dense_verify(Pool *,uint64,DenseGroup *);

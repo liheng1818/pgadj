@@ -1,4 +1,4 @@
--- pgadj stage G2, frozen edge coverage. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage G3, frozen edge coverage. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -127,6 +127,7 @@ BEGIN
     'cover_type',nullif(r.cover&65535,0),
     'cover_column',(SELECT attname FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0),
     'covered_edge_bytes',CASE WHEN r.cover=0 THEN NULL WHEN r.layout=2 THEN 32 ELSE 24 END,
+    'packed_edge_bytes',CASE WHEN r.cover=0 THEN NULL ELSE 16 END,
     'node',r.node::bigint,'rxd',r.rxd::bigint,'dense',r.dense::bigint);
 END $$;
 

@@ -14,14 +14,14 @@ rows("""create extension pgadj; create extension pg_visibility;
     update e set "created At"=999 where eid=1;
     insert into e select 10000+i,10,100+i,1,100*i from generate_series(1,84)i;
     insert into e select 20000+i,11,100+i,1,200*i from generate_series(1,85)i;
-    insert into e select 21000+i,17,100+i,1,200*i from generate_series(1,126)i;
+    insert into e select 16821000+i,17,100+i,1,200*i from generate_series(1,126)i;
     insert into e select 22000+i,18,100+i,1,200*i from generate_series(1,127)i;
-    insert into e select 23000+i,19,100+i,1,200*i from generate_series(1,111)i;
+    insert into e select 16823000+i,19,100+i,1,200*i from generate_series(1,111)i;
     insert into e select 30000+i,12,1000+i,1,300*i from generate_series(1,1800)i;
     insert into e select 40000+i,12,3000+i,2,400*i from generate_series(1,13)i;
     insert into e select 50000+i,13,14,1,500*i from generate_series(1,1100)i;
     insert into e select 60000+i,15,210+i,2,600*i from generate_series(1,3)i;
-    insert into e select 70000+i,16,310+i,1,700*i from generate_series(1,4)i;
+    insert into e select 16870000+i,16,310+i,1,700*i from generate_series(1,4)i;
     insert into e select 80000+i,16,320+i,2,800*i from generate_series(1,4)i;""")
 def vm(yes):rows('set pgadj.enable_vm='+('on' if yes else 'off'))
 def vacuum():
