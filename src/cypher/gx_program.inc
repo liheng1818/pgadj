@@ -54,6 +54,7 @@ typedef struct GType {
     int kind,att;
 } GType;
 typedef struct GSymbol { char *name; int slot; } GSymbol;
+typedef struct GPredValue {int64 vid;GV value;} GPredValue;
 struct GExpr {
     int op,n,slot,elem;
     bool distinct,star;
@@ -62,6 +63,9 @@ struct GExpr {
     GExpr **a;
     GMatch *sub;
     struct GProbe *probe;
+    struct GHistogram *hist;
+    GPredValue *truth;
+    int cache_var,seen;
 };
 typedef struct GVertex {
     int slot,n;
@@ -104,7 +108,7 @@ typedef struct GColumn {
 struct GStage {
     GExpr *leading;
     int nm,n,nout,nsort,limit,skip;
-    bool distinct,aggregate;
+    bool distinct,aggregate,membership;
     GMatch **m;
     GExpr *where,**sort;
     GColumn *cols;
@@ -143,6 +147,7 @@ struct GQuery {
     MemoryContext root,tmp,batch;
     struct GBatchEntry *cache;
     Size space;
+    uint64 paired_keys,truth_bytes;
     GOutput *out;
     TupleDesc desc;
 };
@@ -203,7 +208,10 @@ static int gcmp(GV a,GV b)
         return a.tag-b.tag;
     }
     if(a.tag==GSTR) return strcmp(a.s,b.s);
-    if(a.tag==GREAL) return (a.d>b.d)-(a.d<b.d);
+    if(a.tag==GREAL){
+        if(isnan(a.d) || isnan(b.d)) return (int)isnan(a.d)-(int)isnan(b.d);
+        return (a.d>b.d)-(a.d<b.d);
+    }
     if(a.tag==GREL) return (a.e->id>b.e->id)-(a.e->id<b.e->id);
     if(a.tag==GLIST || a.tag==GMAP || a.tag==GPATH){
         for(int i=0;i<Min(a.l->n,b.l->n);i++){
@@ -231,6 +239,7 @@ static uint32 ghash(GV v)
     if(gnum(v)){
         double d=gdbl(v);
         if(d==0) d=0;
+        if(isnan(d)) d=NAN;
         return hash_bytes((unsigned char *)&d,sizeof(d));
     }
     return hash_bytes_uint32((uint32)v.i);

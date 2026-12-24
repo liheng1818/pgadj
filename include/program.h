@@ -21,6 +21,9 @@ typedef struct GInfo {
     uint64 syntax_hits,plan_hits,invalidations,candidates,reorders,budget_skips;
     uint64 tid_windows,tid_keys,tid_bytes,heap_runs,common,factored,products,materialized,peak;
     uint64 pruned_cols,skipped_payloads,seeks,streams,stops;
+    uint64 correlation_hits,correlation_builds,correlation_fallbacks,predicate_hits,predicate_misses;
+    uint64 route_keys,route_blocks;
+    uint64 reach_reuse,reach_visits,reach_cycles;
     char *ops,*choices;
 } GInfo;
 typedef struct GEstimate {
@@ -29,6 +32,9 @@ typedef struct GEstimate {
 } GEstimate;
 extern GEstimate gx_estimate(Datum);
 typedef struct GQuery GQuery;
+extern bool pgadj_correlate,pgadj_predicate_cache;
+extern bool pgadj_sorted_routes;
+extern bool pgadj_reach_sets;
 extern void pgadj_program_init(void);
 extern GDatabase *gx_open(ExpandSpec *,GInfo *);
 extern void gx_close(GDatabase *);
@@ -43,6 +49,7 @@ extern bool gx_cursor_next(GArcCursor *,GEdge *);
 extern void gx_cursor_close(GArcCursor *);
 typedef struct GTrailCursor GTrailCursor;
 extern GTrailCursor *gx_trail_open(GDatabase *,int,int *,int *);
+extern void gx_trail_stage(GTrailCursor *,const uint64 *,int);
 extern void gx_trail_begin(GTrailCursor *,int64);
 extern int64 gx_trail_next(GTrailCursor *);
 typedef struct GRange GRange;

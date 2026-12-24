@@ -1,3 +1,4 @@
+#include "catalog/pg_collation_d.h"
 #include "utils/datetime.h"
 /* Membership caches live with their list, never in the per-row context.
  * Distinct collection and IN use identical value equality. */
@@ -83,11 +84,13 @@ static GV gprop(GQuery *q,GV v,char *key)
 }
 /* Grouping treats nulls as equal. Predicate equality propagates unknown
  * unless a different key, length or element proves inequality. */
+static bool gnotnumber(GV a){return a.tag==GREAL && isnan(a.d);}
 static GV gequal(GV a,GV b)
 {
     bool unknown=false;
     check_stack_depth();
     if(!a.tag || !b.tag) return gnull();
+    if(gnotnumber(a) || gnotnumber(b)) return gbool(false);
     if(a.tag!=b.tag || (a.tag!=GMAP && a.tag!=GLIST)) return gbool(!gcmp(a,b));
     if(a.l->n!=b.l->n) return gbool(false);
     for(int i=0;i<a.l->n;i++){
@@ -99,15 +102,42 @@ static GV gequal(GV a,GV b)
     }
     return unknown?gnull():gbool(true);
 }
+static GV gstring_value(GV x)
+{
+    switch(x.tag){
+        case GSTR:case GNUL:return x;
+        case GBOOL:return gtext(x.i?"true":"false");
+        case GINT:return gtext(psprintf(INT64_FORMAT,x.i));
+        case GREAL:{
+            char *s=DatumGetCString(DirectFunctionCall1(float8out,Float8GetDatum(x.d)));
+            if(isfinite(x.d) && !strpbrk(s,".eE")) s=psprintf("%s.0",s);
+            return gtext(s);
+        }
+        default:invalid("pgadj: cannot convert value to text");
+    }
+    return gnull();
+}
 static GV gbinary(char *op,GV a,GV b)
 {
     int cmp;
     if(b.tag==GLIST && !b.l->n && gxstr(op,"IN")) return gbool(false);
     if(!a.tag || !b.tag) return gnull();
+    if(gxstr(op,"+") && (a.tag==GLIST || b.tag==GLIST)){
+        GV list=glist(GLIST,8);
+        for(int j=0;j<2;j++){
+            GV x=j?b:a;
+            if(x.tag==GLIST){
+                for(int k=0;k<x.l->n;k++) gappend(list.l,x.l->v[k]);
+            }else gappend(list.l,x);
+        }
+        return list;
+    }
+    if(gxstr(op,"+") && (a.tag==GSTR || b.tag==GSTR))
+        return gtext(psprintf("%s%s",gstring_value(a).s,gstring_value(b).s));
     if(gxstr(op,"XOR")) return gbool(gx_true(a)!=gx_true(b));
     if(gxstr(op,"IN")){
         gxneed(b.tag==GLIST,"IN requires a list");
-        if(a.tag==GMAP || a.tag==GLIST){
+        if(a.tag==GMAP || a.tag==GLIST || gnotnumber(a)){
             bool unknown=false;
             for(int i=0;i<b.l->n;i++){
                 GV v=gequal(a,b.l->v[i]);
@@ -124,6 +154,21 @@ static GV gbinary(char *op,GV a,GV b)
         if(gxstr(op,"<>")){
             GV v=gequal(a,b);
             return v.tag?gbool(!v.i):v;
+        }
+    }
+    /* Predicate order is partial. The grouping/sort comparator must
+     * remain total and must not be used to order incomparable values. */
+    if(gxstr(op,"=") || gxstr(op,"<>")){
+        if(gnotnumber(a) || gnotnumber(b)) return gbool(*op!='=');
+    }else if(*op=='<' || *op=='>'){
+        if(a.tag!=b.tag && !(gnum(a) && gnum(b))) return gnull();
+        if(gnotnumber(a) || gnotnumber(b)) return gbool(false);
+        if(a.tag==GLIST){
+            check_stack_depth();
+            for(int i=0;i<Min(a.l->n,b.l->n);i++){
+                GV x=a.l->v[i],y=b.l->v[i],same=gequal(x,y);
+                if(!same.tag || !same.i) return gbinary(op,x,y);
+            }
         }
     }
     cmp=gcmp(a,b);
@@ -147,7 +192,13 @@ static GV gbinary(char *op,GV a,GV b)
     if(gxstr(op,"+")) return greal(gdbl(a)+gdbl(b));
     if(gxstr(op,"-")) return greal(gdbl(a)-gdbl(b));
     if(gxstr(op,"*")) return greal(gdbl(a)*gdbl(b));
-    if(gxstr(op,"/")){gxneed(gdbl(b)!=0,"division by zero");return greal(gdbl(a)/gdbl(b));}
+    if(gxstr(op,"^")) return greal(pow(gdbl(a),gdbl(b)));
+    if(gxstr(op,"%")) return greal(fmod(gdbl(a),gdbl(b)));
+    if(gxstr(op,"/")){
+        double x=gdbl(a),y=gdbl(b);
+        if(y==0.) return greal(x==0.?NAN:copysign(INFINITY,signbit(y)?-x:x));
+        return greal(x/y);
+    }
     invalid("pgadj: unsupported operator %s",op);
     return gnull();
 }
@@ -162,21 +213,90 @@ static GV gcall(GQuery *q,GExpr *e)
         }
         return gnull();
     }
+    if(gxstr(fn,"range")){
+        GV a=geval(q,e->a[0]),b=geval(q,e->a[1]),step=e->n==3?geval(q,e->a[2]):gint(1);
+        int64 cur;
+        if(!a.tag || !b.tag || !step.tag) return gnull();
+        gxneed(a.tag==GINT && b.tag==GINT && step.tag==GINT && step.i!=0,"invalid range");
+        v=glist(GLIST,8);
+        cur=a.i;
+        while(step.i>0?cur<=b.i:cur>=b.i){
+            gcheck(q);
+            gappend(v.l,gint(cur));
+            if(pg_add_s64_overflow(cur,step.i,&cur)) break;
+        }
+        return v;
+    }
     gxneed(e->n==1,"invalid call to %s",fn);
     v=geval(q,e->a[0]);
     if(!v.tag) return v;
     if(gxstr(fn,"tointeger")){
         if(v.tag==GINT) return v;
-        if(v.tag==GSTR) return gint(pg_strtoint64(v.s));
+        if(v.tag==GSTR){
+            char *end;
+            long double n;
+            errno=0;
+            n=strtold(v.s,&end);
+            if(errno || end==v.s || !isfinite(n) || n< -0x1p63L || n>=0x1p63L) return gnull();
+            while(*end && isspace((unsigned char)*end)) end++;
+            return *end?gnull():gint((int64)n);
+        }
         gxneed(v.tag==GREAL && v.d>=-0x1p63 && v.d<0x1p63,"invalid integer conversion");
         return gint((int64)v.d);
     }
-    if(gxstr(fn,"tofloat")) return greal(gdbl(v));
+    if(gxstr(fn,"tostring")) return gstring_value(v);
+    if(gxstr(fn,"toupper") || gxstr(fn,"tolower") || gxstr(fn,"trim")){
+        Datum d;
+        gxneed(v.tag==GSTR,"expected string");
+        d=CStringGetTextDatum(v.s);
+        if(gxstr(fn,"trim")) return gtext(TextDatumGetCString(DirectFunctionCall1(btrim1,d)));
+        return gtext(TextDatumGetCString(DirectFunctionCall1Coll(gxstr(fn,"toupper")?upper:lower,
+                                            DEFAULT_COLLATION_OID,d)));
+    }
+    if(gxstr(fn,"abs")){
+        if(v.tag==GINT){gxneed(v.i!=PG_INT64_MIN,"integer overflow");return gint(v.i<0?-v.i:v.i);}
+        return greal(fabs(gdbl(v)));
+    }
+    if(gxstr(fn,"sign")) return gint((gdbl(v)>0)-(gdbl(v)<0));
+    if(gxstr(fn,"sqrt")) return greal(sqrt(gdbl(v)));
+    if(gxstr(fn,"ceil")) return greal(ceil(gdbl(v)));
+    if(gxstr(fn,"round")) return greal(floor(gdbl(v)+0.5));
+    if(gxstr(fn,"toboolean")){
+        if(v.tag==GBOOL) return v;
+        gxneed(v.tag==GSTR,"expected boolean or string");
+        if(!pg_strcasecmp(v.s,"true")) return gbool(true);
+        if(!pg_strcasecmp(v.s,"false")) return gbool(false);
+        return gnull();
+    }
+    if(gxstr(fn,"tofloat")){
+        if(v.tag==GSTR){
+            char *end;
+            double n;
+            errno=0;
+            n=strtod(v.s,&end);
+            if(errno || end==v.s) return gnull();
+            while(*end && isspace((unsigned char)*end)) end++;
+            return *end?gnull():greal(n);
+        }
+        return greal(gdbl(v));
+    }
     if(gxstr(fn,"floor")) return greal(floor(gdbl(v)));
     if(gxstr(fn,"datetime")){
+        bool present=false;
+        if(v.tag==GMAP) for(int i=0;i<v.l->n;i++) if(gxstr(v.l->names[i],"epochMillis")) present=true;
+        gxneed(present,"datetime currently requires epochMillis");
         v=gprop(q,v,"epochMillis");if(!v.tag) return v;
         gxneed(v.tag==GINT,"expected epochMillis");v.tag=GDATE;return v;
     }
+    if(v.tag==GLIST && gxstr(fn,"last")) return v.l->n?v.l->v[v.l->n-1]:gnull();
+    if(v.tag==GLIST && (gxstr(fn,"tail") || gxstr(fn,"reverse"))){
+        GV result=glist(GLIST,v.l->n);
+        bool rev=gxstr(fn,"reverse");
+        for(int k=rev?0:1;k<v.l->n;k++) gappend(result.l,v.l->v[rev?v.l->n-k-1:k]);
+        return result;
+    }
+    if(v.tag==GSTR && gxstr(fn,"reverse"))
+        return gtext(TextDatumGetCString(DirectFunctionCall1(text_reverse,CStringGetTextDatum(v.s))));
     if(v.tag==GLIST && gxstr(fn,"head")) return v.l->n?v.l->v[0]:gnull();
     if(v.tag==GSTR && gxstr(fn,"size")) return gint(pg_mbstrlen(v.s));
     if(v.tag==GREL && gxstr(fn,"type")){
@@ -205,6 +325,40 @@ static GV geval(GQuery *q,GExpr *e)
     switch(e->op){
         case X_CONST:return e->constant;
         case X_VAR:return q->env[e->slot];
+        case X_QUANT:{
+            bool unknown=false;
+            int matches=0;
+            a=geval(q,e->a[0]);if(!a.tag) return a;
+            gxneed(a.tag==GLIST,"predicate requires a list");
+            for(int j=0;j<a.l->n;j++){
+                q->env[e->slot]=a.l->v[j];
+                b=geval(q,e->a[1]);
+                if(!b.tag){unknown=true;continue;}
+                if(gx_true(b)){
+                    if(e->elem==CPFK_ANY) return gbool(true);
+                    if(e->elem==CPFK_NONE) return gbool(false);
+                    if(e->elem==CPFK_SINGLE && ++matches>1) return gbool(false);
+                }else if(e->elem==CPFK_ALL) return gbool(false);
+            }
+            if(unknown) return gnull();
+            return gbool(e->elem==CPFK_ALL || e->elem==CPFK_NONE ||
+                         (e->elem==CPFK_SINGLE && matches==1));
+        }
+        case X_SLICE:{
+            GV lo,hi;
+            int64 l,h;
+            a=geval(q,e->a[0]);if(!a.tag) return a;
+            gxneed(a.tag==GLIST,"slice requires a list");
+            lo=e->a[2]?geval(q,e->a[2]):gint(0);
+            hi=e->a[1]?geval(q,e->a[1]):gint(a.l->n);
+            if(!lo.tag || !hi.tag) return gnull();
+            gxneed(lo.tag==GINT && hi.tag==GINT,"expected integer slice limits");
+            l=Max(0,lo.i<0?lo.i+a.l->n:lo.i);
+            h=Min(a.l->n,hi.i<0?hi.i+a.l->n:hi.i);
+            b=glist(GLIST,8);
+            for(;l<h;l++) gappend(b.l,a.l->v[l]);
+            return b;
+        }
         case X_ELEMENT:{
             int64 k;
             a=geval(q,e->a[0]);b=geval(q,e->a[1]);
@@ -225,8 +379,27 @@ static GV geval(GQuery *q,GExpr *e)
         }
         case X_PROP:return gprop(q,geval(q,e->a[0]),e->name);
         case X_CALL:return gcall(q,e);
-        case X_OP:
-            a=geval(q,e->a[0]);b=geval(q,e->a[1]);return gbinary(e->name,a,b);
+        case X_OP:{
+            GPredValue *slot=NULL;
+            GV result;
+            int64 vid=0;
+            if(e->cache_var && q->env[e->cache_var-1].tag==GNODE){
+                vid=q->env[e->cache_var-1].i;
+                if(!e->truth && ++e->seen==16 && q->truth_bytes+1024*sizeof(*slot)<=(Size)work_mem*64){
+                    e->truth=MemoryContextAllocZero(q->batch,1024*sizeof(*slot));
+                    if(!q->truth_bytes) gop(q,"NodePredicateCache");
+                    q->truth_bytes+=1024*sizeof(*slot);
+                }
+                if(e->truth){
+                    slot=e->truth+((uint64)vid%1024);
+                    if(slot->vid==vid){q->info->predicate_hits++;return slot->value;}
+                    q->info->predicate_misses++;
+                }
+            }
+            a=geval(q,e->a[0]);b=geval(q,e->a[1]);result=gbinary(e->name,a,b);
+            if(slot) *slot=(GPredValue){vid,result};
+            return result;
+        }
         case X_NULL:return gbool((geval(q,e->a[0]).tag!=0)==(e->slot!=0));
         case X_NOT:
             a=geval(q,e->a[0]);return a.tag?gbool(!gx_true(a)):a;

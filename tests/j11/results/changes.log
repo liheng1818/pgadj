@@ -1,0 +1,25 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS rejected 22023 pgadj: expected matching full rows from a session temporary table
+PASS rejected 55000 pgadj: absent XD vertex
+PASS rejected 21000 pgadj: duplicate change key
+PASS rejected 25000 pgadj.apply_changes requires READ COMMITTED
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS reader/writer, writer/reader, writer/writer, rollback with both models
+PASS rejected 40001 pgadj: stale graph generation
+PASS rejected 55000 pgadj: graph supply is frozen in the static graph build
+PASS upsert, delete, endpoint validation, generation check and fresh native traversal
+PASS queued writer rechecks version and rejects lost update
+PASS waiting reader retries on 40001, fresh and prepared reads see new generation
+PASS rejected 40001 pgadj: graph generation no longer available
+PASS stale REPEATABLE READ snapshot cannot cross generations
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   991
+Blocks scanned:  3056
+Bad checksums:  0
+Data checksum version: 1

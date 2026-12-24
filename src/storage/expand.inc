@@ -72,7 +72,13 @@ native_reader(Reader *r,const ExpandSpec *spec)
     if(ARR_NDIM(ids)!=1 || ARR_HASNULL(ids) || ARR_DIMS(ids)[0]!=lengthof(files))
         GUARD_ERROR("invalid file set");
     for(int i=0;i<lengthof(files);i++){
-        Relation rel=relation_open(DatumGetObjectId(cols[files[i]]),AccessShareLock);
+        /* A writer can commit a new generation while check_heaps waits.
+         * Do not follow a newer binding with an older MVCC snapshot. */
+        Relation rel=try_relation_open(DatumGetObjectId(cols[files[i]]),AccessShareLock);
+        if(!rel)
+            ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                           errmsg("pgadj: graph generation no longer available"),
+                           errhint("Retry the transaction using a fresh snapshot.")));
         if(rel->rd_locator.relNumber!=((Oid *)ARR_DATA_PTR(ids))[i])
             GUARD_ERROR("physical file identity changed");
         relation_close(rel,NoLock);

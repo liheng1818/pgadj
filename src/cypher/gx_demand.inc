@@ -1,12 +1,17 @@
 /* Backwards liveness after binding. A slot is unique even across WITH.
  * Payload means a property can be observed, not just edge identity. */
-enum { GD_VALUE=1,GD_PROP=2,GD_LEN=4,GD_NULL=8 };
+enum { GD_VALUE=1,GD_PROP=2,GD_LEN=4,GD_NULL=8,GD_SET=16 };
 static void gd_match(GQuery *,GMatch *);
 static void gd_expr(GQuery *q,GExpr *e,unsigned demand)
 {
     if(!e) return;
     check_stack_depth();
     if(e->op==X_VAR){q->need[e->slot]|=demand;return;}
+    if(e->op==X_QUANT){
+        gd_expr(q,e->a[1],GD_VALUE);
+        gd_expr(q,e->a[0],GD_VALUE|q->need[e->slot]);
+        return;
+    }
     if(e->op==X_COMP || e->op==X_REDUCE){
         gd_expr(q,e->a[2],demand);
         if(e->op==X_COMP){
@@ -20,7 +25,21 @@ static void gd_expr(GQuery *q,GExpr *e,unsigned demand)
         }
         return;
     }
+    if(e->op==X_OP && gxstr(e->name,"IN") && e->a[1]->op==X_VAR){
+        gd_expr(q,e->a[0],GD_VALUE);
+        q->need[e->a[1]->slot]|=GD_SET;
+        return;
+    }
     if(e->op==X_NULL) demand=GD_NULL;
+    if(pgadj_predicate_cache && e->op==X_OP && e->n==2 &&
+       (gxstr(e->name,"=") || gxstr(e->name,"<>") || gxstr(e->name,"<") ||
+        gxstr(e->name,">") || gxstr(e->name,"<=") || gxstr(e->name,">="))){
+        for(int i=0;i<2;i++){
+            GExpr *p=e->a[i];
+            if(p->op==X_PROP && p->a[0]->op==X_VAR && e->a[1-i]->op==X_CONST)
+                e->cache_var=p->a[0]->slot+1;
+        }
+    }
     if(e->op==X_PROP) demand|=GD_PROP;
     if(e->op==X_CALL){
         if(gxstr(e->name,"length")) demand=GD_LEN;
@@ -70,6 +89,13 @@ static void gd_plan(GQuery *q,List *stages)
         for(int i=0;i<s->n;i++){
             GColumn *c=s->cols+i;
             unsigned d=q->need[c->slot];
+            if(d==GD_SET){
+                /* Membership demand never passes through another projection,
+                 * a DISTINCT barrier, order, or an intervening aggregate. */
+                if(s->n==1 && c->agg==AG_COLLECT && k+1<list_length(stages))
+                    s->membership=true;
+                d=GD_VALUE;
+            }
             if(!d && k+1<list_length(stages) && !s->aggregate && !s->distinct &&
                (c->expr->op==X_VAR || (c->expr->op==X_PROP && c->expr->a[0]->op==X_VAR))){
                 c->expr=gexpr(X_CONST,0);

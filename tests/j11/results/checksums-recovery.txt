@@ -1,0 +1,5 @@
+Checksum operation completed
+Files scanned:   996
+Blocks scanned:  3057
+Bad checksums:  0
+Data checksum version: 1

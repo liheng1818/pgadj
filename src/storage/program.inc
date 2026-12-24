@@ -353,6 +353,9 @@ struct GTrailCursor {
     int n,depth;
     int *types,*dirs;
     Iter *frames;
+    const uint64 *ids;
+    Route *routes;
+    int filled,pos;
 };
 
 GTrailCursor *
@@ -367,10 +370,33 @@ gx_trail_open(GDatabase *db,int n,int *types,int *dirs)
 }
 
 void
+gx_trail_stage(GTrailCursor *c,const uint64 *ids,int n)
+{
+    Reader *r=&c->db->r;
+    int i=0;
+    if(c->pos!=c->filled || n<=0 || n>256 || r->vertices.text_root || r->vertices.inline_prop)
+        GUARD_ERROR("invalid route batch");
+    if(!c->routes) c->routes=palloc(256*sizeof(Route));
+    c->pos=0;c->filled=n;c->ids=ids;
+    while(i<n){
+        i+=lookup_sorted_routes(r->node,&r->meta,&r->vertices,ids+i,n-i,c->routes+i);
+        c->db->info->route_blocks++;
+    }
+    c->db->info->route_keys+=n;
+}
+
+void
 gx_trail_begin(GTrailCursor *c,int64 id)
 {
     c->depth=0;
-    reset_iter(&c->db->r,c->frames,id,c->types[0],c->dirs[0]);
+    if(c->pos<c->filled){
+        Reader *r=&c->db->r;
+        Iter *it=c->frames;
+        if(c->ids[c->pos]!=(uint64)id) GUARD_ERROR("route batch order mismatch");
+        it->reader=r;it->vid=id;it->dir=c->dirs[0];
+        r->stats.filter_type=c->types[0];r->stats.filter_dir=it->dir;
+        stream_init(&it->stream,&r->xd,&r->ds,id,c->routes+c->pos++,c->types[0],it->dir,&r->stats);
+    }else reset_iter(&c->db->r,c->frames,id,c->types[0],c->dirs[0]);
 }
 
 int64

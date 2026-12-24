@@ -1,0 +1,20 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS committed generation survives immediate shutdown and WAL recovery
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS uncommitted generation rolled back after checkpoint and immediate shutdown
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   996
+Blocks scanned:  3057
+Bad checksums:  0
+Data checksum version: 1

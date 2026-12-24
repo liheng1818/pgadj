@@ -1,0 +1,15 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+500
+1000
+1500
+2000
+TCK comparisons Counter({'error': 1050, 'pass': 1042})
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   991
+Blocks scanned:  3045
+Bad checksums:  0
+Data checksum version: 1

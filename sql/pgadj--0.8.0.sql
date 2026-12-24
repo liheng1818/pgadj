@@ -1,4 +1,4 @@
--- pgadj stage G4, frozen vertex and edge coverage. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj J11, versioned frozen vertex and edge coverage. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -566,3 +566,94 @@ CREATE TYPE pgadj.text_int_text AS (first_ text, value_ bigint, last_ text);
 CREATE FUNCTION pgadj.cypher_native(text,text,text[],bigint[],text[],text[]) RETURNS SETOF record
 AS 'MODULE_PATHNAME','pgadj_expand_marker' LANGUAGE C VOLATILE PARALLEL UNSAFE;
 REVOKE ALL ON FUNCTION pgadj.cypher_native(text,text,text[],bigint[],text[],text[]) FROM PUBLIC;
+
+-- Atomic maintenance of a frozen graph, full rebuild under exclusive heap locks.
+CREATE FUNCTION pgadj.apply_changes(
+    g text, expected_generation bigint, vertex_rows regclass DEFAULT NULL,
+    edge_rows regclass DEFAULT NULL, delete_vids bigint[] DEFAULT '{}',
+    delete_eids bigint[] DEFAULT '{}')
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE
+SET search_path=pg_catalog,pgadj,pg_temp AS $$
+DECLARE
+    r pgadj.registry;
+    vm pgadj.vertex_model[];
+    em pgadj.edge_model[];
+    src_table regclass;
+    dst_table regclass;
+    id_col text;
+    cols text;
+    setters text;
+    result jsonb;
+    dv bigint;
+    de bigint;
+    written bigint[]:=ARRAY[0,0]::bigint[];
+    affected bigint;
+    bad boolean;
+BEGIN
+    IF NOT current_setting('is_superuser')::boolean THEN
+        RAISE EXCEPTION 'pgadj administrator required' USING ERRCODE='42501';
+    END IF;
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'pgadj.apply_changes requires READ COMMITTED' USING ERRCODE='25000';
+    END IF;
+    IF expected_generation IS NULL OR g IS NULL OR delete_vids IS NULL OR delete_eids IS NULL
+       OR coalesce(array_ndims(delete_vids),1)<>1 OR coalesce(array_ndims(delete_eids),1)<>1
+       OR array_position(delete_vids,NULL) IS NOT NULL OR array_position(delete_eids,NULL) IS NOT NULL
+       OR (vertex_rows IS NULL AND edge_rows IS NULL AND cardinality(delete_vids)+cardinality(delete_eids)=0) THEN
+        RAISE EXCEPTION 'pgadj: invalid or empty change request' USING ERRCODE='22023';
+    END IF;
+    LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+    SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
+    IF r.generation <> expected_generation THEN
+        RAISE EXCEPTION 'pgadj: stale graph generation' USING ERRCODE='40001';
+    END IF;
+    IF r.layout=0 THEN
+        RAISE EXCEPTION 'pgadj: changes require a node store' USING ERRCODE='0A000';
+    END IF;
+    PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS EXCLUSIVE');
+    LOCK TABLE pgadj.vertex_model,pgadj.edge_model IN SHARE ROW EXCLUSIVE MODE;
+    SELECT array_agg(m) INTO vm FROM pgadj.vertex_model m WHERE graph_name=g;
+    SELECT array_agg(m) INTO em FROM pgadj.edge_model m WHERE graph_name=g;
+    -- DDL, heap changes, bindings and model identities roll back together.
+    PERFORM pgadj.drop_graph_index(g);
+    EXECUTE format('DELETE FROM ONLY %s WHERE eid=ANY($1)',r.e::regclass) USING delete_eids;
+    GET DIAGNOSTICS de=ROW_COUNT;
+    EXECUTE format('DELETE FROM ONLY %s WHERE vid=ANY($1)',r.v::regclass) USING delete_vids;
+    GET DIAGNOSTICS dv=ROW_COUNT;
+    FOR i IN 1..2 LOOP
+        src_table:=CASE i WHEN 1 THEN vertex_rows ELSE edge_rows END;
+        CONTINUE WHEN src_table IS NULL;
+        dst_table:=(CASE i WHEN 1 THEN r.v ELSE r.e END)::regclass;
+        id_col:=CASE i WHEN 1 THEN 'vid' ELSE 'eid' END;
+        IF NOT EXISTS (SELECT FROM pg_class WHERE oid=src_table AND relkind='r'
+                       AND relpersistence='t' AND relnamespace=pg_my_temp_schema())
+           OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid=dst_table AND a.attnum>0
+                      AND NOT a.attisdropped AND (a.attgenerated<>'' OR a.attidentity='a' OR
+                      NOT EXISTS (SELECT FROM pg_attribute b WHERE b.attrelid=src_table AND
+                         b.attnum>0 AND NOT b.attisdropped AND b.attname=a.attname
+                         AND b.atttypid=a.atttypid AND b.atttypmod=a.atttypmod)))
+           OR (SELECT count(*) FROM pg_attribute WHERE attrelid=src_table AND attnum>0 AND NOT attisdropped)
+              <> (SELECT count(*) FROM pg_attribute WHERE attrelid=dst_table AND attnum>0 AND NOT attisdropped) THEN
+            RAISE EXCEPTION 'pgadj: expected matching full rows from a session temporary table' USING ERRCODE='22023';
+        END IF;
+        SELECT string_agg(format('%I',attname),',' ORDER BY attnum),
+               string_agg(format('%1$I=excluded.%1$I',attname),',' ORDER BY attnum)
+                  FILTER (WHERE attname<>id_col)
+          INTO cols,setters FROM pg_attribute WHERE attrelid=dst_table AND attnum>0 AND NOT attisdropped;
+        EXECUTE format('SELECT EXISTS(SELECT FROM ONLY %s GROUP BY %I HAVING count(*)>1)',src_table,id_col)
+          INTO bad;
+        IF bad THEN RAISE EXCEPTION 'pgadj: duplicate change key' USING ERRCODE='21000'; END IF;
+        EXECUTE format('INSERT INTO %s AS target (%s) SELECT %s FROM ONLY %s
+                        ON CONFLICT (%I) DO UPDATE SET %s',dst_table,cols,cols,src_table,id_col,setters);
+        GET DIAGNOSTICS affected=ROW_COUNT;
+        written[i]:=affected;
+    END LOOP;
+    result:=pgadj._build(g,r.v,r.e,r.graph_id,(ARRAY['A','C32','W64'])[r.layout+1],
+        r.cover&65535,(SELECT attname::text FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0),
+        (SELECT attname::text FROM pg_attribute WHERE attrelid=r.v AND attnum=r.vertex_attr AND attnum>0),r.node_include);
+    INSERT INTO pgadj.vertex_model OVERRIDING SYSTEM VALUE SELECT * FROM unnest(vm);
+    INSERT INTO pgadj.edge_model OVERRIDING SYSTEM VALUE SELECT * FROM unnest(em);
+    RETURN jsonb_build_object('graph',result,'vertices_written',written[1],'edges_written',written[2],
+        'vertices_deleted',dv,'edges_deleted',de);
+END $$;
+REVOKE ALL ON FUNCTION pgadj.apply_changes(text,bigint,regclass,regclass,bigint[],bigint[]) FROM PUBLIC;

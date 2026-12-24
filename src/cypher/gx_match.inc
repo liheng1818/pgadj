@@ -11,12 +11,16 @@ typedef struct GWalk {
     GMatch *match;
     int mi;
     bool found,stop;
+    struct GHistogram *hist;
+    int64 source;
     GExpr *sub;
     GV result;
 } GWalk;
 static bool gstopped(GWalk *w){return w->stop || (w->out && w->out->done);}
 static void gpattern(GWalk *,int,GUsed *);
 static void gaccept(GQuery *,GOutput *);
+
+#include "gx_correlate.inc"
 
 static bool gfilter(GQuery *q,GExpr *e)
 {
@@ -302,6 +306,7 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
         return;
     }
     if(pi==m->n){
+        if(w->hist){gc_record(w);return;}
         if(!gfilter(q,m->where)) return;
         w->found=true;
         if(w->sub){
@@ -319,9 +324,9 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
         else gsegment(w,pi,0,0,from.i,used,used);
         return;
     }
-    for(int k=0;k<(v->fresh && v->seek[1]?2:1) && !gstopped(w);k++){
+    for(int k=0;k<(!w->hist && v->fresh && v->seek[1]?2:1) && !gstopped(w);k++){
         int n;
-        int64 *seeds=gseeds(q,v,k,&n);
+        int64 *seeds=w->hist && !pi?gx_seeds(q->db,v->label->key,w->source,0,&n,0,NULL):gseeds(q,v,k,&n);
         if(!k){first=seeds;nfirst=n;}
         for(int i=0;i<n && !gstopped(w);i++){
             int64 id=seeds[i];
@@ -403,6 +408,7 @@ static GV gsubquery(GQuery *q,GExpr *x)
     GWalk w={.q=q,.match=x->sub,.sub=x};
     if(x->op==X_EXISTS && pgadj_trail_batch && work_mem>=512 && gb_exists(q,x,&w.result))
         return w.result;
+    if(x->op==X_PATTERN && gc_lookup(&w)) return w.result;
     if(x->op==X_PATTERN) w.result=glist(GLIST,8);
     gpattern(&w,0,NULL);
     return x->op==X_EXISTS?gbool(w.found):w.result;

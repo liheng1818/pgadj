@@ -868,6 +868,38 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     return true;
 }
 
+/* Consume the maximal prefix on one physical page. Callers have already
+ * sorted and deduplicated input keys. Decode under the buffer lock and
+ * perform visibility checks only after releasing the pin. */
+int
+lookup_sorted_routes(Relation node,GraphHeader *meta,HeapGate *gate,
+                     const uint64 *ids,int n,Route *routes)
+{
+    struct {ItemPointerData root;uint16 label;} keys[100];
+    Address first=address(meta->flags,ids[0]);
+    Buffer buf=ReadBuffer(node,first.blk);
+    Page page;
+    int count=0;
+    LockBuffer(buf,BUFFER_LOCK_SHARE);
+    page=BufferGetPage(buf);
+    if(!node_identity(page,meta,first.blk,RelationGetRelid(gate->heap)))
+        GUARD_ERROR("NODE identity mismatch in sorted expansion");
+    while(count<n && count<lengthof(keys)){
+        Address a=address(meta->flags,ids[count]);
+        Record rec;
+        if(a.blk!=first.blk) break;
+        if(ids[count]>meta->marker || !decode(page,a,meta->flags,&rec,routes+count,NULL))
+            GUARD_ERROR("missing vertex in sorted expansion");
+        keys[count].root=rec.root;
+        keys[count].label=rec.label;
+        count++;
+    }
+    UnlockReleaseBuffer(buf);
+    for(int i=0;i<count;i++)
+        visit_vertex(gate,keys[i].root,ids[i],keys[i].label,&gate->current);
+    return count;
+}
+
 /* Batch one BFS frontier by NODE block, never by vertex heap block.
  * The caller's FIFO is immutable. The linked buckets contain queue indexes
  * plus one. They are reset only for touched blocks. Every slot still gets

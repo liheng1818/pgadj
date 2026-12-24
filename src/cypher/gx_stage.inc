@@ -199,18 +199,19 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_frontier.inc"
 #include "gx_reduce.inc"
 #include "gx_factor.inc"
+#include "gx_reachset.inc"
 static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
 {
     MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
     MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
     MemoryContext old=MemoryContextSwitchTo(ctx);
-    bool reduced,alternate=false;
+    bool reduced,alternate=false,reach=false;
     uint64 arcs=q->info->storage.arcs,visits=q->info->storage.vertex_heap;
     uint64 estimate=q->info->estimate;
     int phase=q->info->stages+1;
     GOutput *o=gxnew(GOutput,1);
     q->batch=AllocSetContextCreate(ctx,"pgadj adjacency batch",ALLOCSET_DEFAULT_SIZES);
-    q->cache=NULL;
+    q->cache=NULL;q->paired_keys=q->truth_bytes=0;
     o->stream=s->limit>=0 && !s->nsort && !s->aggregate && !s->distinct;
     o->done=o->stream && !s->limit;
     o->multi=input && input->n>1;
@@ -223,8 +224,9 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     gf_note(q," [#%d input=%d",phase,input?input->n:1);
     gb_share(s);
     reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
-    if(!reduced && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
-    if(!reduced && !alternate){
+    if(!reduced && !input && s->membership) reach=gr_execute(q,o);
+    if(!reduced && !reach && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
+    if(!reduced && !reach && !alternate){
         GTidBatch *batch=gb_columns(q,s,input);
         MemoryContextReset(arena);
         for(int i=0;!o->done && i<(input?input->n:1);i++){
@@ -261,7 +263,7 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     MemoryContextSwitchTo(old);
     gf_note(q," route=%s estimate=" UINT64_FORMAT " arcs=" UINT64_FORMAT
             " vertexHeap=" UINT64_FORMAT " output=%d]",
-            reduced?"reduction":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
+            reduced?"reduction":reach?"reach-set":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
             q->info->estimate-estimate,q->info->storage.arcs-arcs,
             q->info->storage.vertex_heap-visits,o->n);
     {

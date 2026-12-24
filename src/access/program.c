@@ -23,6 +23,9 @@
 #include "utils/syscache.h"
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
+bool pgadj_correlate=true,pgadj_predicate_cache=true;
+bool pgadj_sorted_routes=true;
+bool pgadj_reach_sets=true;
 bool pgadj_verify_estimates=false;
 bool pgadj_pattern_search=true,pgadj_plan_cache=true;
 bool pgadj_bidirectional=true,pgadj_factor=true,pgadj_batch_tid=true;
@@ -161,6 +164,16 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Orders costed",candidates);
         STAT("Patterns reordered",reorders);
         STAT("Pattern budget skips",budget_skips);
+        STAT("Correlated source hits",correlation_hits);
+        STAT("Correlated source builds",correlation_builds);
+        STAT("Correlated fallbacks",correlation_fallbacks);
+        STAT("Predicate reuse",predicate_hits);
+        STAT("Predicate evaluations",predicate_misses);
+        STAT("Route keys",route_keys);
+        STAT("Route blocks",route_blocks);
+        STAT("Reachability hits",reach_reuse);
+        STAT("Reachability states",reach_visits);
+        STAT("Cyclic suffixes",reach_cycles);
         STAT("Results",returned);
 #undef STAT
     }
@@ -267,6 +280,14 @@ pgadj_program_init(void)
                              NULL,&pgadj_pattern_search,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_plan_cache","Cache immutable syntax and guarded arm orders.",
                              NULL,&pgadj_plan_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_correlate","Group keyed correlated trails by source and endpoint.",
+                             NULL,&pgadj_correlate,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_predicate_cache","Reuse invariant node predicate results within a stage.",
+                             NULL,&pgadj_predicate_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",
+                             NULL,&pgadj_sorted_routes,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_reach_sets","Share unbounded suffix reachability for membership-only collections.",
+                             NULL,&pgadj_reach_sets,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_batch_tid","Order property reads by vertex heap TID.",
                              NULL,&pgadj_batch_tid,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_factor","Count independent branches by multiplicity.",

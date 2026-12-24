@@ -235,5 +235,6 @@ visible_block(HeapGate *g,LiveMap *map,BlockNumber blk)
 extern void vertex_keys(HeapGate *);
 extern TupleTableSlot *fetch_vertex_slot(HeapGate *,ItemPointerData,uint64,uint16);
 extern bool read_frontier(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *,bool);
+extern int lookup_sorted_routes(Relation,GraphHeader *,HeapGate *,const uint64 *,int,Route *);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif

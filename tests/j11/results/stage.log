@@ -1,0 +1,36 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS correlate 1 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS correlate 1 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS correlate 0 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS reach_sets 49 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 1 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 0 MATCH (s:Asset)-[:ROUTES*0..]->(d:Asset)
+PASS predicate_cache 1 MATCH (s:Asset)-[:ROUTES]->(d:Asset) RET
+PASS reach_sets 0 RETURN single(x IN [false,null] WHERE x)
+PASS correlate 4 UNWIND [[1,21],[1,22],[1,23],[2,21],[2,2
+PASS correlate 0 UNWIND [[1,21],[1,22],[1,23],[2,21],[2,2
+PASS reach_sets 0 MATCH (s:Asset)-[:ROUTES*0..]->(d:Asset)
+PASS reach_sets 49 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 40 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 153 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 41 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 161 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 40 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 100 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 41 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 44 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 52 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 164 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 56 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 168 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 56 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 0 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   991
+Blocks scanned:  3045
+Bad checksums:  0
+Data checksum version: 1

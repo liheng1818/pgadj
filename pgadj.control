@@ -1,4 +1,4 @@
-comment = 'pgadj 0.8-J5 frozen graph traversal and native Cypher point queries for PostgreSQL 18'
+comment = 'pgadj 0.8-J11 native graph reads and transactional generation replacement for PostgreSQL 18'
 default_version = '0.8.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false

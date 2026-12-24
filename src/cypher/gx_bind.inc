@@ -1,7 +1,7 @@
 /* Compile names into scan-local slots. WITH defines a new namespace.
  * ORDER BY can also see the input expressions from the current projection. */
 enum { X_CONST,X_VAR,X_PROP,X_CALL,X_OP,X_NOT,X_OR,X_AND,X_NULL,X_CASE,X_LIST,
-       X_MAP,X_ELEMENT,X_STRING,X_COMP,X_REDUCE,X_EXISTS,X_PATTERN };
+       X_MAP,X_ELEMENT,X_STRING,X_COMP,X_REDUCE,X_EXISTS,X_PATTERN,X_QUANT,X_SLICE };
 enum { AG_NONE,AG_COUNT,AG_COLLECT,AG_SUM,AG_MIN,AG_MAX,AG_HEAD,AG_AVG,AG_DERIVED };
 static GExpr *gbind(GQuery *,Node *);
 static GMatch *gbmatch(GQuery *,List *,Node *,bool);
@@ -97,9 +97,10 @@ static GExpr *gbind(GQuery *q,Node *n)
             GExpr *outer;
             if(IsA(lfirst(c),A_Indices)){
                 A_Indices *idx=lfirst(c);
-                gxneed(!idx->is_slice && idx->uidx,"unsupported list slice");
-                outer=gexpr(X_ELEMENT,2);
+                gxneed(idx->uidx || (idx->is_slice && idx->lidx),"empty list slice");
+                outer=gexpr(idx->is_slice?X_SLICE:X_ELEMENT,idx->is_slice?3:2);
                 outer->a[0]=e;outer->a[1]=gbind(q,idx->uidx);
+                if(idx->is_slice) outer->a[2]=gbind(q,idx->lidx);
                 e=outer;continue;
             }
             outer=gexpr(X_PROP,1);
@@ -140,13 +141,16 @@ static GExpr *gbind(GQuery *q,Node *n)
         {
             static const char *const functions[]={
                 "count","collect","min","max","sum","avg","type","head","size","nodes","relationships",
-                "length","startnode","endnode","tointeger","tofloat","floor","datetime","coalesce"
+                "length","startnode","endnode","tointeger","tofloat","floor","datetime","coalesce",
+                "range","last","tail","reverse","toboolean","tostring","toupper","tolower","trim",
+                "abs","ceil","round","sqrt","sign"
             };
             unsigned j=0;
             while(j<lengthof(functions) && !gxstr(functions[j],e->name)) j++;
             gxneed(j<lengthof(functions),"unsupported function %s",e->name);
             gxneed(!e->distinct || (j<6 && !e->star),"invalid DISTINCT");
-            gxneed(e->star?(j==0 && !e->n):(gxstr(e->name,"coalesce")?e->n>0:e->n==1),
+            gxneed(e->star?(j==0 && !e->n):(gxstr(e->name,"coalesce")?e->n>0:
+                   gxstr(e->name,"range")?(e->n==2 || e->n==3):e->n==1),
                    "invalid arguments to %s",e->name);
         }
         return e;
@@ -197,6 +201,17 @@ static GExpr *gbind(GQuery *q,Node *n)
         gxneed(s->subLinkType==EXISTS_SUBLINK && is_ag_node(sub,cypher_sub_pattern),"unsupported subquery");
         e=gexpr(X_EXISTS,0);
         e->sub=gbmatch(q,((cypher_sub_pattern *)sub)->pattern,NULL,false);
+        q->ns=save;
+        return e;
+    }
+    if(is_ag_node(n,cypher_predicate_function)){
+        cypher_predicate_function *pred=(cypher_predicate_function *)n;
+        int save=q->ns;
+        e=gexpr(X_QUANT,2);
+        e->elem=pred->kind;
+        e->a[0]=gbind(q,pred->expr);
+        e->slot=gdeclare(q,pred->varname);
+        e->a[1]=gbind(q,pred->where);
         q->ns=save;
         return e;
     }

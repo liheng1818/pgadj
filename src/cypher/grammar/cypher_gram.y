@@ -229,8 +229,8 @@
 /* precedence: lowest to highest */
 %left UNION
 %left OR
-%left AND
 %left XOR
+%left AND
 %right NOT
 %left '=' NOT_EQ '<' LT_EQ '>' GT_EQ
 %left '+' '-'

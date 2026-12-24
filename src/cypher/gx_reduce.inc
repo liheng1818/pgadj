@@ -7,7 +7,8 @@ static void
 gf_flush(GQuery *q,GOutput *in,int list,GMiddle *items,GMiddle *tmp,
          int n,GTrailCursor *cursor,int64 *counts)
 {
-    uint64 maxid=0;
+    uint64 maxid=0,keys[256];
+    int until=0;
     for(int i=0;i<n;i++) maxid|=items[i].id;
     for(unsigned shift=0;maxid;shift+=11,maxid>>=11){
         int offset[2048]={0},sum=0;
@@ -22,6 +23,15 @@ gf_flush(GQuery *q,GOutput *in,int list,GMiddle *items,GMiddle *tmp,
     for(int i=0;i<n;){
         int j=i+1;
         int64 dest;
+        if(pgadj_sorted_routes && n>=256 && i==until){
+            int size=0;
+            while(until<n && size<lengthof(keys)){
+                uint64 id=items[until].id;
+                keys[size++]=id;
+                while(until<n && items[until].id==id) until++;
+            }
+            gx_trail_stage(cursor,keys,size);
+        }
         while(j<n && items[j].id==items[i].id) j++;
         gx_trail_begin(cursor,items[i].id);
         while((dest=gx_trail_next(cursor))!=0){
@@ -52,9 +62,12 @@ gf_batch_count(GQuery *q,GOutput *in,int group,int list,int n,int *types,int *di
     if(!pgadj_trail_batch || n<2 || in->n<2 || budget<32768) return NULL;
     for(int j=1;j<n;j++) if(types[j]==types[0]) return NULL;
     cap=Min((int64)262144,budget/(2*(int64)sizeof(GMiddle)));
+    /* Avoid allocating and clearing a full frontier for tiny inputs.
+     * Both radix arrays are write-before-read on the used prefix. */
+    if(in->n<256) cap=Min(cap,Max(1024,in->n*64));
     counts=gxnew(int64,in->n);
-    items=gxnew(GMiddle,cap);
-    tmp=gxnew(GMiddle,cap);
+    items=palloc(sizeof(GMiddle)*cap);
+    tmp=palloc(sizeof(GMiddle)*cap);
     prefix=gx_trail_open(q->db,1,types,dirs);
     suffix=gx_trail_open(q->db,n-1,types+1,dirs+1);
     for(int i=0;i<in->n;i++){
