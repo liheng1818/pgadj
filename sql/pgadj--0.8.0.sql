@@ -217,6 +217,12 @@ CREATE FUNCTION pgadj.bfs_candidates(g text,vid bigint,max_depth int,direction t
     targets bigint[],k int) RETURNS TABLE(neighbor bigint,distance int)
 AS 'MODULE_PATHNAME','pgadj_bfs_candidates' LANGUAGE C VOLATILE;
 
+-- Explicit strategy controls for diagnostics. Results within a layer
+-- have no guaranteed order. Use ORDER BY for stable tie-breaking.
+CREATE FUNCTION pgadj.bfs_candidates(g text,vid bigint,max_depth int,direction text,kind int,
+    targets bigint[],k int,strategy text) RETURNS TABLE(neighbor bigint,distance int)
+AS 'MODULE_PATHNAME','pgadj_bfs_candidates' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
 

@@ -827,6 +827,53 @@ pgadj_expand_project(PG_FUNCTION_ARGS)
 }
 
 
+/* Meet in the last hop. The forward search has already discovered and
+ * checked every vertex at distances 0..limit-1. A still-unseen target
+ * has distance exactly limit iff its reverse adjacency touches that set.
+ * Do not mark a hit in 'seen': a later target cannot use another hit as
+ * an extra hop. 'wanted' also de-duplicates the original input array. */
+static void
+meet_targets(Reader *r,ReturnSetInfo *rs,Iter *it,int type,int dir,int limit,
+             ArrayType *set,unsigned char *wanted,const unsigned char *seen)
+{
+    int count=array_length_1d(set,INT8OID);
+    const int64 *ids=(const int64 *)ARR_DATA_PTR(set);
+    int j;
+    it->dir=dir==2 ? 2 : 1-dir;
+    /* advance() consumes fully decoded Adj records, never packed batches. */
+    r->stats.key_batches=false;
+    it->valid=false;
+    r->stats.filter_dir=it->dir;
+    for(j=0;j<count;j++){
+        uint64 vid=ids[j];
+        unsigned char mask=1u<<(vid%8);
+        Route route;
+        CHECK_FOR_INTERRUPTS();
+        if(vid>r->meta.marker || !(wanted[vid/8]&mask) || (seen[vid/8]&mask)) continue;
+        wanted[vid/8]&=~mask;
+        if(!lookup_route(r->node,&r->meta,&r->vertices,vid,&route)) continue;
+        it->vid=vid;
+        r->stats.reverse_probes++;
+        stream_init(&it->stream,&r->xd,&r->ds,vid,&route,type,it->dir,&r->stats);
+        while(advance(it)){
+            uint64 id=it->item.neighbor;
+            if(!id || id>r->meta.marker) GUARD_ERROR("invalid reverse endpoint");
+            r->stats.reverse_edges++;
+            if(seen[id/8]&(1u<<(id%8))){
+                Datum d[]={Int64GetDatum(vid),Int32GetDatum(limit)};
+                bool null[]={false,false};
+                tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+                r->stats.rows++;
+                r->stats.reverse_hits++;
+                break;
+            }
+        }
+        stream_free(&it->stream);
+    }
+    r->stats.final_depth=limit;
+}
+
+
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
@@ -838,11 +885,13 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
     int depth,limit,dir,type;
     LiveMap map={0};
     bool combined=PG_NARGS()==9;
-    bool texts=!narrow && PG_NARGS()==8;
+    bool texts=!candidates && !narrow && PG_NARGS()==8;
     Projection project={0};
     VertexRoot single;
     unsigned char *wanted=NULL;
     uint64 stop_after=0;
+    ArrayType *set=NULL;
+    bool allow_meet=false,force_meet=false;
     bool projected=narrow || (!candidates && PG_NARGS()==7);
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
@@ -891,6 +940,15 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
     }
     if(candidates && (PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_GETARG_INT32(6)<=0))
         GUARD_ERROR("expected candidate VIDs and positive distance cutoff count");
+    if(candidates && PG_NARGS()==8){
+        char *strategy;
+        if(PG_ARGISNULL(7)) GUARD_ERROR("null candidate strategy");
+        strategy=text_to_cstring(PG_GETARG_TEXT_PP(7));
+        force_meet=!strcmp(strategy,"meet");
+        allow_meet=force_meet || !strcmp(strategy,"auto");
+        if(!allow_meet && strcmp(strategy,"forward"))
+            GUARD_ERROR("unknown candidate strategy");
+    }
     /* Edge predicate positions refer to the original signature. */
     if(narrow) projected=project.inline_only;
     (void)node_last(r.meta.flags,PG_GETARG_INT64(1));
@@ -905,10 +963,12 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                   errmsg("pgadj: BFS queue and visited set exceed work_mem or memory allocation limit")));
     if(candidates){
-        ArrayType *set=PG_GETARG_ARRAYTYPE_P(5);
-        int count=array_length_1d(set,INT8OID);
-        const int64 *ids=(const int64 *)ARR_DATA_PTR(set);
+        int count;
+        const int64 *ids;
         int j;
+        set=PG_GETARG_ARRAYTYPE_P(5);
+        count=array_length_1d(set,INT8OID);
+        ids=(const int64 *)ARR_DATA_PTR(set);
         if(n*sizeof(uint64)+2*(n/8+1)>limit_bytes)
             ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                            errmsg("pgadj: candidate bitmap exceeds BFS work_mem")));
@@ -941,7 +1001,7 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
     r.stats.filter_dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 start_of_layer=head,end=tail;
-        bool batched,emitted=false;
+        bool batched,emitted=false,meet=false;
         Size budget=limit_bytes-(n*sizeof(uint64)+n/8+1);
         /* Filter output only, never transit vertices. Stop before expanding
          * the first sufficient layer, retaining every tie for SQL ORDER BY. */
@@ -952,6 +1012,19 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
                 if(!(j%4096)) CHECK_FOR_INTERRUPTS();
                 if(wanted[id/8]&(1u<<(id%8))) hits++;
                 if(hits>=stop_after){limit=depth;break;}
+            }
+            if(allow_meet && depth+1==limit){
+                uint64 left=r.stats.candidate_count-hits;
+                /* Conservative margin for random target reads. Duplicate-heavy
+                 * inputs can make a second pass over the array expensive. */
+                uint64 items=ArrayGetNItems(ARR_NDIM(set),ARR_DIMS(set));
+                r.stats.meet_frontier=end-head;
+                r.stats.meet_remaining=left;
+                meet=force_meet || (left*4+8<end-head && items<=64*(end-head));
+                if(meet){
+                    limit=depth;
+                    r.stats.meet_used=true;
+                }
             }
         }
         r.stats.final_depth=depth;
@@ -1052,6 +1125,8 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
             }
             stream_free(&it->stream);
         }
+        if(meet)
+            meet_targets(&r,rs,it,type,dir,depth+1,set,wanted,seen);
         if(r.vertices.layer_roots){
             pfree(r.vertices.layer_roots);
             r.vertices.layer_roots=NULL;
@@ -1101,6 +1176,9 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"vertex_text_rows\":" UINT64_FORMAT
            ",\"heap_batches\":" UINT64_FORMAT ",\"heap_groups\":" UINT64_FORMAT
            ",\"heap_batch_rows\":" UINT64_FORMAT
+           ",\"meet_used\":%s,\"reverse_probes\":" UINT64_FORMAT
+           ",\"reverse_edges\":" UINT64_FORMAT ",\"reverse_hits\":" UINT64_FORMAT
+           ",\"meet_frontier\":" UINT64_FORMAT ",\"meet_remaining\":" UINT64_FORMAT
            ",\"candidate_count\":" UINT64_FORMAT ",\"final_depth\":" UINT64_FORMAT
            ",\"direct_rows\":" UINT64_FORMAT ",\"decision_rows\":" UINT64_FORMAT
            ",\"decision_pages\":" UINT64_FORMAT ",\"sparse_chunks\":" UINT64_FORMAT
@@ -1109,6 +1187,8 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
            last.text_rows,last.heap_batches,last.heap_groups,last.heap_batch_rows,
+           last.meet_used ? "true":"false",last.reverse_probes,last.reverse_edges,
+           last.reverse_hits,last.meet_frontier,last.meet_remaining,
            last.candidate_count,last.final_depth,
            last.direct_rows,last.decision_rows,last.decision_pages,last.sparse_chunks,
            last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
