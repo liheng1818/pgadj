@@ -163,13 +163,14 @@ node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
 }
 
 void
-adj_pack(char *q,int layout,const Adj *e)
+adj_pack(char *q,const GraphHeader *meta,const Adj *e)
 {
-    unsigned k=layouts[layout].key_width;
+    unsigned k=layouts[meta->flags].key_width;
     put_id(q,k,e->neighbor);
     put_id(q+k,k,e->eid);
     memcpy(q+2*k,&e->root,6);
     s16(q+2*k+6,e->td);
+    if(covered(meta,e->td)) memcpy(q+2*k+8,&e->prop,8);
 }
 
 static inline void
@@ -189,28 +190,33 @@ void
 adj_unpack(const char *q,int layout,uint64 maxvid,Adj *e)
 {
     unpack_key(q,layout,layouts[layout].key_width,maxvid,e);
+    e->prop=PROP_ESCAPE;
 }
 
 /* A validated group is contiguous. Specialize the fixed-width decoder
  * once per run, keeping the exact root, VID, EID and sort checks. */
 static inline void
 unpack_run(const char *q,int layout,unsigned k,uint64 maxvid,
-           unsigned td,unsigned n,Adj *out)
+           unsigned td,unsigned n,unsigned stride,Adj *out)
 {
     unsigned i;
-    for(i=0;i<n;i++,q+=2*k+8){
+    for(i=0;i<n;i++,q+=stride){
         Adj *a=out+i;
         unpack_key(q,layout,k,maxvid,a);
+        if(stride>2*k+8) memcpy(&a->prop,q+2*k+8,8);
+        else a->prop=PROP_ESCAPE;
         if(a->td!=td || (i && (a-1)->neighbor>=a->neighbor && adj_cmp(a-1,a)>=0))
             GUARD_ERROR("bad adjacency payload or order");
     }
 }
 
 void
-adj_unpack_group(const char *q,int layout,uint64 maxvid,unsigned td,unsigned n,Adj *out)
+adj_unpack_group(const char *q,int layout,uint64 maxvid,unsigned td,unsigned n,unsigned stride,Adj *out)
 {
-    if(layout==C32) unpack_run(q,C32,4,maxvid,td,n,out);
-    else if(layout==W64) unpack_run(q,W64,8,maxvid,td,n,out);
+    if(layout==C32 && stride==16) unpack_run(q,C32,4,maxvid,td,n,16,out);
+    else if(layout==C32 && stride==24) unpack_run(q,C32,4,maxvid,td,n,24,out);
+    else if(layout==W64 && stride==24) unpack_run(q,W64,8,maxvid,td,n,24,out);
+    else if(layout==W64 && stride==32) unpack_run(q,W64,8,maxvid,td,n,32,out);
     else GUARD_ERROR("unknown RXD layout");
 }
 
@@ -237,7 +243,7 @@ decode(Page p,Address a,int layout,Record *rec)
     static const char zero[104]={0};
     const GraphLayout *l=&layouts[layout];
     const char *r=(const char *)p+a.off;
-    unsigned i;
+    unsigned pos=X1_BYTES;
     if(!(((unsigned char *)p)[MAP_POS+a.slot/8] & (1u<<(a.slot%8)))){
         if(memcmp(r,zero,l->node_width)) GUARD_ERROR("nonzero data in empty slot");
         return false;
@@ -255,15 +261,23 @@ decode(Page p,Address a,int layout,Record *rec)
             GUARD_ERROR("invalid or unsorted Inline entry");
         return true;
     }
-    for(i=0;i<INLINE_MAX;i++){
-        const char *q=r+X1_BYTES+i*l->edge_width;
-        Adj *e=&rec->route.in[i];
-        if(!memcmp(q,zero,l->edge_width)) continue;
+    /* A mixed Inline tail is packed, without inter-record padding. */
+    while(pos+l->edge_width<=l->node_width){
+        const char *q=r+pos;
+        Adj *e=&rec->route.in[rec->route.n];
+        if(!memcmp(q,zero,l->edge_width)) break;
         adj_unpack(q,layout,header(p)->marker,e);
-        if(rec->route.n!=i || (i && adj_cmp(e-1,e)>=0))
+        pos+=l->edge_width;
+        if(covered(header(p),e->td)){
+            if(pos+8>l->node_width) GUARD_ERROR("short Inline property");
+            memcpy(&e->prop,r+pos,8);
+            pos+=8;
+        }
+        if(rec->route.n && adj_cmp(e-1,e)>=0)
             GUARD_ERROR("invalid or unsorted Inline entry");
         rec->route.n++;
     }
+    if(memcmp(r+pos,zero,l->node_width-pos)) GUARD_ERROR("nonzero Inline padding");
     return true;
 }
 
@@ -298,10 +312,15 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry)
         ((unsigned char *)p)[MAP_POS+a.slot/8]|=1u<<(a.slot%8);
         header(p)->count++;
     }else{
-        unsigned j;
+        unsigned j,pos=X1_BYTES;
         set_ref(r+16,entry->xd);
         set_ref(r+24,entry->dense);
-        for(j=0;j<entry->n;j++) adj_pack(r+X1_BYTES+j*l->edge_width,layout,&entry->in[j]);
+        for(j=0;j<entry->n;j++){
+            unsigned width=edge_stride(&ctx->meta,entry->in[j].td);
+            if(pos+width>l->node_width) GUARD_ERROR("Inline tail overflow");
+            adj_pack(r+pos,&ctx->meta,&entry->in[j]);
+            pos+=width;
+        }
     }
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
@@ -337,7 +356,8 @@ visit_root(Relation index,ItemPointer tid,Datum *v,bool *nulls,bool live,void *a
         check_id(ctx->meta.flags,dst);
         check_id(ctx->meta.flags,eid);
         if(type<1 || type>32767) GUARD_ERROR("type_id must be 1..32767");
-        edge=(Adj){dst,eid,*tid,type<<1};
+        edge=(Adj){dst,eid,*tid,type<<1,PROP_ESCAPE};
+        if(covered(&ctx->meta,edge.td) && !nulls[4]) edge.prop=DatumGetInt64(v[4]);
         edge_sort_put(ctx->sort,src,&edge);
         edge.neighbor=src;
         edge.td|=1;
@@ -397,6 +417,9 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
     if(ctx.store->rd_createSubid==InvalidSubTransactionId || ctx.meta.flags!=layout ||
        ctx.meta.nentries!=vertex || (role==VERTEX_BIND && RelationGetRelid(t)!=vertex))
         GUARD_ERROR("expected a fresh Node Store bound to this vertex heap");
+    if(role==EDGE_BIND && (info->ii_NumIndexAttrs!=4+(coverage(&ctx.meta)!=0) ||
+       (coverage(&ctx.meta) && info->ii_IndexAttrNumbers[4]!=(coverage(&ctx.meta)>>16))))
+        GUARD_ERROR("edge include does not match node layout");
     if(role==VERTEX_BIND) allocate_nodes(&ctx);
     else{
         pool_open(&sparse,xd,RXD,&ctx.meta,true);

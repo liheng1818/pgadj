@@ -18,6 +18,7 @@ typedef struct BuildToken {
     const char *name;
     bool used;
     int layout;
+    uint32 cover;
     int64 maxvid;
     Oid node,vertex,xd,dense;
 } BuildToken;
@@ -37,7 +38,9 @@ build(Relation t,Relation i,IndexInfo *info)
     if(!active || active->used || RelationGetRelid(t)!=active->heap ||
        strcmp(RelationGetRelationName(i),active->name) || info->ii_Concurrent ||
        info->ii_Predicate || info->ii_Expressions ||
-       info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2:4))
+       info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2:4+(active->cover!=0)) ||
+       (active->role==EDGE_BIND && active->cover &&
+        info->ii_IndexAttrNumbers[4]!=(active->cover>>16)))
         GUARD_ERROR("build or REINDEX requires coordinated graph rebuild");
     active->used=true;
     if(active->layout)
@@ -45,7 +48,7 @@ build(Relation t,Relation i,IndexInfo *info)
                                            active->role,active->layout,active->vertex,active->xd,active->dense,&roots);
     else
         out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
-    graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots,active->layout,active->maxvid);
+    graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots,active->layout,active->maxvid,active->cover);
     out->index_tuples=0; /* no planner paths yet */
     return out;
 }
@@ -81,6 +84,7 @@ pgadj_bind_handler(PG_FUNCTION_ARGS)
     IndexAmRoutine *am=makeNode(IndexAmRoutine);
     am->amstrategies=1;
     am->amcanmulticol=true;
+    am->amcaninclude=true;
     am->ambuild=build;
     am->ambuildempty=deny_empty;
     am->aminsert=deny_insert;
@@ -109,7 +113,8 @@ pgadj_make_binding(PG_FUNCTION_ARGS)
     tok.vertex=PG_GETARG_OID(7);
     tok.xd=PG_GETARG_OID(8);
     tok.dense=PG_GETARG_OID(9);
-    if(tok.layout<CONTROL || tok.layout>W64 || active || (tok.role!=VERTEX_BIND && tok.role!=EDGE_BIND) ||
+    tok.cover=PG_GETARG_INT32(10);
+    if(!valid_cover(tok.cover) || (!tok.layout && tok.cover) || tok.layout<CONTROL || tok.layout>W64 || active || (tok.role!=VERTEX_BIND && tok.role!=EDGE_BIND) ||
        tok.gen<=0 || tok.graph<=0)
         GUARD_ERROR("invalid build request");
     ns=get_rel_namespace(tok.heap);
@@ -118,6 +123,11 @@ pgadj_make_binding(PG_FUNCTION_ARGS)
     q=psprintf("CREATE INDEX %s ON %s USING pgadj_bind (%s)",tok.name,
                quote_qualified_identifier(get_namespace_name(ns),get_rel_name(tok.heap)),
                tok.role==VERTEX_BIND?"vid,label_id":"src,dst,eid,type_id");
+    if(tok.role==EDGE_BIND && tok.cover){
+        AttrNumber attr=tok.cover>>16;
+        if(get_atttype(tok.heap,attr)!=INT8OID) GUARD_ERROR("expected bigint edge property");
+        q=psprintf("%s INCLUDE (%s)",q,quote_identifier(get_attname(tok.heap,attr,false)));
+    }
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot enter SPI");
     PG_TRY();
     {

@@ -13,7 +13,12 @@ typedef struct Adj {
     uint64 neighbor,eid;
     ItemPointerData root;
     uint16 td;
+    /* All int8 values are legal. The escape asks the reader to fetch the
+     * heap value, so a true INT64_MIN and a SQL NULL remain distinct. */
+    int64 prop;
 } Adj;
+#define PROP_ESCAPE PG_INT64_MIN
+#define GROUP_CAP(h,td) ((BLCKSZ-GRAPH_HEADER_BYTES)/edge_stride((h),(td)))
 typedef struct GraphRef {
     uint32 block;
     uint16 slot,gen;
@@ -38,7 +43,7 @@ static inline void s16(char *p,uint16 x){memcpy(p,&x,2);}
 static inline void s32(char *p,uint32 x){memcpy(p,&x,4);}
 static inline void s64(char *p,uint64 x){memcpy(p,&x,8);}
 extern int adj_cmp(Adj *,Adj *);
-extern void adj_pack(char *,int,const Adj *);
+extern void adj_pack(char *,const GraphHeader *,const Adj *);
 extern void adj_unpack(const char *,int,uint64,Adj *);
 extern unsigned pool_width(unsigned used);
 extern void pool_open(Pool *,Oid,int,GraphHeader *,bool);
@@ -47,7 +52,7 @@ extern void pool_retire(Pool *,GraphRef,uint64);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
 /* The returned RXD cell is valid only under the caller's shared buffer lock. */
 extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);
-extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,Adj *);
+extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,unsigned,Adj *);
 #define DIR_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/24)
 #define ROOT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/8)
 #define BRANCH_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/(layouts[l].edge_width+8))

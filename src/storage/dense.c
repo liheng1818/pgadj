@@ -58,7 +58,8 @@ upper(Pool *ds,BlockNumber child,uint64 vid,unsigned td,unsigned level,char *out
     GraphHeader *h=header(p);
     unsigned width=layouts[h->flags].edge_width;
     if(LEVEL(h)!=level) GUARD_ERROR("unexpected child height");
-    memcpy(out,PAYLOAD(p)+(h->count-1)*(width+(level ? 8 : 0)),width);
+    /* Separators remain key-only regardless of the child leaf payload. */
+    memcpy(out,PAYLOAD(p)+(h->count-1)*(level ? width+8 : edge_stride(h,td)),width);
     s32(out+width,child);
     s32(out+width+4,0);
     UnlockReleaseBuffer(b);
@@ -68,7 +69,8 @@ DenseGroup
 dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill)
 {
     unsigned l=ds->meta.flags,w=layouts[l].edge_width;
-    unsigned cap=LEAF_CAP(l),goal=cap*fill/100;
+    unsigned stride=edge_stride(&ds->meta,td);
+    unsigned cap=BODY/stride,goal=cap*fill/100;
     /* Balance the tail without producing an under-half-full non-root
      * leaf when the requested target is low and there are few pages. */
     uint64 np=n<=cap ? 1 : Min(1+(n-1)/goal,n/(cap/2));
@@ -87,9 +89,9 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill)
             Adj a;
             run_take(run,&a,1);
             if(a.td!=td) GUARD_ERROR("misrouted Dense group");
-            adj_pack(payload+j*w,l,&a);
+            adj_pack(payload+j*stride,&ds->meta,&a);
         }
-        if(emit(ds,DLEAF_PAGE,vid,td,k,0,i+1<pages ? first+i+1 : 0,payload,k*w)!=first+i)
+        if(emit(ds,DLEAF_PAGE,vid,td,k,0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
             GUARD_ERROR("interleaved leaf build");
     }
     while(pages>1){
@@ -169,7 +171,7 @@ entries(Pool *ds,const char *data,unsigned n,unsigned prev,unsigned high,
         if(g.td<=prev || g.td<2 || g.td>65535 || !g.count || !g.first ||
            g.first>g.last || g.last>ds->meta.count || !g.root || g.root>ds->meta.count ||
            ((g.first==g.last) ? g.root!=g.first : g.root<=g.last) ||
-           g.count>(uint64)ds->meta.count*LEAF_CAP(ds->meta.flags))
+           g.count>(uint64)ds->meta.count*GROUP_CAP(&ds->meta,g.td))
             GUARD_ERROR("invalid Dense directory entry");
         prev=g.td;
         if(type && (g.td>>1)!=type) break;
@@ -252,9 +254,9 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
     Buffer b=group_page(ds,blk,v->vid,v->g->td);
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
-    unsigned depth=LEVEL(h),w=layouts[h->flags].edge_width,i,n=h->count;
+    unsigned depth=LEVEL(h),w=depth ? layouts[h->flags].edge_width : edge_stride(h,h->owner),i,n=h->count;
     BlockNumber next=NEXT(h);
-    if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : LEAF_CAP(h->flags))/2))
+    if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : GROUP_CAP(h,h->owner))/2))
         GUARD_ERROR("invalid Dense child depth or occupancy");
     memcpy(payload,PAYLOAD(p),n*(w+(depth ? 8 : 0)));
     UnlockReleaseBuffer(b);
@@ -306,7 +308,7 @@ load_leaf(Stream *s,Buffer b)
     c->n=h->count;
     c->pos=0;
     c->next=NEXT(h);
-    adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,c->page);
+    adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,edge_stride(h,h->owner),c->page);
     UnlockReleaseBuffer(b);
     if(c->has_prev && adj_cmp(&c->prev,c->page)>=0) GUARD_ERROR("Dense sibling order mismatch");
     c->has_prev=true;

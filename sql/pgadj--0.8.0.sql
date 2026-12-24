@@ -1,4 +1,4 @@
--- pgadj stage E, frozen VM experiment. Run only on an isolated PostgreSQL 18 instance.
+-- pgadj stage G2, frozen edge coverage. Run only on an isolated PostgreSQL 18 instance.
 CREATE SCHEMA pgadj;
 REVOKE ALL ON SCHEMA pgadj FROM PUBLIC;
 CREATE FUNCTION pgadj.store_handler(internal) RETURNS table_am_handler
@@ -12,13 +12,13 @@ AS OPERATOR 1 pg_catalog.= (bigint,bigint);
 CREATE OPERATOR CLASS pgadj.int4_ops DEFAULT FOR TYPE integer USING pgadj_bind
 AS OPERATOR 1 pg_catalog.= (integer,integer);
 
-CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer,int,bigint,oid) RETURNS void
+CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer,int,bigint,oid,int DEFAULT 0) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_initialize' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj._link(oid,oid,oid) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_link' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint) RETURNS bigint
+CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint,int DEFAULT 0) RETURNS bigint
 AS 'MODULE_PATHNAME','pgadj_validate' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid,oid,oid) RETURNS oid
+CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid,oid,oid,int DEFAULT 0) RETURNS oid
 AS 'MODULE_PATHNAME','pgadj_make_binding' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj.address(bigint,text) RETURNS jsonb
 AS 'MODULE_PATHNAME','pgadj_address' LANGUAGE C STRICT IMMUTABLE;
@@ -34,7 +34,8 @@ CREATE TABLE pgadj.registry(
  state text NOT NULL CHECK (state=CASE WHEN layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_D' END),
  v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
  vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
- file_ids oid[] NOT NULL, signature text NOT NULL
+ file_ids oid[] NOT NULL, signature text NOT NULL,
+ cover int NOT NULL DEFAULT 0 CHECK(cover=0 OR (cover>>16 BETWEEN 1 AND 1600 AND (cover&65535) BETWEEN 1 AND 32767))
 );
 REVOKE ALL ON TABLE pgadj.registry FROM PUBLIC;
 
@@ -92,8 +93,8 @@ BEGIN
  AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
  IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
  IF check_indexes THEN
- PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
- PERFORM pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
+ PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover);
+ PERFORM pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid,r.cover);
  END IF;
  IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
     RAISE EXCEPTION 'pgadj: physical file identity changed' USING ERRCODE='55000';
@@ -110,11 +111,11 @@ BEGIN
    IF r.layout=0 THEN RAISE EXCEPTION 'pgadj: control-only graph' USING ERRCODE='55000'; END IF;
    RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid,r.rxd,r.dense,filter_type,filter_dir);
  END IF;
- vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid);
- ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid);
- PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid);
- PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid);
- IF pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid,r.layout,r.maxvid) <>
+ vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover);
+ ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid,r.cover);
+ PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid,r.cover);
+ PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid,r.cover);
+ IF pgadj._validate(r.node,r.graph_id,r.generation,1,0::oid,r.layout,r.maxvid,r.cover) <>
     (CASE WHEN r.layout>0 THEN r.v::bigint ELSE 0 END) THEN
    RAISE EXCEPTION 'pgadj: wrong vertex owner' USING ERRCODE='55000';
  END IF;
@@ -122,7 +123,10 @@ BEGIN
     'state',r.state,'build_vertex_roots',vc,'build_edge_roots',ec,
     'layout',CASE WHEN r.layout=2 THEN 'W64' ELSE 'C32' END,
     'max_vid',r.maxvid,'node_bytes',CASE WHEN r.layout=2 THEN 104 ELSE 80 END,
-    'edge_bytes',CASE WHEN r.layout=2 THEN 24 ELSE 16 END,'coverage',false,
+    'edge_bytes',CASE WHEN r.layout=2 THEN 24 ELSE 16 END,'coverage',r.cover<>0,
+    'cover_type',nullif(r.cover&65535,0),
+    'cover_column',(SELECT attname FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0),
+    'covered_edge_bytes',CASE WHEN r.cover=0 THEN NULL WHEN r.layout=2 THEN 32 ELSE 24 END,
     'node',r.node::bigint,'rxd',r.rxd::bigint,'dense',r.dense::bigint);
 END $$;
 
@@ -152,6 +156,18 @@ CREATE FUNCTION pgadj.walk_into(g text,vid bigint,target bigint,direction text D
 RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text)
 AS 'MODULE_PATHNAME','pgadj_walk_into' LANGUAGE C VOLATILE;
 
+-- Return the bound bigint column for every requested type. Types outside
+-- the INCLUDE policy retain compact keys and fetch the visible heap tuple.
+CREATE FUNCTION pgadj.walk_property(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,edge_value bigint)
+AS 'MODULE_PATHNAME','pgadj_walk_property' LANGUAGE C VOLATILE;
+CREATE FUNCTION pgadj.walk_property_into(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,eid bigint,type_id int,dir text,edge_value bigint)
+AS 'MODULE_PATHNAME','pgadj_walk_property_into' LANGUAGE C VOLATILE;
+CREATE FUNCTION pgadj.bfs_min(g text,vid bigint,max_depth int,direction text,kind int,min_value bigint)
+RETURNS TABLE(neighbor bigint,distance int)
+AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.degree(g text,vid bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS bigint AS 'MODULE_PATHNAME','pgadj_degree' LANGUAGE C VOLATILE;
 
@@ -172,9 +188,9 @@ CREATE FUNCTION pgadj.dense_info(g text,vid bigint,kind int DEFAULT NULL) RETURN
 AS 'MODULE_PATHNAME','pgadj_dense_info' LANGUAGE C VOLATILE;
 
 
-CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text) RETURNS jsonb
+CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
-DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint;
+DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint; att int;
 BEGIN
  IF NOT current_setting('is_superuser')::boolean THEN RAISE EXCEPTION 'pgadj administrator required'; END IF;
  IF g IS NULL OR g='' OR h1 IS NULL OR h2 IS NULL THEN RAISE EXCEPTION 'invalid graph'; END IF;
@@ -191,6 +207,19 @@ BEGIN
  r.generation:=nextval('pgadj.ids'); r.v:=h1; r.e:=h2;
  r.layout:=CASE fmt WHEN 'A' THEN 0 WHEN 'C32' THEN 1 WHEN 'W64' THEN 2 ELSE -1 END;
  IF r.layout<0 THEN RAISE EXCEPTION 'invalid layout' USING ERRCODE='22023'; END IF;
+ r.cover:=0;
+ IF edge_type IS DISTINCT FROM 0 OR edge_property IS NOT NULL THEN
+   IF edge_type IS NULL OR edge_type NOT BETWEEN 1 AND 32767 OR edge_property IS NULL OR
+      edge_property IN ('src','dst','eid','type_id') OR r.layout=0 THEN
+     RAISE EXCEPTION 'pgadj: expected an edge type and one non-key bigint column' USING ERRCODE='22023';
+   END IF;
+   SELECT attnum INTO att FROM pg_attribute WHERE attrelid=h2 AND attnum>0 AND NOT attisdropped
+       AND attname::text=edge_property AND atttypid='int8'::regtype AND attgenerated<>'v';
+   IF att IS NULL THEN
+     RAISE EXCEPTION 'pgadj: missing or invalid stored bigint edge property' USING ERRCODE='22023';
+   END IF;
+   r.cover:=(att<<16) | edge_type;
+ END IF;
  r.maxvid:=0;
  r.state:=CASE WHEN r.layout=0 THEN 'FROZEN_A' ELSE 'FROZEN_D' END;
  IF r.layout>0 THEN
@@ -222,14 +251,14 @@ BEGIN
    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER pgadj_no_truncate',q);
    obj:=q::regclass;
    PERFORM pgadj._initialize(obj,r.graph_id,r.generation,i,r.layout,r.maxvid,
-      CASE WHEN r.layout=0 THEN 0::oid ELSE h1 END);
+      CASE WHEN r.layout=0 THEN 0::oid ELSE h1 END,r.cover);
    st:=array_append(st,obj);
  END LOOP;
  r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
  IF r.layout>0 THEN
-    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense);
-    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense);
-    IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid)<>vc THEN
+    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover);
+    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover);
+    IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid,r.cover)<>vc THEN
        RAISE EXCEPTION 'vertex snapshot changed during build' USING ERRCODE='55000';
     END IF;
  END IF;
@@ -245,6 +274,11 @@ END $$;
 CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass,fmt text DEFAULT 'C32') RETURNS jsonb
 LANGUAGE sql VOLATILE STRICT SET search_path=pg_catalog,pgadj AS $$
  SELECT pgadj._build(g,v::oid,e::oid,NULL,fmt)
+$$;
+
+CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass,fmt text,edge_type int,edge_property text)
+RETURNS jsonb LANGUAGE sql VOLATILE SET search_path=pg_catalog,pgadj AS $$
+ SELECT pgadj._build(g,v::oid,e::oid,NULL,fmt,edge_type,edge_property)
 $$;
 
 CREATE FUNCTION pgadj.drop_graph_index(g text) RETURNS void
@@ -269,7 +303,8 @@ BEGIN
  SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
  PERFORM pgadj.drop_graph_index(g);
  IF r.layout>0 AND fmt='A' THEN RAISE EXCEPTION 'cannot discard the Node Store' USING ERRCODE='55000'; END IF;
- RETURN pgadj._build(g,r.v,r.e,r.graph_id,coalesce(fmt,(ARRAY['A','C32','W64'])[r.layout+1]));
+ RETURN pgadj._build(g,r.v,r.e,r.graph_id,coalesce(fmt,(ARRAY['A','C32','W64'])[r.layout+1]),
+     r.cover&65535,(SELECT attname::text FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0));
 END $$;
 
 -- Reject deletion of any live member, including indirect CASCADE targets.

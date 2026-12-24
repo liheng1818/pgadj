@@ -57,7 +57,28 @@ static inline GraphHeader *header(Page p) {
 }
 
 extern const GraphLayout layouts[3];
-extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid);
+
+/* Coverage word: the high half is the edge heap attnum and the low half
+ * is the (undirected) relationship type. Zero keeps the F3 byte format.
+ * Persist it both in the layout descriptor and the versioned page tag. */
+#define G2_TAG 0xa0000000U
+#define COVER_MASK 0x0fffffffU
+static inline bool valid_cover(uint32 c) {
+    return !c || ((c>>16)>0 && (c>>16)<=1600 && (c&65535)>0 && (c&65535)<=32767);
+}
+static inline uint32 page_tag(int layout,uint32 cover) {
+    return cover ? (G2_TAG|cover) : (layout ? 0x080d0001U : 0x080a0001U);
+}
+static inline uint32 coverage(const GraphHeader *h) {
+    return (h->stage & ~COVER_MASK)==G2_TAG ? h->stage & COVER_MASK : 0;
+}
+static inline bool covered(const GraphHeader *h,unsigned td) {
+    return (td>>1)!=0 && (td>>1)==(coverage(h)&65535);
+}
+static inline unsigned edge_stride(const GraphHeader *h,unsigned td) {
+    return layouts[h->flags].edge_width+(covered(h,td) ? 8 : 0);
+}
+extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover);
 extern void write_page(Relation r,BlockNumber blk,const GraphHeader *h);
 extern GraphHeader check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner);
 extern Relation open_part(Oid id,int role,LOCKMODE mode);

@@ -14,7 +14,7 @@ typedef struct Group {
 void
 edge_sort_put(Tuplesortstate *sort,uint64 vid,Adj *e)
 {
-    union { uint64 align; char data[VARHDRSZ+32]; } key;
+    union { uint64 align; char data[VARHDRSZ+40]; } key;
     char *q=key.data+VARHDRSZ;
     SET_VARSIZE(key.data,sizeof(key.data));
     s64(q,pg_hton64(vid));
@@ -23,6 +23,7 @@ edge_sort_put(Tuplesortstate *sort,uint64 vid,Adj *e)
     s64(q+18,pg_hton64(e->eid));
     s32(q+26,pg_hton32(ItemPointerGetBlockNumber(&e->root)));
     s16(q+30,pg_hton16(ItemPointerGetOffsetNumber(&e->root)));
+    memcpy(q+32,&e->prop,8);
     tuplesort_putdatum(sort,PointerGetDatum(key.data),false);
 }
 
@@ -63,12 +64,16 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
             Run *run,Group *g,unsigned ng,int fill)
 {
     Route route={0};
-    unsigned l=xd->meta.flags,stride=layouts[l].edge_width;
+    unsigned l=xd->meta.flags;
     unsigned i,j,nw=0,dirs=0,pos,si=0,di=0;
-    uint64 used=16+8*ng+run->count*stride,rem=run->count;
+    uint64 used=16+8*ng,rem=run->count;
+    unsigned inline_bytes=3*layouts[l].edge_width;
+    bool fits;
     char slot[XD_BUDGET]={0};
     DenseGroup *groups=NULL;
-    if(run->count<=3){
+    for(i=0;i<ng;i++)
+        used+=g[i].n*edge_stride(&xd->meta,g[i].td);
+    if(used-16-8*ng<=inline_bytes){
         route.n=run->count;
         memcpy(route.in,run->rows,route.n*sizeof(Adj));
         publish(ctx,vid,&route);
@@ -79,7 +84,7 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
         for(i=0;i<ng;i=j){
             uint64 bytes=0;
             for(j=i;j<ng && (g[j].td>>1)==(g[i].td>>1);j++)
-                bytes+=8+g[j].n*stride;
+                bytes+=8+g[j].n*edge_stride(&xd->meta,g[j].td);
             weights[nw++]=(Weight){i,j,bytes};
         }
         qsort(weights,nw,sizeof(Weight),compare_weight);
@@ -95,15 +100,17 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
         groups=palloc(dirs*sizeof(DenseGroup));
     }
     pos=16+8*(ng-dirs);
+    fits=used-pos<=inline_bytes;
     rewind_run(run);
     for(i=0;i<ng;i++){
         if(g[i].dense){
             groups[di]=dense_build(ds,vid,g[i].td,run,g[i].n,fill);
             dense_verify(ds,vid,&groups[di++]);
-        }else if(rem<=3){
+        }else if(fits){
             run_take(run,route.in+route.n,g[i].n);
             route.n+=g[i].n;
         }else{
+            unsigned stride=edge_stride(&xd->meta,g[i].td);
             char *entry=slot+16+8*si++;
             s16(entry,g[i].td);
             s16(entry+2,pos);
@@ -112,13 +119,13 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
             for(j=0;j<g[i].n;j++){
                 Adj a;
                 run_take(run,&a,1);
-                adj_pack(slot+pos,l,&a);
+                adj_pack(slot+pos,&xd->meta,&a);
                 pos+=stride;
             }
         }
     }
     if(run->pos!=run->count || di!=dirs) GUARD_ERROR("incomplete owner build");
-    if(rem>3){
+    if(!fits){
         if(pos!=used || si!=ng-dirs) GUARD_ERROR("invalid RXD build length");
         s64(slot,vid);
         s16(slot+10,si);
@@ -139,7 +146,7 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
         while(stream_next(stream,&a)){
             Adj key;
             run_take(run,&key,1);
-            if(adj_cmp(&key,&a)) GUARD_ERROR("key differs before publication");
+            if(adj_cmp(&key,&a) || key.prop!=a.prop) GUARD_ERROR("key differs before publication");
         }
         if(run->pos!=run->count) GUARD_ERROR("incomplete adjacency before publication");
         stream_free(stream);
@@ -172,7 +179,7 @@ edge_sort_finish(Tuplesortstate *sort,Pool *xd,Pool *ds,PublishRoute publish,voi
         uint64 owner;
         Adj a={0};
         CHECK_FOR_INTERRUPTS();
-        if(null || VARSIZE_ANY_EXHDR(DatumGetPointer(d))!=32) GUARD_ERROR("invalid sorted key");
+        if(null || VARSIZE_ANY_EXHDR(DatumGetPointer(d))!=40) GUARD_ERROR("invalid sorted key");
         q=VARDATA_ANY(DatumGetPointer(d));
         owner=pg_ntoh64(g64(q));
         if(run.count && owner!=vid){
@@ -185,6 +192,7 @@ edge_sort_finish(Tuplesortstate *sort,Pool *xd,Pool *ds,PublishRoute publish,voi
         a.neighbor=pg_ntoh64(g64(q+10));
         a.eid=pg_ntoh64(g64(q+18));
         ItemPointerSet(&a.root,pg_ntoh32(g32(q+26)),pg_ntoh16(g16(q+30)));
+        memcpy(&a.prop,q+32,8);
         if(run.count && adj_cmp(&last,&a)>=0) GUARD_ERROR("duplicate or unsorted index root");
         if(!ng || last.td!=a.td){
             if(ng>=65534) GUARD_ERROR("excess relationship groups");
@@ -264,32 +272,34 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
         Buffer pin;
         unsigned width;
         const char *slot=pool_slot(xd,r->xd,vid,&pin,&width);
-        unsigned l=xd->meta.flags,stride=layouts[l].edge_width;
+        unsigned l=xd->meta.flags;
         unsigned used=g16(slot+14),ng=g16(slot+10),total=g16(slot+12);
-        unsigned pos=16+8*ng,prev=0,si=0;
+        unsigned pos=16+8*ng,prev=0,si=0,nitems=0;
 
         r->width=width;
         r->used=used;
         r->groups=ng;
-        if(r->n || total<=3 || !ng || pos>used || used>width ||
-           total>lengthof(s->sparse) || pool_width(used)!=width || pos+stride*total!=used)
+        if(r->n || !total || !ng || pos>used || used>width || used-pos<=3*layouts[l].edge_width ||
+           total>lengthof(s->sparse) || pool_width(used)!=width)
             GUARD_ERROR("invalid RXD length or group count");
         for(i=0;i<ng;i++){
             const char *h=slot+16+8*i;
             unsigned td=g16(h),count=g16(h+4);
-            if(td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=stride ||
+            unsigned stride=edge_stride(&xd->meta,td);
+            nitems+=count;
+            if(nitems>total || td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=stride ||
                count>(used-pos)/stride) GUARD_ERROR("invalid RXD group boundary or order");
             prev=td;
             while(si<s->ng && (s->groups[si].td>>1)<(td>>1)) si++;
             if(si<s->ng && (s->groups[si].td>>1)==(td>>1))
                 GUARD_ERROR("type shared between RXD and Dense");
             if(match(td,type,dir)){
-                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,s->sparse+s->ns);
+                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,stride,s->sparse+s->ns);
                 s->ns+=count;
             }
             pos+=stride*count;
         }
-        if(pos!=used) GUARD_ERROR("RXD payload size mismatch");
+        if(pos!=used || nitems!=total) GUARD_ERROR("RXD payload size mismatch");
         if(memcmp(slot+used,zero,width-used)) GUARD_ERROR("nonzero RXD padding");
         UnlockReleaseBuffer(pin);
     }

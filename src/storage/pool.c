@@ -26,7 +26,7 @@ pool_open(Pool *pool,Oid oid,int role,GraphHeader *node,bool writing)
     memset(pool,0,sizeof(*pool));
     pool->r=open_part(oid,role,writing ? AccessExclusiveLock : AccessShareLock);
     pool->meta=check_page(pool->r,0,node->graph,node->generation,role,InvalidOid);
-    if(pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
+    if(pool->meta.stage!=node->stage || pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
        pool->meta.creator_xid!=node->creator_xid ||
        pool->meta.count!=RelationGetNumberOfBlocks(pool->r)-1 ||
        (writing && (pool->r->rd_createSubid==InvalidSubTransactionId || pool->meta.count)))
@@ -60,7 +60,7 @@ pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
             return h->owner==1 && !dead && h->count<=(h->kind==DDIR_ROOT ? ROOT_CAP : DIR_CAP);
         if(h->owner<2 || h->owner>65535) return false;
         if(h->kind==DLEAF_PAGE)
-            return !level && h->count<=LEAF_CAP(m->flags) && (!next || (next>blk && next<=m->count));
+            return !level && h->count<=GROUP_CAP(m,h->owner) && (!next || (next>blk && next<=m->count));
         return !next && level>=1 && level<=8 && h->count>=2 && h->count<=BRANCH_CAP(m->flags);
     }
     if(h->kind!=(m->role==RXD ? RXD_PAGE : DDIR_PAGE) ||

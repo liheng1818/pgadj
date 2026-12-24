@@ -23,7 +23,7 @@ typedef struct Reader {
     Stats stats;
     struct IndexFetchTableData *scan;
     TupleTableSlot *slot;
-    AttrNumber keys[4];
+    AttrNumber keys[4],prop;
     HeapGate vertices,edges;
 } Reader;
 
@@ -34,7 +34,8 @@ typedef struct Iter {
     int dir;
     Adj item;
     ItemPointerData visible;
-    bool valid;
+    bool valid,prop_null;
+    int64 value;
 } Iter;
 
 static Stats last;
@@ -115,7 +116,7 @@ static void
 open_reader(Reader *r,Datum name,bool topology)
 {
     Oid arg=TEXTOID;
-    Datum cols[9];
+    Datum cols[10];
     const char *keys[]={"src","dst","eid","type_id"};
     int i;
     Snapshot snap=GetActiveSnapshot();
@@ -126,10 +127,10 @@ open_reader(Reader *r,Datum name,bool topology)
         ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                        errmsg("pgadj: frozen traversal requires a primary, non-serializable MVCC snapshot")));
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot enter SPI");
-    if(SPI_execute_with_args("SELECT node,graph_id,generation,v,e,layout,maxvid,rxd,dense "
+    if(SPI_execute_with_args("SELECT node,graph_id,generation,v,e,layout,maxvid,rxd,dense,cover "
                              "FROM pgadj._bound($1)",1,&arg,&name,NULL,false,1)!=SPI_OK_SELECT ||
        SPI_processed!=1) GUARD_ERROR("graph not found");
-    for(i=0;i<9;i++){
+    for(i=0;i<10;i++){
         bool null;
         cols[i]=SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,i+1,&null);
         if(null) GUARD_ERROR("incomplete graph binding");
@@ -150,7 +151,7 @@ open_reader(Reader *r,Datum name,bool topology)
     SPI_finish();
     r->node=open_part(DatumGetObjectId(cols[0]),NODE,AccessShareLock);
     r->meta=check_page(r->node,0,DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),NODE,InvalidOid);
-    if(!r->meta.flags || r->meta.flags!=DatumGetInt32(cols[5]) ||
+    if(!r->meta.flags || coverage(&r->meta)!=DatumGetInt32(cols[9]) || r->meta.flags!=DatumGetInt32(cols[5]) ||
        r->meta.nentries!=DatumGetObjectId(cols[3]) || r->meta.marker!=DatumGetInt64(cols[6]) ||
        RelationGetNumberOfBlocks(r->node)-1!=node_last(r->meta.flags,r->meta.marker))
         GUARD_ERROR("invalid or incomplete Node Store");
@@ -195,7 +196,7 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     relation_close(r->xd.r,NoLock);
     relation_close(r->node,NoLock);
     last=r->stats;
-    method=mode;
+    method=r->prop ? "edge_property" : mode;
     spilled=store && !tuplestore_in_memory(store);
     space_used=0;
     if(store) tuplestore_get_stats(store,&kind,&space_used);
@@ -238,9 +239,15 @@ edge_fetch(Iter *it,const Adj *a)
         if(null || (i==3 ? DatumGetInt32(d) : DatumGetInt64(d))!=expect[i])
             GUARD_ERROR("edge root key mismatch");
     }
+    if(r->prop){
+        Datum d=slot_getattr(r->slot,r->prop,&it->prop_null);
+        it->value=it->prop_null ? 0 : DatumGetInt64(d);
+    }
     ExecClearTuple(r->slot);
     r->stats.checks++;
 }
+
+static inline void edge_value(Iter *,const Adj *,EdgeMap *);
 
 static bool
 advance(Iter *it)
@@ -250,7 +257,9 @@ advance(Iter *it)
     while(stream_next(&it->stream,a)){
         if(((r->stats.checks+r->edges.hits)&1023)==0) CHECK_FOR_INTERRUPTS();
         if((a->td&1) && it->dir==2 && it->vid==a->neighbor) continue;
-        if(graph_vm_hit(&r->edges,&a->root))
+        if(r->prop)
+            edge_value(it,a,NULL);
+        else if(graph_vm_hit(&r->edges,&a->root))
             ItemPointerSetInvalid(&it->visible);
         else
             edge_fetch(it,a);
@@ -259,6 +268,34 @@ advance(Iter *it)
     }
     it->valid=false;
     return false;
+}
+
+/* Only the frozen binding can prove that the payload belongs to this
+ * root. A VM miss, a different type or an escape takes exactly one
+ * snapshot-aware heap path, projecting from the already verified slot. */
+static void
+require_property(Reader *r)
+{
+    AttrNumber a=coverage(&r->meta)>>16;
+    if(!a || a>RelationGetDescr(r->edge)->natts ||
+       TupleDescAttr(RelationGetDescr(r->edge),a-1)->attisdropped ||
+       TupleDescAttr(RelationGetDescr(r->edge),a-1)->atttypid!=INT8OID)
+        GUARD_ERROR("no bigint property bound to graph");
+    r->prop=a;
+}
+
+static inline void
+edge_value(Iter *it,const Adj *a,EdgeMap *map)
+{
+    Reader *r=it->reader;
+    if(a->prop==PROP_ESCAPE || !covered(&r->meta,a->td))
+        r->edges.fetches++;
+    else if(map ? edge_visible(&r->edges,map,&a->root) : graph_vm_hit(&r->edges,&a->root)){
+        it->value=a->prop;
+        it->prop_null=false;
+        return;
+    }
+    edge_fetch(it,a);
 }
 
 static int
@@ -282,7 +319,7 @@ reltype(FunctionCallInfo fcinfo,int arg)
 }
 
 static Datum
-expand(FunctionCallInfo fcinfo,bool into,bool exists,bool topology,bool count)
+expand(FunctionCallInfo fcinfo,bool into,bool exists,bool topology,bool count,bool property)
 {
     Reader r={0};
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
@@ -296,6 +333,7 @@ expand(FunctionCallInfo fcinfo,bool into,bool exists,bool topology,bool count)
     dir=direction(PG_GETARG_TEXT_PP(di));
     if(!exists && !count) InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),topology);
+    if(property) require_property(&r);
     it=iterator(&r,PG_GETARG_INT64(1),type,dir);
     if(into){
         int64 target=PG_GETARG_INT64(2);
@@ -314,7 +352,11 @@ expand(FunctionCallInfo fcinfo,bool into,bool exists,bool topology,bool count)
         if(count) continue;
         /* walk has exactly the first four columns. Its descriptor never
          * exposes an unverified root/visible TID. */
-        if(rs->setDesc->natts!=(topology ? 4 : 6)) GUARD_ERROR("wrong traversal row type");
+        if(property){
+            d[4]=Int64GetDatum(it->value);
+            null[4]=it->prop_null;
+        }
+        if(rs->setDesc->natts!=(property ? 5 : topology ? 4 : 6)) GUARD_ERROR("wrong traversal row type");
         tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
     }
     stream_free(&it->stream);
@@ -326,17 +368,21 @@ expand(FunctionCallInfo fcinfo,bool into,bool exists,bool topology,bool count)
 }
 
 PG_FUNCTION_INFO_V1(pgadj_expand);
-Datum pgadj_expand(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,false,false);}
+Datum pgadj_expand(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,false,false,false);}
 PG_FUNCTION_INFO_V1(pgadj_expand_into);
-Datum pgadj_expand_into(PG_FUNCTION_ARGS){return expand(fcinfo,true,false,false,false);}
+Datum pgadj_expand_into(PG_FUNCTION_ARGS){return expand(fcinfo,true,false,false,false,false);}
 PG_FUNCTION_INFO_V1(pgadj_has_edge);
-Datum pgadj_has_edge(PG_FUNCTION_ARGS){return expand(fcinfo,true,true,true,false);}
+Datum pgadj_has_edge(PG_FUNCTION_ARGS){return expand(fcinfo,true,true,true,false,false);}
 PG_FUNCTION_INFO_V1(pgadj_walk);
-Datum pgadj_walk(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,true,false);}
+Datum pgadj_walk(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,true,false,false);}
 PG_FUNCTION_INFO_V1(pgadj_walk_into);
-Datum pgadj_walk_into(PG_FUNCTION_ARGS){return expand(fcinfo,true,false,true,false);}
+Datum pgadj_walk_into(PG_FUNCTION_ARGS){return expand(fcinfo,true,false,true,false,false);}
+PG_FUNCTION_INFO_V1(pgadj_walk_property);
+Datum pgadj_walk_property(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,true,false,true);}
+PG_FUNCTION_INFO_V1(pgadj_walk_property_into);
+Datum pgadj_walk_property_into(PG_FUNCTION_ARGS){return expand(fcinfo,true,false,true,false,true);}
 PG_FUNCTION_INFO_V1(pgadj_degree);
-Datum pgadj_degree(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,true,true);}
+Datum pgadj_degree(PG_FUNCTION_ARGS){return expand(fcinfo,false,false,true,true,false);}
 
 static uint64
 physical(Iter *it)
@@ -417,6 +463,8 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     EdgeMap map={0};
+    bool filtered=PG_NARGS()==6;
+    int64 min_value=0;
     uint64 start,n,limit_bytes,*queue,head=0,tail=0;
     unsigned char *seen;
     Iter *it;
@@ -430,6 +478,12 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     type=reltype(fcinfo,4);
     InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),true);
+    if(filtered){
+        if(PG_ARGISNULL(5)) ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                                        errmsg("pgadj: null property lower bound")));
+        require_property(&r);
+        min_value=PG_GETARG_INT64(5);
+    }
     (void)node_last(r.meta.flags,PG_GETARG_INT64(1));
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
@@ -482,7 +536,10 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                     uint64 id=a->neighbor;
                     unsigned char mask=1u<<(id%8);
                     if(dir==2 && (a->td&1) && vid==id) continue;
-                    if(!edge_visible(&r.edges,&map,&a->root)) edge_fetch(it,a);
+                    if(filtered){
+                        edge_value(it,a,&map);
+                        if(it->prop_null || it->value<min_value) continue;
+                    }else if(!edge_visible(&r.edges,&map,&a->root)) edge_fetch(it,a);
                     if(!id || id>n) GUARD_ERROR("BFS endpoint outside graph");
                     if(seen[id/8]&mask) continue;
                     if(tail>=n) GUARD_ERROR("BFS queue overflow");
