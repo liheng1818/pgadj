@@ -1,8 +1,12 @@
-EXTENSION = pgadj
+EXTENSION = pgadj pgadj_cypher
 MODULE_big = pgadj
 OBJS = src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o
 DATA = sql/pgadj--0.8.0.sql
+DATA_built = sql/pgadj_cypher--0.8.0.sql
 PG_CPPFLAGS = -I$(srcdir)/include
 PG_CONFIG ?= pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
+
+sql/pgadj_cypher--0.8.0.sql: $(wildcard cypher/*.py) cypher/catalog.sql
+	python3 $(srcdir)/cypher/build.py $@

@@ -1,0 +1,6 @@
+comment = 'Bounded read-only Cypher frontend for pgadj frozen graphs'
+default_version = '0.8.0'
+requires = 'pgadj, plpython3u'
+module_pathname = '$libdir/pgadj'
+relocatable = false
+superuser = true

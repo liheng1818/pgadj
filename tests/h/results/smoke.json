@@ -1,0 +1,23 @@
+{
+ "grammar": 33,
+ "binding": [
+  "dynamic label/type",
+  "parameter reuse",
+  "missing seed",
+  "untrusted text",
+  "explicit errors",
+  "cache hit"
+ ],
+ "expansion": [
+  "distinct reachable set",
+  "parallel edge multiplicity",
+  "reject reused EID",
+  "optional null"
+ ],
+ "distance_cases": 1152,
+ "cache": [
+  "rollback",
+  "generation changed",
+  "rebind"
+ ]
+}

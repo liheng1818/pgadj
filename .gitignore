@@ -3,3 +3,4 @@
 *.so
 *.bc
 __pycache__/
+/sql/pgadj_cypher--0.8.0.sql

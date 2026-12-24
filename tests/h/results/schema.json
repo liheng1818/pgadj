@@ -1,0 +1,69 @@
+{
+ "labels": {
+  "Person": 1,
+  "Tag": 2,
+  "City": 3,
+  "Country": 4,
+  "Continent": 5,
+  "Company": 6,
+  "University": 7
+ },
+ "properties": {
+  "id": "id",
+  "firstName": "firstname",
+  "lastName": "lastname",
+  "gender": "gender",
+  "birthday": "birthday",
+  "creationDate": "creationdate",
+  "locationIP": "locationip",
+  "browserUsed": "browserused",
+  "name": "name",
+  "url": "url",
+  "email": [
+   "email",
+   ";"
+  ],
+  "speaks": [
+   "speaks",
+   ";"
+  ]
+ },
+ "relationships": {
+  "KNOWS": [
+   {
+    "id": 1,
+    "property": "creationDate"
+   }
+  ],
+  "IS_LOCATED_IN": [
+   {
+    "id": 3
+   },
+   {
+    "id": 6
+   }
+  ],
+  "HAS_INTEREST": [
+   {
+    "id": 2
+   }
+  ],
+  "STUDY_AT": [
+   {
+    "id": 5,
+    "property": "classYear"
+   }
+  ],
+  "WORK_AT": [
+   {
+    "id": 4,
+    "property": "workFrom"
+   }
+  ],
+  "IS_PART_OF": [
+   {
+    "id": 7
+   }
+  ]
+ }
+}

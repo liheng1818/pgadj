@@ -1320,3 +1320,88 @@ pgadj_test_vm_probe(PG_FUNCTION_ARGS)
     PG_RETURN_INT64(g.hits);
 }
 #endif
+
+/* Level-synchronous, unweighted shortest distance. The two discovered balls
+ * are disjoint at each layer boundary. A crossing edge therefore realizes
+ * the lower bound depth_left + depth_right + 1 even with unequal depths. */
+PG_FUNCTION_INFO_V1(pgadj_shortest_distance);
+Datum
+pgadj_shortest_distance(PG_FUNCTION_ARGS)
+{
+    Reader r={0};
+    uint64 seeds[2]={PG_GETARG_INT64(1),PG_GETARG_INT64(2)};
+    int dir=direction(PG_GETARG_TEXT_PP(3)), type=reltype(fcinfo,4);
+    int limit=PG_GETARG_INT32(5), depth=0;
+    uint64 *q[2], head[2]={0,0}, tail[2]={1,1}, n;
+    uint8 *side;
+    Iter *it;
+    Route route;
+    int i;
+    bool met=false;
+
+    if(limit < -1 || !seeds[0] || !seeds[1])
+        ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                       errmsg("pgadj: invalid endpoints or distance bound")));
+    open_reader(&r,PG_GETARG_DATUM(0),true);
+    n=r.meta.marker;
+    for(i=0;i<2;i++){
+        (void)node_last(r.meta.flags,seeds[i]);
+        if(seeds[i]>n || !lookup_route(r.node,&r.meta,&r.vertices,seeds[i],&route)){
+            close_reader(&r,"shortest_distance",NULL);
+            PG_RETURN_NULL();
+        }
+    }
+    if(seeds[0]==seeds[1]){
+        r.stats.rows=1;
+        close_reader(&r,"shortest_distance",NULL);
+        PG_RETURN_INT32(0);
+    }
+    if(n>(Min((uint64)MaxAllocSize,(uint64)work_mem*1024)-1)/(2*sizeof(uint64)+1))
+        ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                       errmsg("pgadj: shortest path frontiers exceed work_mem")));
+    side=palloc0(n+1);
+    for(i=0;i<2;i++){
+        q[i]=palloc(n*sizeof(uint64));
+        q[i][0]=seeds[i];
+        side[seeds[i]]=i+1;
+    }
+    it=palloc0(sizeof(Iter));
+    it->reader=&r;
+    r.stats.filter_type=type;
+    r.stats.filter_dir=dir;
+    while(head[0]<tail[0] && head[1]<tail[1] && (limit<0 || depth<limit) && !met){
+        int s=(tail[1]-head[1] < tail[0]-head[0]);
+        uint64 end=tail[s];
+        depth++;
+        it->dir=dir==2 ? 2 : (dir^s);
+        while(head[s]<end && !met){
+            uint64 v=q[s][head[s]++];
+            CHECK_FOR_INTERRUPTS();
+            if(!lookup_route(r.node,&r.meta,&r.vertices,v,&route))
+                GUARD_ERROR("missing shortest path vertex");
+            it->vid=v;
+            stream_init(&it->stream,&r.xd,&r.ds,v,&route,type,it->dir,&r.stats);
+            while(advance(it)){
+                uint64 w=it->item.neighbor;
+                if(!w || w>n) GUARD_ERROR("shortest path endpoint outside NODE");
+                if(side[w]){
+                    if(side[w]!=s+1){met=true;break;}
+                    continue;
+                }
+                if(tail[s]>=n) GUARD_ERROR("shortest path queue overflow");
+                side[w]=s+1;
+                q[s][tail[s]++]=w;
+            }
+            stream_free(&it->stream);
+        }
+    }
+    pfree(it);
+    pfree(side);
+    pfree(q[0]);
+    pfree(q[1]);
+    r.stats.final_depth=depth;
+    r.stats.rows=met;
+    close_reader(&r,"shortest_distance",NULL);
+    if(!met) PG_RETURN_NULL();
+    PG_RETURN_INT32(depth);
+}

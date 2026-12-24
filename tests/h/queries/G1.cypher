@@ -1,0 +1,1 @@
+MATCH (u:Person {id:$u})-[:KNOWS*1..1]-(x) WHERE x<>u WITH DISTINCT x RETURN count(*)

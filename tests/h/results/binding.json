@@ -1,0 +1,11 @@
+{
+ "grammar": 33,
+ "binding": [
+  "dynamic label/type",
+  "parameter reuse",
+  "missing seed",
+  "untrusted text",
+  "explicit errors",
+  "cache hit"
+ ]
+}
