@@ -188,7 +188,14 @@ pgadj_candidate_support(PG_FUNCTION_ARGS)
         SupportRequestRows *r=(SupportRequestRows *)req;
         FuncExpr *f=(FuncExpr *)r->node;
         if(r->root && f && IsA(f,FuncExpr) && list_length(f->args)==7){
-            /* The kth layer can contain ties. Never clamp to k. */
+            Node *a=list_nth(f->args,5);
+            /* estimate_array_length returns a planning prior of 10 for an
+             * unknown Param. It is useful to price the runtime choice, but
+             * isn't an output bound for downstream joins. Keep prorows
+             * unless the expression itself determines the array length.
+             * The kth layer can contain ties. Never clamp to k. */
+            if(!IsA(a,Const) && !(IsA(a,ArrayExpr) && !((ArrayExpr *)a)->multidims))
+                PG_RETURN_POINTER(NULL);
             r->rows=targets(r->root,f);
             PG_RETURN_POINTER(r);
         }

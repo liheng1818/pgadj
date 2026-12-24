@@ -145,4 +145,18 @@ returns table(neighbor bigint,distance int) language sql volatile as 'select 123
 other=q.replace('pgadj.','public.')
 assert rows(other)==[(123,7)] and not custom(plan(other))
 note('G7-C5',unrelated=True)
+# A generic array cardinality prior may guide the adaptive path, but
+# must not reduce the number of result rows seen by downstream joins.
+prior=int(val("select prorows from pg_proc where oid='pgadj.bfs_candidates(text,bigint,integer,text,integer,bigint[],integer)'::regprocedure"))
+init=custom(plan(q2))[0]
+assert init['Plan Rows']==prior and init['Estimated targets']==10
+note('G7-D1',initplan_rows=init['Plan Rows'],planning_prior=init['Estimated targets'])
+rows("set plan_cache_mode=force_generic_plan;prepare unknown_arr(bigint[]) as "+q.replace('array[501,502,503]::bigint[]','$1'))
+x=custom(plan('execute unknown_arr(array[501,502,503])'))[0]
+assert x['Plan Rows']==prior and x['Reverse hits']==2
+rows('deallocate unknown_arr;reset plan_cache_mode')
+note('G7-D2',generic_rows=x['Plan Rows'],hits=x['Reverse hits'])
+z=custom(plan(q))[0]
+assert z['Plan Rows']==3 and z['Estimated targets']==3 and z['Actual Rows']==2
+note('G7-D3',literal_rows=z['Plan Rows'],k=1,ties=z['Actual Rows'])
 (root/'build/g7.json').write_text(json.dumps(events,indent=1))
