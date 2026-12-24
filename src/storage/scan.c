@@ -160,6 +160,8 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     if(BufferIsValid(r->edges.vm)) ReleaseBuffer(r->edges.vm);
     vertex_fetch_inits=r->vertices.fetch_inits;
     vertex_inline=r->vertices.inline_hits;
+    if(r->vertices.inline_prop && r->stats.rows>vertex_inline)
+        r->stats.direct_rows=r->stats.rows-vertex_inline;
     if(r->vertices.vscan){
         ExecDropSingleTupleTableSlot(r->vertices.vslot);
         table_index_fetch_end(r->vertices.vscan);
@@ -470,34 +472,95 @@ text_column(Reader *r,text *requested)
     return att;
 }
 
-/* The slot owns a pin until tuplestore copies both fields. One lookup
- * covers both attributes, with the same HOT and key checks as bfs_vertex. */
-static void
-emit_text(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
-          const AttrNumber *cols)
+typedef enum FetchMode { FETCH_AUTO, FETCH_DIRECT, FETCH_BATCH } FetchMode;
+typedef struct Projection {
+    AttrNumber col[2],number;
+    FetchMode mode;
+    bool inline_only;
+} Projection;
+
+/* A zero pointer encodes SQL NULL for varlena only. */
+typedef struct ProjectedRow {
+    Datum pair[2];
+    VertexValue number;
+    uint32 next;
+    bool ready;
+} ProjectedRow;
+
+static FetchMode
+fetch_mode(text *arg)
 {
-    TupleTableSlot *slot;
-    Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0,0};
-    bool null[]={false,false,false,false};
-    if(ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
-        GUARD_ERROR("root outside heap");
-    slot=fetch_vertex_slot(&r->vertices,root.tid,vid,root.label);
-    d[2]=slot_getattr(slot,cols[0],&null[2]);
-    d[3]=slot_getattr(slot,cols[1],&null[3]);
+    char *name=text_to_cstring(arg);
+    if(!strcmp(name,"auto")) return FETCH_AUTO;
+    if(!strcmp(name,"direct")) return FETCH_DIRECT;
+    if(!strcmp(name,"batch")) return FETCH_BATCH;
+    GUARD_ERROR("invalid property fetch mode");
+    pg_unreachable();
+}
+
+/* The bound inline value is useful only if it covers the whole projection.
+ * If one column needs the heap, read the other fields from the same version. */
+static void
+plan_projection(Reader *r,FunctionCallInfo fcinfo,int first,Projection *p)
+{
+    int a;
+    if(PG_ARGISNULL(first+3)) GUARD_ERROR("null property fetch mode");
+    p->mode=fetch_mode(PG_GETARG_TEXT_PP(first+3));
+    if(!PG_ARGISNULL(first)) p->number=vertex_column(r,PG_GETARG_TEXT_PP(first));
+    for(a=0;a<2;a++)
+        if(!PG_ARGISNULL(first+1+a)) p->col[a]=text_column(r,PG_GETARG_TEXT_PP(first+1+a));
+    if(!p->number && !p->col[0] && !p->col[1]) GUARD_ERROR("empty vertex projection");
+    p->inline_only=p->mode==FETCH_AUTO && r->vertices.enabled &&
+                   p->number && p->number==r->meta.vertex_attr && !p->col[0] && !p->col[1];
+}
+
+/* Cost in page-pin equivalents. Count actual distinct pages while building
+ * the buckets. Reserve a setup cost plus a per-row copy/reorder cost. */
+static bool
+prefer_batch(unsigned rows,unsigned pages)
+{
+    return rows>=32 && rows-pages>12+rows/4;
+}
+
+static void
+put_projection(Reader *r,ReturnSetInfo *rs,Projection *p,unsigned pos,
+               uint64 vid,int depth,ProjectedRow *v)
+{
+    Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),v->pair[0],v->pair[1],
+               Int64GetDatum(v->number.value)};
+    bool null[]={false,false,!d[2],!d[3],v->number.isnull};
     tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
-    ExecClearTuple(slot);
-    r->vertices.fetches++;
-    r->stats.text_rows++;
+    if(p->col[0] || p->col[1]) r->stats.text_rows++;
     r->stats.rows++;
 }
 
-/* A zero pointer encodes SQL NULL. The FIFO slots are private to a
- * layer. No pointer into shared buffers survives UnlockReleaseBuffer. */
-typedef struct TextRow {
-    Datum pair[2];
-    uint32 next;
-    bool ready;
-} TextRow;
+static void
+emit_direct(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
+            Projection *p,unsigned pos)
+{
+    TupleTableSlot *slot;
+    ProjectedRow v={0};
+    int a;
+    if(ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
+        GUARD_ERROR("root outside heap");
+    slot=fetch_vertex_slot(&r->vertices,root.tid,vid,root.label);
+    for(a=0;a<2;a++){
+        if(p->col[a]){
+            bool null;
+            Datum d=slot_getattr(slot,p->col[a],&null);
+            if(!null) v.pair[a]=d;
+        }
+    }
+    v.number.isnull=true;
+    if(p->number){
+        Datum d=slot_getattr(slot,p->number,&v.number.isnull);
+        if(!v.number.isnull) v.number.value=DatumGetInt64(d);
+    }
+    put_projection(r,rs,p,pos,vid,depth,&v);
+    ExecClearTuple(slot);
+    r->vertices.fetches++;
+    r->stats.direct_rows++;
+}
 
 /* Group by the heap block in the actual NODE TID, independently of VID
  * order or NODE page number. One pin and content lock per touched group.
@@ -505,30 +568,30 @@ typedef struct TextRow {
  * There are no TOAST reads, output operations or nested pins for another
  * vertex while holding the page lock. */
 static bool
-emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int depth,
-                const AttrNumber *cols,Size budget)
+emit_heap_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int depth,
+                Projection *p,Size budget)
 {
     HeapGate *g=&r->vertices;
     Relation h=g->heap;
     TupleDesc desc=RelationGetDescr(h);
     Snapshot snap=GetActiveSnapshot();
     const unsigned cap=Min(n,8192U);
-    Size fixed=((Size)g->blocks+cap)*sizeof(uint32)+cap*sizeof(TextRow);
+    Size fixed=((Size)g->blocks+cap)*sizeof(uint32)+cap*sizeof(ProjectedRow);
     Size space;
     uint32 *heads,*touched;
-    TextRow *row;
+    ProjectedRow *row;
     char *arena;
     unsigned base;
     /* Missing attributes may have a value outside the physical tuple,
      * so the per-row BLCKSZ bound below need not apply to those columns. */
     if(g->blocks>cap*32U || fixed+2*BLCKSZ>budget ||
-       TupleDescAttr(desc,cols[0]-1)->atthasmissing ||
-       TupleDescAttr(desc,cols[1]-1)->atthasmissing) return false;
+       (p->col[0] && TupleDescAttr(desc,p->col[0]-1)->atthasmissing) ||
+       (p->col[1] && TupleDescAttr(desc,p->col[1]-1)->atthasmissing)) return false;
     vertex_keys(g);
     space=Min(budget-fixed,(Size)cap*96+2*BLCKSZ);
     heads=palloc0(((Size)g->blocks+cap)*sizeof(uint32));
     touched=heads+g->blocks;
-    row=palloc(cap*sizeof(TextRow));
+    row=palloc(cap*sizeof(ProjectedRow));
     arena=palloc(space);
     for(base=0;base<n;base+=cap){
         unsigned i,k,nt=0,len=Min(n-base,cap);
@@ -541,6 +604,17 @@ emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
             row[i].next=heads[blk];
             row[i].ready=false;
             heads[blk]=i+1;
+        }
+        r->stats.decision_rows+=len;
+        r->stats.decision_pages+=nt;
+        if(p->mode==FETCH_AUTO && !prefer_batch(len,nt)){
+            r->stats.sparse_chunks++;
+            for(k=0;k<nt;k++) heads[touched[k]]=0;
+            for(i=0;i<len;i++){
+                if(!(i%256)) CHECK_FOR_INTERRUPTS();
+                emit_direct(r,rs,roots[i],ids[base+i],depth,p,base+i);
+            }
+            continue;
         }
         r->stats.heap_batches++;
         for(k=0;k<nt;k++){
@@ -556,7 +630,7 @@ emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
             LockBuffer(buf,BUFFER_LOCK_SHARE);
             r->stats.heap_groups++;
             for(;j && space-used>=2*BLCKSZ;j=row[j-1].next){
-                TextRow *dest=row+j-1;
+                ProjectedRow *dest=row+j-1;
                 ItemPointerData tid=roots[j-1].tid;
                 HeapTupleData tuple={.t_tableOid=RelationGetRelid(h)};
                 bool null;
@@ -571,9 +645,15 @@ emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
                 d=heap_getattr(&tuple,g->label_att,desc,&null);
                 if(null || DatumGetInt32(d)!=roots[j-1].label)
                     GUARD_ERROR("root points to a different heap key");
+                dest->number=(VertexValue){.isnull=true};
+                if(p->number){
+                    d=heap_getattr(&tuple,p->number,desc,&dest->number.isnull);
+                    if(!dest->number.isnull) dest->number.value=DatumGetInt64(d);
+                }
                 for(a=0;a<2;a++){
-                    d=heap_getattr(&tuple,cols[a],desc,&null);
                     dest->pair[a]=0;
+                    if(!p->col[a]) continue;
+                    d=heap_getattr(&tuple,p->col[a],desc,&null);
                     if(!null){
                         const char *raw=DatumGetPointer(d);
                         Size size=VARSIZE_ANY(raw);
@@ -592,21 +672,13 @@ emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
          * stored varlena representation, including external TOAST pointers.
          * The snapshot and heap relation lock are still held by the reader. */
         for(i=0;i<len;i++){
-            Datum d[]={Int64GetDatum(ids[base+i]),Int32GetDatum(depth),0,0};
-            bool null[]={false,false,false,false};
             if(!row[i].ready){
-                emit_text(r,rs,roots[i],ids[base+i],depth,cols);
+                emit_direct(r,rs,roots[i],ids[base+i],depth,p,base+i);
                 continue;
             }
-            d[2]=row[i].pair[0];
-            d[3]=row[i].pair[1];
-            null[2]=!d[2];
-            null[3]=!d[3];
-            tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+            put_projection(r,rs,p,base+i,ids[base+i],depth,&row[i]);
             g->fetches++;
             r->stats.heap_batch_rows++;
-            r->stats.text_rows++;
-            r->stats.rows++;
         }
     }
     pfree(arena);
@@ -626,9 +698,10 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     LiveMap map={0};
-    bool texts=PG_NARGS()==8,group_text=false;
+    bool combined=PG_NARGS()==9;
+    bool texts=PG_NARGS()==8;
+    Projection project={0};
     VertexRoot single;
-    AttrNumber cols[2]={0,0};
     bool projected=PG_NARGS()==7;
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
@@ -646,18 +719,18 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     type=reltype(fcinfo,4);
     InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),true);
-    if(texts){
-        char *mode;
+    if(combined){
+        plan_projection(&r,fcinfo,5,&project);
+        texts=!project.inline_only;
+        projected=project.inline_only;
+        output_att=project.number;
+    }else if(texts){
         if(PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_ARGISNULL(7))
             GUARD_ERROR("null text projection or mode");
-        cols[0]=text_column(&r,PG_GETARG_TEXT_PP(5));
-        cols[1]=text_column(&r,PG_GETARG_TEXT_PP(6));
-        mode=text_to_cstring(PG_GETARG_TEXT_PP(7));
-        group_text=!strcmp(mode,"batch");
-        if(!group_text && strcmp(mode,"direct"))
-            GUARD_ERROR("unknown text fetch mode");
-    }
-    if(projected)
+        project.col[0]=text_column(&r,PG_GETARG_TEXT_PP(5));
+        project.col[1]=text_column(&r,PG_GETARG_TEXT_PP(6));
+        project.mode=fetch_mode(PG_GETARG_TEXT_PP(7));
+    }else if(projected)
         output_att=vertex_column(&r,PG_ARGISNULL(5) ? NULL : PG_GETARG_TEXT_PP(5));
     if(filtered){
         if(PG_ARGISNULL(projected ? 6 : 5)) ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -669,7 +742,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
     if(start>n || !limit){
-        close_reader(&r,texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+        close_reader(&r,combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
         PG_RETURN_NULL();
     }
     limit_bytes=Min((uint64)MaxAllocSize,(uint64)work_mem*1024);
@@ -700,11 +773,11 @@ pgadj_bfs(PG_FUNCTION_ARGS)
         }
         batched=read_frontier(r.node,&r.meta,&r.vertices,
                            queue+head,end-head,budget,&r.stats,depth<limit);
-        if(depth && group_text && batched){
+        if(depth && texts && project.mode!=FETCH_DIRECT && batched){
             /* read_frontier has freed its bucket array by now. */
             Size kept=(end-head)*(sizeof(VertexRoot)+(depth<limit ? sizeof(Route) : 0));
             if(kept<=budget)
-                emitted=emit_text_layer(&r,rs,queue+head,end-head,depth,cols,budget-kept);
+                emitted=emit_heap_layer(&r,rs,queue+head,end-head,depth,&project,budget-kept);
         }
         if(!depth) r.stats.key_batches=!r.stats.project && type && type==(coverage(&r.meta)&65535);
         if(depth==limit) r.vertices.projection=NULL;
@@ -718,12 +791,14 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 if(!depth) break;
                 GUARD_ERROR("missing BFS endpoint");
             }
-            if(depth && emitted){
-                /* Already copied to the tuplestore in FIFO order. */
-            }else if(depth && texts){
-                emit_text(&r,rs,batched ? r.vertices.layer_roots[head-1-start_of_layer] : single,
-                          vid,depth,cols);
-            }else if(depth){
+            if(depth && !emitted && texts){
+                emit_direct(&r,rs,batched ? r.vertices.layer_roots[head-1-start_of_layer] : single,
+                            vid,depth,&project,head-1-start_of_layer);
+            }else if(depth && combined && !emitted){
+                ProjectedRow v={0};
+                v.number=batched ? r.vertices.layer_values[head-1-start_of_layer] : r.vertices.current;
+                put_projection(&r,rs,&project,0,vid,depth,&v);
+            }else if(depth && !emitted){
                 Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0};
                 bool null[]={false,false,false};
                 if(projected){
@@ -804,7 +879,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     pfree(it);
     pfree(seen);
     pfree(queue);
-    close_reader(&r,texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+    close_reader(&r,combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
     PG_RETURN_NULL();
 }
 
@@ -827,11 +902,14 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"vertex_text_rows\":" UINT64_FORMAT
            ",\"heap_batches\":" UINT64_FORMAT ",\"heap_groups\":" UINT64_FORMAT
            ",\"heap_batch_rows\":" UINT64_FORMAT
+           ",\"direct_rows\":" UINT64_FORMAT ",\"decision_rows\":" UINT64_FORMAT
+           ",\"decision_pages\":" UINT64_FORMAT ",\"sparse_chunks\":" UINT64_FORMAT
            ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT
            ",\"route_pages\":" UINT64_FORMAT ",\"route_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
            last.text_rows,last.heap_batches,last.heap_groups,last.heap_batch_rows,
+           last.direct_rows,last.decision_rows,last.decision_pages,last.sparse_chunks,
            last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }

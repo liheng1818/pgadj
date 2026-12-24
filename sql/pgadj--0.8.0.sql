@@ -188,8 +188,14 @@ AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
 -- Return two stored text columns from one MVCC-visible vertex version.
 CREATE FUNCTION pgadj.bfs_text(g text,vid bigint,max_depth int,direction text,kind int,
-    col1 text,col2 text,mode text DEFAULT 'batch')
+    col1 text,col2 text,mode text DEFAULT 'auto')
 RETURNS TABLE(neighbor bigint,distance int,value1 text,value2 text)
+AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
+
+-- Adaptive typed projection. Omitted output columns are SQL NULL.
+CREATE FUNCTION pgadj.bfs_project(g text,vid bigint,max_depth int,direction text,kind int,
+    number_col text DEFAULT NULL,col1 text DEFAULT NULL,col2 text DEFAULT NULL,mode text DEFAULT 'auto')
+RETURNS TABLE(neighbor bigint,distance int,value1 text,value2 text,vertex_value bigint)
 AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
