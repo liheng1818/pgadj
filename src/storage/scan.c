@@ -8,6 +8,7 @@
 #include "access/visibilitymap.h"
 #include "storage/predicate.h"
 #include "utils/guc.h"
+#include "utils/array.h"
 #include "utils/memutils.h"
 #include "access/tableam.h"
 #include "catalog/pg_am_d.h"
@@ -178,7 +179,7 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     relation_close(r->xd.r,NoLock);
     relation_close(r->node,NoLock);
     last=r->stats;
-    method=r->prop ? "edge_property" : mode;
+    method=r->prop && strcmp(mode,"expand_project") ? "edge_property" : mode;
     spilled=store && !tuplestore_in_memory(store);
     space_used=0;
     if(store) tuplestore_get_stats(store,&kind,&space_used);
@@ -473,7 +474,15 @@ text_column(Reader *r,text *requested)
 }
 
 typedef enum FetchMode { FETCH_AUTO, FETCH_DIRECT, FETCH_BATCH } FetchMode;
+typedef struct EdgeRef {
+    uint64 src,eid;
+    int32 kind;
+    int64 value;
+    bool isnull;
+} EdgeRef;
+
 typedef struct Projection {
+    EdgeRef *edges;
     AttrNumber col[2],number;
     FetchMode mode;
     bool inline_only;
@@ -529,7 +538,13 @@ put_projection(Reader *r,ReturnSetInfo *rs,Projection *p,unsigned pos,
     Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),v->pair[0],v->pair[1],
                Int64GetDatum(v->number.value)};
     bool null[]={false,false,!d[2],!d[3],v->number.isnull};
-    tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+    if(p->edges){
+        EdgeRef *e=p->edges+pos;
+        Datum ed[]={Int64GetDatum(e->src),Int64GetDatum(vid),Int64GetDatum(e->eid),
+                    Int32GetDatum(e->kind),Int64GetDatum(e->value),d[4],d[2],d[3]};
+        bool en[]={false,false,false,false,e->isnull,null[4],null[2],null[3]};
+        tuplestore_putvalues(rs->setResult,rs->setDesc,ed,en);
+    }else tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
     if(p->col[0] || p->col[1]) r->stats.text_rows++;
     r->stats.rows++;
 }
@@ -686,6 +701,127 @@ emit_heap_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
     pfree(heads);
     return true;
 }
+
+/* Only use linear, packed arrays. No Datum[] copy proportional to the
+ * number of starting vertices, and no assumption that VIDs are unique. */
+static int
+array_length_1d(ArrayType *a,Oid type)
+{
+    if(ARR_ELEMTYPE(a)!=type || ARR_NDIM(a)>1 || ARR_HASNULL(a))
+        GUARD_ERROR("expected one-dimensional array without null entries");
+    return ArrayGetNItems(ARR_NDIM(a),ARR_DIMS(a));
+}
+
+static void
+flush_targets(Reader *r,ReturnSetInfo *rs,Projection *p,uint64 *ids,
+              unsigned n,Size budget)
+{
+    unsigned j;
+    if(n>=32 && p->mode!=FETCH_DIRECT && emit_heap_layer(r,rs,ids,n,0,p,budget)) return;
+    for(j=0;j<n;j++){
+        if(!(j%256)) CHECK_FOR_INTERRUPTS();
+        emit_direct(r,rs,r->vertices.layer_roots[j],ids[j],0,p,j);
+    }
+}
+
+/* One statement snapshot and binding for all sources. Walk each type in
+ * request order, retaining parallel edges and source multiplicity. Root TIDs
+ * are copied out of NODE before any target heap is visited. */
+PG_FUNCTION_INFO_V1(pgadj_expand_project);
+Datum
+pgadj_expand_project(PG_FUNCTION_ARGS)
+{
+    Reader r={0};
+    ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
+    Projection p={0};
+    ArrayType *sources,*types;
+    int64 *src;
+    int32 *kinds;
+    int ns,nt,dir,i,k;
+    bool edges;
+    Iter *it;
+    Size available=Min((Size)MaxAllocSize,(Size)work_mem*1024);
+    Size stride=sizeof(EdgeRef)+sizeof(VertexRoot)+sizeof(uint64);
+    unsigned cap=Min((Size)2048,available/3/stride),n=0;
+    uint64 *ids;
+    if(PG_ARGISNULL(0)||PG_ARGISNULL(1)||PG_ARGISNULL(2)||PG_ARGISNULL(3)||PG_ARGISNULL(4))
+        GUARD_ERROR("null expansion argument");
+    sources=PG_GETARG_ARRAYTYPE_P(1);
+    types=PG_GETARG_ARRAYTYPE_P(3);
+    ns=array_length_1d(sources,INT8OID);
+    nt=array_length_1d(types,INT4OID);
+    src=(int64 *)ARR_DATA_PTR(sources);
+    kinds=(int32 *)ARR_DATA_PTR(types);
+    dir=direction(PG_GETARG_TEXT_PP(2));
+    edges=PG_GETARG_BOOL(4);
+    if(!nt || nt>256 || !cap) GUARD_ERROR("expected 1..256 distinct edge types");
+    for(i=0;i<nt;i++){
+        if(kinds[i]<1 || kinds[i]>32767) GUARD_ERROR("invalid edge type");
+        for(k=0;k<i;k++) if(kinds[k]==kinds[i]) GUARD_ERROR("duplicate edge type");
+    }
+    InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
+    open_reader(&r,PG_GETARG_DATUM(0),true);
+    plan_projection(&r,fcinfo,5,&p);
+    if(edges) require_property(&r);
+    r.stats.filter_dir=dir;
+    it=palloc0(sizeof(Iter));
+    it->reader=&r;
+    it->dir=dir;
+    if(p.inline_only) cap=1;
+    p.edges=palloc(cap*sizeof(EdgeRef));
+    ids=palloc(cap*sizeof(uint64));
+    r.vertices.layer_roots=palloc(cap*sizeof(VertexRoot));
+    available-=cap*stride;
+    for(i=0;i<ns;i++){
+        Route route;
+        CHECK_FOR_INTERRUPTS();
+        (void)node_last(r.meta.flags,src[i]);
+        if(src[i]<=0) GUARD_ERROR("invalid source vertex");
+        it->vid=src[i];
+        r.vertices.text_root=NULL;
+        r.vertices.project_att=0;
+        r.vertices.inline_prop=false;
+        /* Decode all requested inline types before any single-type walk. */
+        r.stats.filter_type=nt==1 ? kinds[0] : 0;
+        r.vertices.projection=edges ? &r.stats : NULL;
+        if(!lookup_route(r.node,&r.meta,&r.vertices,it->vid,&route)) continue;
+        r.vertices.projection=NULL;
+        r.vertices.inline_prop=p.inline_only;
+        r.vertices.project_att=p.inline_only ? p.number : 0;
+        for(k=0;k<nt;k++){
+            r.stats.filter_type=kinds[k];
+            stream_init(&it->stream,&r.xd,&r.ds,it->vid,&route,kinds[k],dir,&r.stats);
+            while(advance(it)){
+                Route ignored;
+                uint64 dst=it->item.neighbor;
+                p.edges[n]=(EdgeRef){it->vid,it->item.eid,kinds[k],it->value,!edges||it->prop_null};
+                if(!p.inline_only) r.vertices.text_root=r.vertices.layer_roots+n;
+                if(!lookup_route(r.node,&r.meta,&r.vertices,dst,&ignored))
+                    GUARD_ERROR("missing edge endpoint");
+                if(p.inline_only){
+                    ProjectedRow v={.number=r.vertices.current};
+                    put_projection(&r,rs,&p,0,dst,0,&v);
+                }else{
+                    ids[n++]=dst;
+                    if(n==cap){
+                        flush_targets(&r,rs,&p,ids,n,available);
+                        n=0;
+                    }
+                }
+            }
+            stream_free(&it->stream);
+        }
+    }
+    if(n) flush_targets(&r,rs,&p,ids,n,available);
+    if(p.inline_only) r.stats.direct_rows=r.stats.rows-r.vertices.inline_hits;
+    pfree(it);
+    pfree(ids);
+    pfree(p.edges);
+    pfree(r.vertices.layer_roots);
+    close_reader(&r,"expand_project",rs->setResult);
+    PG_RETURN_NULL();
+}
+
 
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's

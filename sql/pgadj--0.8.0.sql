@@ -198,6 +198,13 @@ CREATE FUNCTION pgadj.bfs_project(g text,vid bigint,max_depth int,direction text
 RETURNS TABLE(neighbor bigint,distance int,value1 text,value2 text,vertex_value bigint)
 AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
+-- Project edge metadata and neighbor columns across multiple start VIDs.
+CREATE FUNCTION pgadj.expand_project(g text,sources bigint[],direction text,kinds int[],with_edge boolean,
+    number_col text DEFAULT NULL,col1 text DEFAULT NULL,col2 text DEFAULT NULL,mode text DEFAULT 'auto')
+RETURNS TABLE(source_vid bigint,neighbor bigint,eid bigint,type_id int,edge_value bigint,
+              vertex_value bigint,value1 text,value2 text)
+AS 'MODULE_PATHNAME','pgadj_expand_project' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
 

@@ -60,4 +60,40 @@ assert 0<s['direct_rows']<1299 and s['vertex_inline']>0
 note('G6-A5',partial_vm=s['direct_rows'],inline=s['vertex_inline'])
 rows('vacuum v')
 assert project(1,'stamp',None,None)['vertex_inline']==1299
+def expand(src,kinds,way='BOTH',edge=True,mode='auto',inline=False):
+    num='stamp' if inline else 'id'
+    cols=[None,None] if inline else ['first_name','last_name']
+    args=(src,way,kinds,edge,num,*cols,mode)
+    ret=rows("select * from pgadj.expand_project('g',%s::bigint[],%s,%s::int[],%s,%s,%s,%s,%s)",args)
+    s=st()
+    assert s['rows']==s['direct_rows']+s['heap_batch_rows']+s['vertex_inline']==len(ret)
+    cache={}
+    for u in set(src):
+        cache[u]=[]
+        for kind in kinds:
+            ref=rows("""select %s,w.neighbor,w.eid,w.type_id,w.edge_value,x.id,x.first_name,x.last_name,x.stamp
+                         from pgadj.walk_property('g',%s,%s,%s) with ordinality w
+                         join v x on x.vid=w.neighbor order by w.ordinality""",(u,u,way,kind))
+            cache[u].extend([(u,d,e,k,t if edge else None,*((h,None,None) if inline else (i,a,b))) for u,d,e,k,t,i,a,b,h in ref])
+    assert ret==[row for u in src for row in cache[u]]
+    return s
+for fmt in ['C32','W64']:
+    drop()
+    build(fmt)
+    for way in ('BOTH','OUT','IN'):
+        s=expand([1501,35,1501,2601],[2,1],way)
+        assert s['direct_rows']==s['rows']
+        assert expand([1501,35],[2,1],way,False,inline=True)['vertex_heap']==0
+    assert expand([1502,1503],[1,2],"OUT")["edge_vm"]==2
+    note('G6-B1',fmt=fmt,parallel_edges=True,duplicates=True,selfloops=True,reverse=True)
+    s=expand([1,1501,1],[1,2])
+    assert s['heap_batches']==2 and s['heap_batch_rows']==s['rows']
+    assert expand([1],[1],mode='direct')['heap_groups']==0
+    assert expand([1500],[1],mode='batch')['heap_batch_rows']==100
+    assert expand([1],[1],inline=True)['vertex_inline']==1299
+    assert expand([1501]*140,[1,2])['heap_batch_rows']>500
+    assert not expand([],[1])['rows']
+    note('G6-B2',fmt=fmt,batches=s['heap_batches'],rows=s['rows'],edge_inline=s['edge_vm'],edge_fallback=s['edge_heap'])
+    for u,t in [("array[1,null]","array[1]"),("array[1]","array[1,1]"),("array[1]","array[0]"),("array[1]","array[]")]:
+        reject('G6-B3',f"select * from pgadj.expand_project('g',{u}::bigint[],'OUT',{t}::int[],true,'id')",['55000'])
 (root/'build/g6.json').write_text(json.dumps(events,indent=1))
