@@ -1,3 +1,9 @@
+# pgadj 0.8-J · AGE C 解析前端
+
+仅安装 pgadj 即可使用 pgadj.cypher_ast。配套扩展中的查询、类型化结果和诊断入口均使用 C 解析器，继续调用已有绑定、优化和执行模块。详见 [测试报告](docs/J.md) 和 [复现说明](tests/j/README.md)。
+
+---
+
 # pgadj 0.8-I · V7 读侧迁移和 AGE 前端对照
 
 SF1 静态 33 项已通过。SNB 专用绑定、原生去重扫描、双跳、分组和最短路径使用 PostgreSQL 18 与三个 Store。原版 AGE 和 V7 C 解析器仅作独立对照。实验边界、实际时延和剩余差距见 [逐项结果](docs/I.md) 与 [复现说明](tests/i/README.md)。

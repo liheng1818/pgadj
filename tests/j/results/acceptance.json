@@ -1,0 +1,105 @@
+{
+ "trace": [
+  0,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3
+ ],
+ "frontend": "pgadj-age-c",
+ "python_parser_in_extension": false,
+ "ast_before_installing_plpython": true,
+ "variants": [
+  "MATCH path=SHORTESTPATH((a)-[:X*..4]->(z)) RETURN length(path)",
+  "MATCH p=allShortestPaths((a)<-[:X*0..]-(b)) RETURN p",
+  "MATCH (u)-[:X|Y|Z*2..5]-(v) RETURN v",
+  "MATCH (u)-[r:X*3]->(v) RETURN r",
+  "MATCH (u)<-[:Y]-(v) RETURN v",
+  "MATCH (u)-[:X*]-(v) RETURN v",
+  "RETURN [x IN [1,2] WHERE x>1 | x+1] AS xs",
+  "RETURN any(x IN [1, 2] WHERE x=1)",
+  "RETURN reduce(n=0,x IN [1,2,3] | n+x)",
+  "RETURN [(n:Person)-[:X]->(m) WHERE n.id=m.id | m.id]",
+  "RETURN CASE WHEN $x IS NULL THEN 2 ELSE 1 END",
+  "RETURN '张三' AS label, 8796093022357 AS id",
+  "MATCH (n:Person {id:$id}) /* q */ RETURN n.id AS myId;",
+  "RETURN EXISTS {MATCH (s)-[:A]-(d)} AS found"
+ ],
+ "quoted": "MATCH (p:`Person` {id:$id})-[e:KNOWS]-(f) RETURN f.`firstName` AS name,e.since AS since",
+ "errors": {
+  "MATCH p=differentPath((a)-->(b)) RETURN p": {
+   "code": "42601",
+   "message": "unknown path selector"
+  },
+  "MATCH (a)-[:X*4..1]->(b) RETURN b": {
+   "code": "42601",
+   "message": "invalid range"
+  },
+  "MATCH (a)-[:X|]->(b) RETURN b": {
+   "code": "42601",
+   "message": "syntax error at or near \"]\""
+  },
+  "MATCH (a {id:1,id:2}) RETURN a": {
+   "code": "22023",
+   "message": "duplicate map key"
+  },
+  "MATCH (p) SET p.x=1 RETURN p": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher clause in read-only query"
+  },
+  "MATCH (p) DELETE p": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher non-returning statement"
+  },
+  "CREATE (:X)": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher non-returning statement"
+  },
+  "RETURN 1; RETURN 2": {
+   "code": "42601",
+   "message": "syntax error at or near \"RETURN\""
+  },
+  "RETURN 1 UNION RETURN 2": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher set operation"
+  },
+  "RETURN pg_catalog.pg_sleep(1)": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher qualified function"
+  },
+  "RETURN EXISTS {MATCH (a)-[:X]->(b) WHERE b.x=1}": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher EXISTS predicate"
+  },
+  "EXPLAIN MATCH (p) RETURN p": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher utility or empty statement"
+  },
+  "RETURN `a#b`": {
+   "code": "0A000",
+   "message": "pgadj: unsupported Cypher identifier"
+  },
+  "RETURN vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv": {
+   "code": "42622",
+   "message": "Cypher identifier is too long"
+  },
+  "RETURN 1                                                                        ": {
+   "code": "54000",
+   "message": "Cypher exceeds 64 KiB"
+  },
+  "MATCH (x RETURN x": {
+   "code": "42601",
+   "message": "syntax error at or near \"RETURN\""
+  },
+  "RETURN $": {
+   "code": "42601",
+   "message": "unexpected character at or near \"$\""
+  },
+  "": {
+   "code": "42601",
+   "message": "syntax error at end of input"
+  }
+ }
+}

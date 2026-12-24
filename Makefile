@@ -1,9 +1,11 @@
 EXTENSION = pgadj pgadj_cypher
 MODULE_big = pgadj
-OBJS = src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o src/access/reach.o
+CYPHER_OBJS = src/cypher/frontend.o src/cypher/cypher_keywords.o src/cypher/cypher_parser.o src/cypher/generated/ag_scanner.o src/cypher/generated/cypher_gram.o
+OBJS = $(CYPHER_OBJS) src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o src/access/reach.o
 DATA = sql/pgadj--0.8.0.sql
 DATA_built = sql/pgadj_cypher--0.8.0.sql
 PG_CPPFLAGS = -I$(srcdir)/include
+PG_CPPFLAGS += -I$(srcdir)/src/cypher/include -I$(srcdir)/src/cypher/generated -I$(srcdir)/src/cypher/generated/parser
 PG_CONFIG ?= pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
@@ -12,3 +14,9 @@ sql/pgadj_cypher--0.8.0.sql: $(wildcard cypher/*.py) cypher/catalog.sql
 	python3 $(srcdir)/cypher/build.py $@
 
 src/storage/scan.o src/storage/scan.bc: src/storage/reach.inc src/storage/multi.inc src/storage/reduce.inc include/reach.h
+
+$(CYPHER_OBJS): override CFLAGS += -fvisibility=hidden
+$(CYPHER_OBJS) $(CYPHER_OBJS:.o=.bc): $(wildcard src/cypher/include/*/*.h) src/cypher/generated/parser/cypher_gram_def.h src/cypher/names.inc
+.PHONY: cypher-regen
+cypher-regen:
+	bash src/cypher/regenerate.sh

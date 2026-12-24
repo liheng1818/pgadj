@@ -18,6 +18,7 @@ def dispatch(db, state, g, query, payload, mode):
             "select binding from pgadj.cypher_schema where revision=$1 and graph_id=$2",
             ["bigint", "bigint"],
         )
+        state["parse"] = db.prepare("select pgadj._cypher_ir($1) as ir", ["text"])
         state["cache"] = {}
     found = db.execute(state["lookup"], [g])
     require(len(found) == 1, "register this graph generation with pgadj.bind_cypher first")
@@ -29,7 +30,15 @@ def dispatch(db, state, g, query, payload, mode):
     cache = state["cache"]
     hit = key in cache
     if not hit:
-        tree = Parser(query).query()
+        # Only the C front end sees source text. Decode its tuple/list
+        # representation without tokenizing or consulting the Python test oracle.
+        try:
+            ir = db.execute(state["parse"], [query])[0]["ir"]
+        except db.SPIError as exc:
+            if exc.sqlstate in ("42601", "42602", "42622", "0A000", "22023"):
+                raise ValueError(str(exc)) from None
+            raise
+        tree = json.loads(ir, object_hook=lambda obj: tuple(obj["#"]) if "#" in obj else obj)
         data = db.execute(state["read"], [meta["revision"], meta["graph_id"]])
         require(len(data) == 1, "graph schema changed, retry")
         if meta["snb"]:
@@ -85,6 +94,8 @@ def dispatch(db, state, g, query, payload, mode):
             parameters=keys,
             operators=ops,
             physical=physical,
+            frontend="pgadj-age-c",
+            parsed_now=not hit,
             cache_hit=hit,
             generation=meta["generation"],
             revision=meta["revision"],

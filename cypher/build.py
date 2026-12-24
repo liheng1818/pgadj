@@ -6,7 +6,7 @@ import sys
 src = Path(__file__).parent
 sql = (src / "catalog.sql").read_text()
 library = "\n".join(
-    (src / (part + ".py")).read_text() for part in ("parser", "bind", "batch", "planner", "runtime")
+    (src / (part + ".py")).read_text() for part in ("bind", "batch", "planner", "runtime")
 )
 library += "\n" + (src / "snb.py").read_text() + "\n"
 compile(library, "pgadj_cypher", "exec")

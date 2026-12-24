@@ -496,3 +496,12 @@ CREATE FUNCTION pgadj.group_selected(g text,persons bigint[],cutoff bigint,lo bi
 RETURNS TABLE(grp bigint,n bigint)
 AS 'MODULE_PATHNAME','pgadj_group_posts' LANGUAGE C STABLE STRICT ROWS 2000;
 REVOKE ALL ON FUNCTION pgadj.group_selected(text,bigint[],bigint,bigint,bigint,int,bigint[]) FROM PUBLIC;
+
+-- The C parser is the only source of logical trees for both binding profiles.
+CREATE FUNCTION pgadj._cypher_ir(query text) RETURNS text
+AS 'MODULE_PATHNAME','pgadj_cypher_ir'
+LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
+CREATE FUNCTION pgadj.cypher_ast(query text) RETURNS jsonb
+AS 'MODULE_PATHNAME','pgadj_cypher_ast'
+LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
+REVOKE ALL ON FUNCTION pgadj._cypher_ir(text), pgadj.cypher_ast(text) FROM PUBLIC;
