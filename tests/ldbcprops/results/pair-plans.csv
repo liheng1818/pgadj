@@ -1,0 +1,337 @@
+query,case,variant,seq_loops,vid_probes,graph_calls,shared_reads,hits,pg_ops
+IS1,1,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,1,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,2,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,2,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,3,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,3,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,4,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,4,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,5,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,5,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,6,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,6,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,7,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,7,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,8,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,8,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,9,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,9,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,10,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,10,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,11,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,11,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,12,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,12,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,13,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,13,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,14,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,14,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,15,q,1,0,1,0,693,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,15,alt,0,1,1,0,32,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS1,16,q,1,0,1,0,694,Nested Loop: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+IS1,16,alt,0,1,1,0,33,Nested Loop: / Nested Loop: / Index Scan:person_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IS3,1,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,1,alt,0,56,1,0,197,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,2,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,2,alt,0,31,1,0,122,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,3,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,3,alt,0,50,1,0,179,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,4,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,4,alt,0,70,1,0,239,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,5,q,1,0,1,0,695,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,5,alt,0,147,1,0,472,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,6,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,6,alt,0,43,1,0,158,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,7,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,7,alt,0,22,1,0,95,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,8,q,1,0,1,0,696,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,8,alt,0,648,1,0,1976,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,9,q,1,0,1,0,695,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,9,alt,0,84,1,0,283,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,10,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,10,alt,0,53,1,0,188,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,11,q,1,0,1,0,695,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,11,alt,0,149,1,0,478,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,12,q,1,0,1,0,695,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,12,alt,0,111,1,0,364,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,13,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,13,alt,0,54,1,0,191,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,14,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,14,alt,0,55,1,0,194,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,15,q,1,0,1,0,693,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,15,alt,0,7,1,0,50,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IS3,16,q,1,0,1,0,694,Sort: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+IS3,16,alt,0,109,1,0,357,Sort: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+IC1,1,q,5,0,113,0,10053,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,1,alt,0,134,113,0,7295,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,2,q,5,0,116,0,10219,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,2,alt,0,130,116,0,7444,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,3,q,5,0,129,0,10291,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,3,alt,0,156,129,0,7593,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,4,q,5,0,117,0,9886,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,4,alt,0,132,117,0,7116,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,5,q,5,0,110,0,9941,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,5,alt,0,118,110,0,7129,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,6,q,5,0,122,0,9931,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,6,alt,0,142,122,0,7203,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,7,q,5,0,120,0,10008,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,7,alt,0,138,120,0,7256,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC1,8,q,5,0,53,0,8234,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Materialize: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex / Aggregate: / Hash Join: / Nested Loop: / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex / Function Scan:walk / Hash: / Seq Scan:vertex
+IC1,8,alt,0,54,53,0,5230,Limit: / Limit: / Index Scan:person_lookup / Sort: / Hash Join: / Function Scan:bfs / Hash: / Bitmap Heap Scan:vertex / Bitmap Index Scan:fname_lookup / Nested Loop: / Nested Loop: / CTE Scan: / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Aggregate: / Nested Loop: / Nested Loop: / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+IC11,1,q,3,0,4,0,2272,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,1,alt,0,22,4,0,346,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,2,q,3,0,6,0,2321,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,2,alt,0,4,6,0,341,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,3,q,3,0,8,0,2368,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,3,alt,0,6,8,0,394,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,4,q,3,0,22,0,2697,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,4,alt,0,28,22,0,789,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,5,q,2,0,8,0,1703,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,5,alt,0,6,7,0,223,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,6,q,3,0,4,0,2266,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,6,alt,0,4,4,0,286,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,7,q,3,0,7,0,2349,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,7,alt,0,37,7,0,468,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,8,q,3,0,11,0,2436,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,8,alt,0,15,11,0,489,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,9,q,3,0,4,0,2262,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,9,alt,0,8,4,0,294,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,10,q,3,0,11,0,2437,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,10,alt,0,15,11,0,490,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,11,q,3,0,4,0,2263,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,11,alt,0,6,4,0,289,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,12,q,3,0,22,0,2700,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,12,alt,0,22,22,0,774,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,13,q,2,0,7,0,1684,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,13,alt,0,5,6,0,200,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,14,q,3,0,8,0,2366,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,14,alt,0,18,8,0,428,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,15,q,3,0,22,0,2696,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,15,alt,0,24,22,0,776,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+IC11,16,q,2,0,4,0,1608,Limit: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Sort: / Merge Join: / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex / Sort: / Hash Join: / CTE Scan: / Hash: / Seq Scan:vertex
+IC11,16,alt,0,2,3,0,115,Limit: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / Function Scan:bfs / Index Scan:person_lookup / Hash Join: / CTE Scan: / Hash: / CTE Scan: / Sort: / Nested Loop: / Nested Loop: / CTE Scan: / Limit: / Index Scan:vertex_pkey / Limit: / Index Scan:vertex_pkey
+T,1,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,2,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,3,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,4,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,5,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,6,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,7,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,8,q,0,0,1,0,32,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,9,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,10,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,11,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,12,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,13,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,14,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,15,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+T,16,q,0,0,1,0,30,Aggregate: / Index Scan:person_lookup / Function Scan:walk
+V,1,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,1,alt,0,56,1,0,197,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,2,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,2,alt,0,31,1,0,122,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,3,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,3,alt,0,50,1,0,179,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,4,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,4,alt,0,70,1,0,239,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,5,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,5,alt,0,147,1,0,472,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,6,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,6,alt,0,43,1,0,158,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,7,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,7,alt,0,22,1,0,95,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,8,q,1,0,1,0,696,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,8,alt,0,648,1,0,1976,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,9,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,9,alt,0,84,1,0,283,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,10,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,10,alt,0,53,1,0,188,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,11,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,11,alt,0,149,1,0,478,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,12,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,12,alt,0,111,1,0,364,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,13,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,13,alt,0,54,1,0,191,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,14,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,14,alt,0,55,1,0,194,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,15,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,15,alt,0,7,1,0,50,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+V,16,q,1,0,1,0,694,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex
+V,16,alt,0,109,1,0,357,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk / Limit: / Index Scan:vertex_pkey
+E,1,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,2,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,3,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,4,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,5,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,6,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,7,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,8,q,0,0,1,0,32,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,9,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,10,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,11,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,12,q,0,0,1,0,31,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,13,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,14,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,15,q,0,0,1,0,29,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+E,16,q,0,0,1,0,30,Aggregate: / Index Scan:person_lookup / Function Scan:walk_property
+VE,1,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,1,alt,0,56,1,0,197,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,2,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,2,alt,0,31,1,0,122,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,3,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,3,alt,0,50,1,0,179,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,4,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,4,alt,0,70,1,0,239,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,5,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,5,alt,0,147,1,0,472,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,6,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,6,alt,0,43,1,0,158,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,7,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,7,alt,0,22,1,0,95,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,8,q,1,0,1,0,696,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,8,alt,0,648,1,0,1976,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,9,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,9,alt,0,84,1,0,283,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,10,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,10,alt,0,53,1,0,188,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,11,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,11,alt,0,149,1,0,478,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,12,q,1,0,1,0,695,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,12,alt,0,111,1,0,364,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,13,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,13,alt,0,54,1,0,191,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,14,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,14,alt,0,55,1,0,194,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,15,q,1,0,1,0,693,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,15,alt,0,7,1,0,50,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+VE,16,q,1,0,1,0,694,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:walk_property / Hash: / Seq Scan:vertex
+VE,16,alt,0,109,1,0,357,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:walk_property / Limit: / Index Scan:vertex_pkey
+B,1,q,0,0,1,0,277,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,2,q,0,0,1,0,223,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,3,q,0,0,1,0,256,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,4,q,0,0,1,0,320,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,5,q,0,0,1,0,513,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,6,q,0,0,1,0,261,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,7,q,0,0,1,0,210,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,8,q,0,0,1,0,1150,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,9,q,0,0,1,0,346,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,10,q,0,0,1,0,283,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,11,q,0,0,1,0,514,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,12,q,0,0,1,0,415,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,13,q,0,0,1,0,303,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,14,q,0,0,1,0,268,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,15,q,0,0,1,0,147,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+B,16,q,0,0,1,0,415,Aggregate: / Index Scan:person_lookup / Function Scan:bfs
+BH,1,q,0,0,1,0,277,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,2,q,0,0,1,0,223,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,3,q,0,0,1,0,256,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,4,q,0,0,1,0,320,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,5,q,0,0,1,0,513,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,6,q,0,0,1,0,261,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,7,q,0,0,1,0,210,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,8,q,0,0,1,0,1150,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,9,q,0,0,1,0,346,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,10,q,0,0,1,0,283,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,11,q,0,0,1,0,514,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,12,q,0,0,1,0,415,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,13,q,0,0,1,0,303,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,14,q,0,0,1,0,268,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,15,q,0,0,1,0,147,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BH,16,q,0,0,1,0,415,Aggregate: / Index Scan:person_lookup / Function Scan:bfs_vertex
+BN,1,q,1,0,1,0,941,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,1,alt,0,4301,1,0,13180,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,2,q,1,0,1,0,887,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,2,alt,0,3871,1,0,11836,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,3,q,1,0,1,0,920,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,3,alt,0,2657,1,0,8227,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,4,q,1,0,1,0,984,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,4,alt,0,3586,1,0,11078,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,5,q,1,0,1,0,1177,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,5,alt,0,6267,1,0,19314,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,6,q,1,0,1,0,925,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,6,alt,0,3645,1,0,11196,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,7,q,1,0,1,0,874,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,7,alt,0,2799,1,0,8607,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,8,q,1,0,1,0,1814,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,8,alt,0,8074,1,0,25372,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,9,q,1,0,1,0,1010,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,9,alt,0,2969,1,0,9253,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,10,q,1,0,1,0,947,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,10,alt,0,4953,1,0,15142,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,11,q,1,0,1,0,1178,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,11,alt,0,5548,1,0,17158,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,12,q,1,0,1,0,1079,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,12,alt,0,5253,1,0,16174,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,13,q,1,0,1,0,967,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,13,alt,0,5146,1,0,15741,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,14,q,1,0,1,0,932,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,14,alt,0,3792,1,0,11644,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,15,q,1,0,1,0,811,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,15,alt,0,991,1,0,3120,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+BN,16,q,1,0,1,0,1079,Aggregate: / Index Scan:person_lookup / Hash Join: / Function Scan:bfs / Hash: / Seq Scan:vertex
+BN,16,alt,0,4484,1,0,13867,Aggregate: / Index Scan:person_lookup / Nested Loop: / Function Scan:bfs / Limit: / Index Scan:vertex_pkey
+W,1,q,1,0,3,0,744,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,1,alt,0,2,3,0,86,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,2,q,1,0,5,0,796,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,2,alt,0,4,5,0,144,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,3,q,1,0,7,0,848,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,3,alt,0,6,7,0,202,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,4,q,1,0,21,0,1191,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,4,alt,0,20,21,0,587,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,5,q,1,0,7,0,847,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,5,alt,0,6,7,0,201,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,6,q,1,0,3,0,744,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,6,alt,0,2,3,0,86,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,7,q,1,0,6,0,822,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,7,alt,0,5,6,0,173,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,8,q,1,0,10,0,921,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,8,alt,0,9,10,0,284,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,9,q,1,0,3,0,744,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,9,alt,0,2,3,0,86,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,10,q,1,0,10,0,922,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,10,alt,0,9,10,0,285,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,11,q,1,0,3,0,744,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,11,alt,0,2,3,0,86,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,12,q,1,0,21,0,1191,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,12,alt,0,20,21,0,587,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,13,q,1,0,6,0,822,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,13,alt,0,5,6,0,173,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,14,q,1,0,7,0,847,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,14,alt,0,6,7,0,201,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,15,q,1,0,21,0,1191,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,15,alt,0,20,21,0,587,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,16,q,1,0,3,0,744,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+W,16,alt,0,2,3,0,86,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk / CTE Scan:
+WE,1,q,1,0,3,0,773,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,1,alt,0,2,3,0,115,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,2,q,1,0,5,0,820,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,2,alt,0,4,5,0,168,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,3,q,1,0,7,0,880,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,3,alt,0,6,7,0,234,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,4,q,1,0,21,0,1201,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,4,alt,0,20,21,0,597,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,5,q,1,0,7,0,869,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,5,alt,0,6,7,0,223,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,6,q,1,0,3,0,763,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,6,alt,0,2,3,0,105,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,7,q,1,0,6,0,849,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,7,alt,0,5,6,0,200,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,8,q,1,0,10,0,938,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,8,alt,0,9,10,0,301,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,9,q,1,0,3,0,766,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,9,alt,0,2,3,0,108,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,10,q,1,0,10,0,941,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,10,alt,0,9,10,0,304,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,11,q,1,0,3,0,762,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,11,alt,0,2,3,0,104,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,12,q,1,0,21,0,1201,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,12,alt,0,20,21,0,597,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,13,q,1,0,6,0,849,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,13,alt,0,5,6,0,200,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,14,q,1,0,7,0,869,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,14,alt,0,6,7,0,223,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,15,q,1,0,21,0,1201,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,15,alt,0,20,21,0,597,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,16,q,1,0,3,0,773,Aggregate: / Nested Loop: / Index Scan:country_lookup / Hash Join: / Function Scan:walk / Hash: / Seq Scan:vertex / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
+WE,16,alt,0,2,3,0,115,Aggregate: / Nested Loop: / Nested Loop: / Index Scan:country_lookup / Function Scan:walk / Limit: / Index Scan:vertex_pkey / Nested Loop: / CTE Scan: / Function Scan:walk_property / CTE Scan:
