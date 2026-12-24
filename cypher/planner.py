@@ -33,7 +33,7 @@ def param_type(value):
     if type(value)==str and chr(0) not in value: return 'text'
     raise ValueError('only string, int64, boolean and null parameters are supported')
 
-class Compiler:
+class Compiler(BatchRules):
     def __init__(self, graph, heap, cfg, params, tree):
         self.graph=string(graph)
         self.heap=heap
@@ -41,6 +41,9 @@ class Compiler:
         self.params=params
         self.params_used=[]
         self.ops=[]
+        self.ctes=[]
+        self.batches={}
+        self.already_distinct=None
         self.seq=0
         self.env={}
         self.parts=[]
@@ -222,7 +225,12 @@ class Compiler:
         wants=self.needs.get(edge[0],set())|set(edge[2])
         require(not wants or wants=={relation.get('property')},'unbound edge property')
         projected,cols=self.projection(node[0],alias)
-        if projected and not right:
+        batch=self.batches.get(id(edge))
+        if batch and not right and batch[1:]==(d,k) and projected:
+            self.parts.append(batch[0]+' '+alias)
+            self.filters.extend([f'{alias}.source_vid={left.sql}',f'{alias}.type_id={k}'])
+            call=None
+        elif projected and not right:
             call=f"pgadj.expand_project({self.graph},array[{left.sql}],'{d}',array[{k}],{bool(wants)},{cols},'auto')"
             self.op('ExpandProject',type=k,direction=d,columns=list(projected),access='auto')
         else:
@@ -230,7 +238,7 @@ class Compiler:
             endpoints=left.sql+(','+right.sql if right else '')
             call=f"pgadj.{fn}({self.graph},{endpoints},'{d}',{k})"
             self.op('ExpandInto' if right else 'Expand',type=k,direction=d)
-        self.parts.append('lateral '+call+' '+alias)
+        if call:self.parts.append('lateral '+call+' '+alias)
         eid=alias+'.eid'
         for prev in history:self.filters.append(eid+'<>'+prev)
         history.append(eid)
@@ -256,6 +264,7 @@ class Compiler:
             if len(chain)==3 and chain[1][0][3]:
                 self.reach(chain,where,next_clause,len(patterns))
                 continue
+            if self.intersection(chain,history):continue
             original=None
             if len(chain)>1:
                 first,end=chain[0],chain[-1]
@@ -276,6 +285,11 @@ class Compiler:
                         for i in range(1,len(chain),2):
                             e,d=chain[i]
                             chain[i]=(e,{'IN':'OUT','OUT':'IN','BOTH':'BOTH'}[d])
+                        if len(chain)>3 and after<=1024:
+                            pred=[]
+                            self.predicate(Slot('z.vid','node',row='z'),chain[0],pred)
+                            seed='select z.vid from '+self.heap+' z where '+' and '.join(pred)
+                            self.schedule(seed,[chain],self.label(chain[0]))
             left=self.start(chain[0])
             for (e,d),node in zip(chain[1::2],chain[2::2]):
                 left=self.step(left,e,d,node,history)
@@ -291,6 +305,7 @@ class Compiler:
                 following and following[0]=='WITH' and following[2] and
                 len(following[1])==1 and following[1][0][0]==('v',b),
                 'bounded BFS requires excluded seed and WITH DISTINCT endpoint')
+        if not self.parts and self.unique(start):self.already_distinct=following
         left=self.start(start)
         relation=self.rel(edge,d,left.label,self.label(end))
         k=relation['id']
@@ -363,7 +378,9 @@ class Compiler:
         self.define(b,Slot('t.vid','node',self.label(target),row='t'))
         self.define(alias,Slot('hit.distance'))
         prefix+=self.order(top[3])+f' limit {limit}'
-        self.parts=['('+prefix+') nearest']
+        self.ctes.append('h_targets as materialized ('+prefix+')')
+        self.parts=['h_targets nearest']
+        self.top_branches(q[4:],b,self.label(target))
         self.env={b:Slot('nearest.vid','node',self.label(target)),alias:Slot('nearest.distance')}
         self.op('CandidateTopK',type=k,k=limit,depth=edge[3][1],ties='full layer')
         return True
@@ -403,6 +420,21 @@ class Compiler:
     def project(self,clause):
         op,items,distinct,order,skip,limit,where=clause
         require(op=='WITH' or not where,'unexpected WHERE after RETURN')
+        if clause is self.already_distinct:
+            distinct=False
+            self.op('ElideDistinct',proof='unique root and BFS visited set')
+        if op=='RETURN':
+            # Resolve several late properties with one Heap tuple lookup.
+            # The scalar-subquery fallback also covers NULL optional bindings.
+            for key,v in self.env.items():
+                if v.kind!='node' or v.row or len(self.needs.get(key,()))<=1:continue
+                if not any(n[0]=='prop' and n[1]==('v',key) and n[2] in self.cfg['properties']
+                           and self.cfg['properties'][n[2]][0] not in v.projected
+                           for n in nodes(items) if n):continue
+                a=self.fresh()
+                self.parts.append(f'left join {self.heap} {a} on {a}.vid={v.sql}')
+                v.row=a
+                self.op('LateProjection',variable=key)
         out={}
         group=[]
         cols=[]
@@ -453,4 +485,5 @@ class Compiler:
             elif clause[0]=='OPTIONAL':self.optional(clause)
             else:
                 sql,columns=self.project(clause)
+        if self.ctes:sql='with '+', '.join(self.ctes)+' '+sql
         return sql,columns

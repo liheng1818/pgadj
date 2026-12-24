@@ -4,7 +4,7 @@ import sys
 
 src=Path(__file__).parent
 sql=(src/'catalog.sql').read_text()
-library='\n'.join((src/(part+'.py')).read_text() for part in ('parser','bind','planner','runtime'))
+library='\n'.join((src/(part+'.py')).read_text() for part in ('parser','bind','batch','planner','runtime'))
 compile(library,'pgadj_cypher','exec')
 def entry(name,arguments,types,returns,call):
     return f"""
