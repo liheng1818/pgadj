@@ -485,7 +485,7 @@ typedef struct Projection {
     EdgeRef *edges;
     AttrNumber col[2],number;
     FetchMode mode;
-    bool inline_only;
+    bool inline_only,narrow;
 } Projection;
 
 /* A zero pointer encodes SQL NULL for varlena only. */
@@ -538,7 +538,11 @@ put_projection(Reader *r,ReturnSetInfo *rs,Projection *p,unsigned pos,
     Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),v->pair[0],v->pair[1],
                Int64GetDatum(v->number.value)};
     bool null[]={false,false,!d[2],!d[3],v->number.isnull};
-    if(p->edges){
+    if(p->narrow){
+        d[2]=d[4];
+        null[2]=null[4];
+        tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+    }else if(p->edges){
         EdgeRef *e=p->edges+pos;
         Datum ed[]={Int64GetDatum(e->src),Int64GetDatum(vid),Int64GetDatum(e->eid),
                     Int32GetDatum(e->kind),Int64GetDatum(e->value),d[4],d[2],d[3]};
@@ -827,19 +831,19 @@ pgadj_expand_project(PG_FUNCTION_ARGS)
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
 static Datum
-run_bfs(FunctionCallInfo fcinfo,bool candidates)
+run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
 {
     Reader r={0};
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     LiveMap map={0};
     bool combined=PG_NARGS()==9;
-    bool texts=PG_NARGS()==8;
+    bool texts=!narrow && PG_NARGS()==8;
     Projection project={0};
     VertexRoot single;
     unsigned char *wanted=NULL;
     uint64 stop_after=0;
-    bool projected=!candidates && PG_NARGS()==7;
+    bool projected=narrow || (!candidates && PG_NARGS()==7);
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
     int64 min_value=0;
@@ -867,8 +871,18 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates)
         project.col[0]=text_column(&r,PG_GETARG_TEXT_PP(5));
         project.col[1]=text_column(&r,PG_GETARG_TEXT_PP(6));
         project.mode=fetch_mode(PG_GETARG_TEXT_PP(7));
-    }else if(projected)
+    }else if(projected){
         output_att=vertex_column(&r,PG_ARGISNULL(5) ? NULL : PG_GETARG_TEXT_PP(5));
+        if(narrow){
+            if(PG_ARGISNULL(7)) GUARD_ERROR("null property fetch mode");
+            project.narrow=true;
+            project.number=output_att;
+            project.mode=fetch_mode(PG_GETARG_TEXT_PP(7));
+            project.inline_only=project.mode==FETCH_AUTO && r.vertices.enabled &&
+                                output_att==r.meta.vertex_attr;
+            texts=!project.inline_only;
+        }
+    }
     if(filtered){
         if(PG_ARGISNULL(projected ? 6 : 5)) ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                                         errmsg("pgadj: null property lower bound")));
@@ -877,11 +891,13 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates)
     }
     if(candidates && (PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_GETARG_INT32(6)<=0))
         GUARD_ERROR("expected candidate VIDs and positive distance cutoff count");
+    /* Edge predicate positions refer to the original signature. */
+    if(narrow) projected=project.inline_only;
     (void)node_last(r.meta.flags,PG_GETARG_INT64(1));
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
     if(start>n || !limit){
-        close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+        close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : narrow ? "bfs_vertex" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
         PG_RETURN_NULL();
     }
     limit_bytes=Min((uint64)MaxAllocSize,(uint64)work_mem*1024);
@@ -1053,16 +1069,19 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates)
     if(wanted) pfree(wanted);
     pfree(seen);
     pfree(queue);
-    close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+    close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : narrow ? "bfs_vertex" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
     PG_RETURN_NULL();
 }
 
 
 PG_FUNCTION_INFO_V1(pgadj_bfs);
-Datum pgadj_bfs(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,false); }
+Datum pgadj_bfs(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,false,false); }
+
+PG_FUNCTION_INFO_V1(pgadj_bfs_value);
+Datum pgadj_bfs_value(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,false,true); }
 
 PG_FUNCTION_INFO_V1(pgadj_bfs_candidates);
-Datum pgadj_bfs_candidates(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,true); }
+Datum pgadj_bfs_candidates(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,true,false); }
 
 PG_FUNCTION_INFO_V1(pgadj_last_scan);
 Datum pgadj_last_scan(PG_FUNCTION_ARGS)

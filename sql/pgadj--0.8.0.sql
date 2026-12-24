@@ -186,6 +186,12 @@ CREATE FUNCTION pgadj.bfs_vertex(g text,vid bigint,max_depth int,direction text 
 RETURNS TABLE(neighbor bigint,distance int,vertex_value bigint)
 AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
+-- Narrow numeric projection using the same policy as bfs_project.
+CREATE FUNCTION pgadj.bfs_vertex(g text,vid bigint,max_depth int,direction text,
+    kind int,vertex_property text,min_edge_value bigint,mode text)
+RETURNS TABLE(neighbor bigint,distance int,vertex_value bigint)
+AS 'MODULE_PATHNAME','pgadj_bfs_value' LANGUAGE C VOLATILE;
+
 -- Return two stored text columns from one MVCC-visible vertex version.
 CREATE FUNCTION pgadj.bfs_text(g text,vid bigint,max_depth int,direction text,kind int,
     col1 text,col2 text,mode text DEFAULT 'auto')

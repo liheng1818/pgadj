@@ -118,4 +118,22 @@ for fmt in ['C32','W64']:
     note('G6-C2',fmt=fmt,transit=True,duplicates=True,empty=True,excluded_source=True)
     for what in ('array[1,null]::bigint[],10','array[35]::bigint[],0','array[-1]::bigint[],1'):
         reject('G6-C3',"select * from pgadj.bfs_candidates('g',1,3,'OUT',1,"+what+")",['55000'])
+for before in ['C32','W64']:
+    drop()
+    build(before)
+    for col in ['id','stamp']:
+        for minimum in [None,6500]:
+            orig=rows("select * from pgadj.bfs_vertex('g',1,2,'OUT',1,%s,%s)",(col,minimum))
+            for mode in ('auto','direct','batch'):
+                got=rows("select * from pgadj.bfs_vertex('g',1,2,'OUT',1,%s,%s,%s)",(col,minimum,mode))
+                s=st()
+                assert got==orig and len(got)>700
+                if mode=='auto' and col=='stamp':assert len(got)==s['vertex_inline']
+                elif mode=='direct':assert len(got)==s['direct_rows']
+                else:
+                    assert s['heap_batch_rows']==sum(d==1 for k,d,v in got)>700,(s,minimum,mode)
+                    assert s['direct_rows']==sum(d==2 for k,d,v in got),(s,minimum,mode)
+            note('G6-D1',fmt=before,col=col,minimum=minimum,rows=len(orig))
+    reject('G6-D2',"select * from pgadj.bfs_vertex('g',1,2,'OUT',1,null,null,null)",['55000'])
+    assert rows("select * from pgadj.bfs_vertex('g',1501,3,'OUT',1,null,null,'auto')")==rows("select * from pgadj.bfs_vertex('g',1501,3,'OUT',1)")
 (root/'build/g6.json').write_text(json.dumps(events,indent=1))
