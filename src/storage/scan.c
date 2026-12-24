@@ -4,6 +4,7 @@
 #include "candidate.h"
 #include "reach.h"
 #include "expand.h"
+#include "program.h"
 #include "access/table.h"
 #include "access/heapam.h"
 #include "pgstat.h"
@@ -63,6 +64,7 @@ _PG_init(void)
     pgadj_reach_init();
     pgadj_point_init();
     pgadj_expand_init();
+    pgadj_program_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",
@@ -1440,3 +1442,4 @@ pgadj_shortest_distance(PG_FUNCTION_ARGS)
 #include "reduce.inc"
 
 #include "expand.inc"
+#include "program.inc"

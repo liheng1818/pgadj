@@ -1,0 +1,12 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'grammar': 33, 'binding': ['dynamic label/type', 'parameter reuse', 'missing seed', 'untrusted text', 'explicit errors', 'cache hit'], 'expansion': ['distinct reachable set', 'parallel edge multiplicity', 'reject reused EID', 'optional null'], 'distance_cases': 1152, 'optimizer': ['UNWIND duplicates', 'empty list', 'bad list type', 'skip/limit', 'group multiplicity', 'optional collect', 'vm miss'], 'topk': ['ties', 'absent seed', 'disconnected'], 'cache': ['rollback', 'generation changed', 'rebind']}
+SQL examples verified
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1007
+Blocks scanned:  3117
+Bad checksums:  0
+Data checksum version: 1

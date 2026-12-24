@@ -1,0 +1,226 @@
+/* Storage adapter for a whole Cypher statement. All branches share a single
+ * frozen generation, snapshot, heap fetch handle and GraphExpand iterator. */
+#include "program.h"
+#include "access/genam.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_opfamily_d.h"
+#include "utils/fmgroids.h"
+#include "utils/rel.h"
+
+typedef struct GRoot {
+    int64 vid;
+    VertexRoot root;
+    VertexValue hot;
+    bool visible;
+} GRoot;
+
+struct GDatabase {
+    MemoryContext owner;
+    Reader r;
+    Iter it;
+    GInfo *info;
+    int64 last;
+    int vatt,latt;
+    GRoot roots[4096];
+};
+
+GDatabase *
+gx_open(ExpandSpec *spec,GInfo *info)
+{
+    GDatabase *db=palloc0(sizeof(*db));
+    db->info=info;
+    db->owner=CurrentMemoryContext;
+    native_reader(&db->r,spec);
+    db->vatt=get_attnum(spec->heap,"vid");
+    db->latt=get_attnum(spec->heap,"label_id");
+    if(db->vatt<=0 || db->latt<=0) GUARD_ERROR("bad vertex keys");
+    return db;
+}
+
+static TupleTableSlot *
+gx_slot(GDatabase *db,GRoot *v)
+{
+    HeapGate *g=&db->r.vertices;
+    if(v->vid!=db->last){
+        MemoryContext old=MemoryContextSwitchTo(db->owner);
+        fetch_vertex_slot(g,v->root.tid,v->vid,v->root.label);
+        MemoryContextSwitchTo(old);
+        db->last=v->vid;
+        db->info->storage.vertex_heap++;
+    }
+    return g->vslot;
+}
+
+static GRoot *
+gx_root(GDatabase *db,int64 vid)
+{
+    Reader *r=&db->r;
+    HeapGate *g=&r->vertices;
+    Route route={0};
+    GRoot *v=&db->roots[vid%lengthof(db->roots)];
+    if(vid<1) GUARD_ERROR("invalid vertex");
+    if(v->vid==vid) return v;
+    g->text_root=&v->root;
+    g->inline_prop=r->meta.vertex_attr!=0;
+    if(!lookup_route(r->node,&r->meta,g,vid,&route)) GUARD_ERROR("missing vertex");
+    v->hot=g->current;
+    g->text_root=NULL;
+    g->inline_prop=false;
+    v->vid=vid;
+    v->visible=visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&v->root.tid));
+    if(!v->visible) (void)gx_slot(db,v);
+    return v;
+}
+
+int
+gx_label(GDatabase *db,int64 vid)
+{
+    return gx_root(db,vid)->root.label;
+}
+
+Datum
+gx_attr(GDatabase *db,int64 vid,int att,Oid type,bool *null)
+{
+    GRoot *v=gx_root(db,vid);
+    const char *q=v->root.tail;
+    unsigned tag=g16(q);
+    if(v->visible){
+        if(db->r.meta.vertex_attr==att && type==INT8OID){
+            db->info->storage.vertex_inline++;
+            *null=v->hot.isnull;
+            return Int64GetDatum(v->hot.value);
+        }
+        if(tag && ((type==INT8OID && (tag&0x3fff)==att) ||
+              (type==TEXTOID && ((g16(q+2)==att && (unsigned char)q[6]!=254) ||
+                                (g16(q+4)==att && (unsigned char)q[7]!=254))))){
+            db->info->storage.vertex_inline++;
+            return tail_attr(q,att,null);
+        }
+    }
+    return slot_getattr(gx_slot(db,v),att,null);
+}
+
+/* Choose only complete, ordinary integer B-tree indexes on a seed attribute.
+ * Graph edges never use a relational key search. */
+int64 *
+gx_seeds(GDatabase *db,int att,int64 key,int label,int *count)
+{
+    Relation heap=db->r.vertex,idx=NULL;
+    List *indexes=RelationGetIndexList(heap);
+    ListCell *lc;
+    int field=att?att:db->latt;
+    int cap=16;
+    int64 *result=palloc(cap*sizeof(int64));
+    ScanKeyData sk;
+    TableScanDesc seq=NULL;
+    IndexScanDesc scan=NULL;
+    TupleTableSlot *slot=table_slot_create(heap,NULL);
+    Oid type=TupleDescAttr(RelationGetDescr(heap),field-1)->atttypid;
+    *count=0;
+    if(type!=INT4OID && type!=INT8OID) GUARD_ERROR("expected an integer seed");
+    ScanKeyInit(&sk,field,BTEqualStrategyNumber,type==INT4OID?F_INT4EQ:F_INT8EQ,
+                Int64GetDatum(att?key:label));
+    foreach(lc,indexes){
+        Relation ind=index_open(lfirst_oid(lc),AccessShareLock);
+        Form_pg_index i=ind->rd_index;
+        if(ind->rd_rel->relam==BTREE_AM_OID && i->indisvalid && i->indisready &&
+           i->indislive && i->indkey.values[0]==field &&
+           ind->rd_opfamily[0]==INTEGER_BTREE_FAM_OID && RelationGetIndexPredicate(ind)==NIL){
+            idx=ind;
+            break;
+        }
+        index_close(ind,AccessShareLock);
+    }
+    if(idx){
+        sk.sk_attno=1;
+        scan=index_beginscan(heap,idx,GetActiveSnapshot(),NULL,1,0);
+        index_rescan(scan,&sk,1,NULL,0);
+        db->info->index_seeds++;
+    }else{
+        seq=table_beginscan(heap,GetActiveSnapshot(),1,&sk);
+        db->info->heap_scans++;
+    }
+    while(idx?index_getnext_slot(scan,ForwardScanDirection,slot):
+              table_scan_getnextslot(seq,ForwardScanDirection,slot)){
+        bool null;
+        Datum d;
+        CHECK_FOR_INTERRUPTS();
+        d=slot_getattr(slot,db->vatt,&null);
+        if(null) GUARD_ERROR("invalid seed key");
+        if(*count==cap){
+            if(cap>MaxAllocSize/(2*sizeof(int64))) GUARD_ERROR("too many seeds");
+            cap*=2;
+            result=repalloc(result,cap*sizeof(int64));
+        }
+        result[(*count)++]=DatumGetInt64(d);
+    }
+    if(idx){index_endscan(scan);index_close(idx,AccessShareLock);}
+    else table_endscan(seq);
+    ExecDropSingleTupleTableSlot(slot);
+    return result;
+}
+
+GEdge *
+gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
+{
+    Reader *r=&db->r;
+    Iter *it=&db->it;
+    int cap=8;
+    GEdge *edges=palloc(cap*sizeof(*edges));
+    bool project=attr>0;
+    bool direct=project && attr==(coverage(&r->meta)>>16);
+    r->prop=attr;
+    r->vertices.projection=direct?&r->stats:NULL;
+    r->stats.project=direct;
+    db->last=0;
+    {
+        MemoryContext old=MemoryContextSwitchTo(db->owner);
+        reset_iter(r,it,vid,kind,dir);
+        MemoryContextSwitchTo(old);
+    }
+    *n=0;
+    while(stream_next(&it->stream,&it->item)){
+        Adj *a=&it->item;
+        GEdge *v;
+        if(!(*n&255)) CHECK_FOR_INTERRUPTS();
+        if(dir==2 && (a->td&1) && a->neighbor==vid) continue;
+        if(direct){
+            uint64 before=r->edges.hits;
+            edge_value(it,a,NULL);
+            db->info->storage.edge_inline+=r->edges.hits-before;
+        }else if(project){
+            r->edges.fetches++;
+            edge_fetch(it,a);
+        }else if(!graph_vm_hit(&r->edges,&a->root)) edge_fetch(it,a);
+        if(*n==cap){
+            if(cap>MaxAllocSize/(2*sizeof(*edges))) GUARD_ERROR("too many edges");
+            cap*=2;
+            edges=repalloc(edges,cap*sizeof(*edges));
+        }
+        v=edges+(*n)++;
+        v->id=a->eid;
+        v->src=a->td&1?a->neighbor:vid;
+        v->dst=a->td&1?vid:a->neighbor;
+        v->kind=kind;
+        v->value=it->value;
+        v->null=!project || it->prop_null;
+    }
+    stream_free(&it->stream);
+    r->vertices.projection=NULL;
+    r->prop=0;
+    db->info->storage.arcs+=*n;
+    return edges;
+}
+
+void
+gx_close(GDatabase *db)
+{
+    Reader *r=&db->r;
+    ExpandStats *s=&db->info->storage;
+    s->routes+=r->stats.node_visits;
+    s->dense+=r->stats.dense_visits;
+    s->xd+=r->stats.xd_visits;
+    s->leaves+=r->stats.leaves;
+    s->edge_heap+=r->stats.checks;
+    close_reader(r,"GraphExpandPipeline",NULL);
+}

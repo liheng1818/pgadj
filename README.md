@@ -1,3 +1,15 @@
+# pgadj 0.8-J7 · 21 条 SNB 只读查询
+
+六参数 `pgadj.cypher_native` 使用 C 解析、绑定和 GraphExpandPipeline 自定义扫描。已在 SF1 上验证全部 105 组输入。当前为静态冻结图上的只读子集，多项复杂查询仍慢于 J4。详见 [运行与复现](tests/j7/README.md) 和 [逐项测试](docs/J7.md)。
+
+---
+
+# pgadj 0.8-J6 · GraphExpand
+
+两参数和三参数原生入口支持单点、固定与有界变长路径。详见 [执行方式](tests/j6/README.md) 和 [九项热测](docs/J6.md)。
+
+---
+
 # pgadj 0.8-J5 · 原生 Cypher 单点查询
 
 `pgadj.cypher_native` 从 AGE 派生的 C 语法树直接生成 PostgreSQL Query。仅构建核心可使用 `PGADJ_CORE_ONLY=1`。J5 支持按属性等值查找顶点，旧版 J4 扩展继续可选安装。详见 [运行示例和限制](tests/j5/README.md) 与 [SF1 对照结果](docs/J5.md)。

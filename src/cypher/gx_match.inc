@@ -1,0 +1,327 @@
+/* Each nested pattern owns its own trail. Only EIDs in the current
+ * MATCH are excluded. Parallel edges retain their multiplicity. */
+typedef struct GUsed {
+    GEdge *edge;
+    int64 dst;
+    struct GUsed *prev;
+} GUsed;
+typedef struct GWalk {
+    GQuery *q;
+    GOutput *out;
+    GMatch *match;
+    int mi;
+    bool found,stop;
+    GExpr *sub;
+    GV result;
+} GWalk;
+static void gpattern(GWalk *,int,GUsed *);
+static void gaccept(GQuery *,GOutput *);
+
+static bool gfilter(GQuery *q,GExpr *e)
+{
+    MemoryContext old;
+    bool ok;
+    if(!e) return true;
+    old=MemoryContextSwitchTo(q->tmp);
+    ok=gx_true(geval(q,e));
+    MemoryContextSwitchTo(old);
+    if(old!=q->tmp) MemoryContextReset(q->tmp);
+    return ok;
+}
+
+static bool gvertex(GQuery *q,GVertex *v,int64 id)
+{
+    GV key=gnode(id);
+    bool ok=true;
+    MemoryContext old;
+    if(!v->fresh && gcmp(q->env[v->slot],key)) return false;
+    if(v->label){
+        GLabel *l=v->label;
+        int label=gx_label(q->db,id);
+        bool found=false;
+        for(int j=0;j<l->n;j++) if(label==l->ids[j]) found=true;
+        if(!found) return false;
+        if(l->filteratt){
+            bool null;
+            Datum d;
+            old=MemoryContextSwitchTo(q->tmp);
+            d=gx_attr(q->db,id,l->filteratt,TEXTOID,&null);
+            ok=!null && gxstr(TextDatumGetCString(d),l->filter);
+            MemoryContextSwitchTo(old);
+            if(old!=q->tmp) MemoryContextReset(q->tmp);
+            if(!ok) return false;
+        }
+    }
+    if(v->n){
+        old=MemoryContextSwitchTo(q->tmp);
+        for(int i=0;i<v->n && ok;i++){
+            GV a=gprop(q,key,v->keys[i]),b=geval(q,v->vals[i]);
+            ok=a.tag && b.tag && !gcmp(a,b);
+        }
+        MemoryContextSwitchTo(old);
+        if(old!=q->tmp) MemoryContextReset(q->tmp);
+        if(!ok) return false;
+    }
+    q->env[v->slot]=key;
+    return true;
+}
+
+static int64 other_end(GEdge *e,int64 id){return id==e->src?e->dst:e->src;}
+static GV gpathval(int64 src,GUsed *u,GUsed *stop)
+{
+    int n=0;
+    GV path=glist(GPATH,2),nodes,rels;
+    for(GUsed *v=u;v!=stop;v=v->prev) n++;
+    nodes=glist(GLIST,n+1);rels=glist(GLIST,n);
+    nodes.l->n=n+1;rels.l->n=n;
+    nodes.l->v[0]=gnode(src);
+    while(u!=stop){
+        nodes.l->v[n]=gnode(u->dst);
+        rels.l->v[--n]=(GV){.tag=GREL,.e=u->edge};
+        u=u->prev;
+    }
+    gappend(path.l,nodes);gappend(path.l,rels);
+    return path;
+}
+static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GUsed *base)
+{
+    GQuery *q=w->q;
+    GPath *p=&w->match->p[pi];
+    GRel *r=&p->r[seg];
+    check_stack_depth();
+    gcheck(q);
+    if(depth>=r->lo && gvertex(q,&p->v[seg+1],from)){
+        if(seg+1<p->n) gsegment(w,pi,seg+1,0,from,used,base);
+        else{
+            if(p->slot>=0) q->env[p->slot]=gpathval(q->env[p->v[0].slot].i,used,base);
+            gpattern(w,pi+1,used);
+        }
+    }
+    if(w->stop || depth>=r->hi) return;
+    for(int j=0;j<r->n && !w->stop;j++){
+        int n;
+        GType *t=r->types[j];
+        GEdge *edges=gx_expand(q->db,from,t->kind,r->dir,r->slot>=0?t->att:0,&n);
+        for(int i=0;i<n && !w->stop;i++){
+            GEdge *e=&edges[i];
+            GUsed u={e,other_end(e,from),used};
+            GUsed *prev;
+            for(prev=used;prev && prev->edge->id!=e->id;prev=prev->prev);
+            if(prev) continue;
+            gxneed(depth<GX_DEPTH,"path exceeds execution depth guard");
+            if(r->slot>=0) q->env[r->slot]=(GV){.tag=GREL,.e=e};
+            gsegment(w,pi,seg,depth+1,u.dst,&u,base);
+        }
+        pfree(edges);
+    }
+}
+typedef struct GBNode GBNode;
+typedef struct GPred {
+    GBNode *source;
+    GEdge edge;
+    struct GPred *next;
+} GPred;
+struct GBNode {
+    int64 id;
+    int depth;
+    GBNode *next;
+    GPred *pred;
+};
+static void gemitpaths(GWalk *w,int pi,GBNode *cur,GUsed *base,GUsed *trail,int length)
+{
+    GQuery *q=w->q;
+    GPath *p=&w->match->p[pi];
+    check_stack_depth();
+    gcheck(q);
+    if(!cur->depth){
+        if(p->slot>=0) q->env[p->slot]=gpathval(cur->id,length?trail+length-1:base,base);
+        q->info->paths++;
+        gpattern(w,pi+1,length?trail+length-1:base);
+    }else{
+        for(GPred *edge=cur->pred;edge && !w->stop;edge=edge->next){
+            int j=cur->depth-1;
+            trail[j]=(GUsed){&edge->edge,cur->id,j?&trail[j-1]:base};
+            gemitpaths(w,pi,edge->source,base,trail,length);
+            if(!p->all) break;
+        }
+    }
+}
+typedef struct GSearch {
+    int64 origin;
+    MemoryContext ctx;
+    HTAB *seen;
+    GBNode *head,*tail;
+} GSearch;
+
+/* One lazy BFS per source and path descriptor. Finish the predecessor
+ * layer before emitting an answer, even if the target was already seen. */
+static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
+{
+    GQuery *q=w->q;
+    GPath *p=w->match->p+pi;
+    GRel *r=p->r;
+    GSearch *cache=p->cache;
+    GBNode *hit;
+    MemoryContext old;
+    bool reuse=!base && w->out;
+    gxneed(r->lo<=1,"shortest path lower bound must be zero or one");
+    if(!reuse || !cache || cache->origin!=start){
+        HASHCTL ctl={.keysize=sizeof(int64),.entrysize=sizeof(GBNode)};
+        MemoryContext bfs;
+        if(reuse && cache) MemoryContextDelete(cache->ctx);
+        bfs=AllocSetContextCreate(reuse?w->out->ctx:CurrentMemoryContext,
+                                   "pgadj BFS predecessors",ALLOCSET_DEFAULT_SIZES);
+        old=MemoryContextSwitchTo(bfs);
+        ctl.hcxt=bfs;
+        cache=gxnew(GSearch,1);
+        cache->ctx=bfs; cache->origin=start;
+        cache->seen=hash_create("pgadj visited",256,&ctl,HASH_ELEM|HASH_BLOBS|HASH_CONTEXT);
+        cache->head=cache->tail=hash_search(cache->seen,&start,HASH_ENTER,NULL);
+        *cache->head=(GBNode){.id=start};
+        if(reuse) p->cache=cache;
+        q->info->searches++;
+    }else{
+        old=MemoryContextSwitchTo(cache->ctx);
+        q->info->resumes++;
+    }
+    hit=hash_search(cache->seen,&target,HASH_FIND,NULL);
+    while(cache->head && cache->head->depth<r->hi && (!hit || cache->head->depth<hit->depth)){
+        GBNode *u=cache->head;
+        gcheck(q);
+        q->info->visited++;
+        for(int k=0;k<r->n;k++){
+            int n;
+            GEdge *edges=gx_expand(q->db,u->id,r->types[k]->kind,r->dir,r->types[k]->att,&n);
+            for(int i=0;i<n;i++){
+                int64 id=other_end(edges+i,u->id);
+                bool found;
+                GBNode *v;
+                GUsed *prior;
+                for(prior=base;prior && prior->edge->id!=edges[i].id;prior=prior->prev);
+                if(prior) continue;
+                v=hash_search(cache->seen,&id,HASH_ENTER,&found);
+                if(!found){
+                    gxneed(u->depth<GX_DEPTH,"shortest path exceeds depth guard");
+                    *v=(GBNode){.id=id,.depth=u->depth+1};
+                    cache->tail->next=v;cache->tail=v;
+                    if(id==target) hit=v;
+                }
+                if(v->depth==u->depth+1 && (!v->pred || p->all)){
+                    GPred *pred=gxnew(GPred,1);
+                    *pred=(GPred){u,edges[i],v->pred};
+                    v->pred=pred;
+                }
+            }
+            pfree(edges);
+        }
+        cache->head=u->next;
+    }
+    MemoryContextSwitchTo(old);
+    if(hit && hit->depth>=r->lo){
+        GUsed *trail=gxnew(GUsed,hit->depth+1);
+        gemitpaths(w,pi,hit,base,trail,hit->depth);
+        pfree(trail);
+    }
+    if(!reuse) MemoryContextDelete(cache->ctx);
+}
+static int64 *gseeds(GQuery *q,GVertex *v,int probe,int *n)
+{
+    GV a;
+    *n=0;
+    if(!v->fresh){
+        int64 *one;
+        a=q->env[v->slot];
+        if(!a.tag) return NULL;
+        gxneed(a.tag==GNODE,"pattern expects a vertex");
+        one=gxnew(int64,1);*one=a.i;*n=1;
+        return one;
+    }
+    gxneed(v->label,"unbound vertex needs a label");
+    if(v->seek[probe]){
+        a=geval(q,v->seek[probe]);
+        if(!a.tag) return NULL;
+        gxneed(a.tag==GINT,"expected integer seed key");
+        return gx_seeds(q->db,v->label->key,a.i,0,n);
+    }
+    gxneed(v->label->n==1,"unkeyed composite label scan not supported");
+    return gx_seeds(q->db,0,0,v->label->ids[0],n);
+}
+static void gpattern(GWalk *w,int pi,GUsed *used)
+{
+    GQuery *q=w->q;
+    GMatch *m=w->match;
+    GPath *p;
+    GVertex *v;
+    int64 *first=NULL;
+    int nfirst=0;
+    check_stack_depth();
+    if(pi>0 && m->p[pi-1].early && !gfilter(q,m->p[pi-1].early)){
+        q->info->early++;
+        return;
+    }
+    if(pi==m->n){
+        if(!gfilter(q,m->where)) return;
+        w->found=true;
+        if(w->sub){
+            if(w->sub->op==X_EXISTS) w->stop=true;
+            else gappend(w->result.l,gcopy(geval(q,w->sub->a[2])));
+        }else gfeed(q,w->out,w->mi+1);
+        return;
+    }
+    p=m->p+pi;v=p->v;
+    for(int k=0;k<(v->fresh && v->seek[1]?2:1) && !w->stop;k++){
+        int n;
+        int64 *seeds=gseeds(q,v,k,&n);
+        if(!k){first=seeds;nfirst=n;}
+        for(int i=0;i<n && !w->stop;i++){
+            int64 id=seeds[i];
+            gcheck(q);
+            if(k){
+                int j=0;
+                while(j<nfirst && first[j]!=id) j++;
+                if(j<nfirst) continue;
+            }
+            if(!gvertex(q,v,id)) continue;
+            if(!p->n) gpattern(w,pi+1,used);
+            else if(p->shortest){
+                int count;
+                int64 *ends=gseeds(q,v+1,0,&count);
+                for(int j=0;j<count && !w->stop;j++)
+                    if(gvertex(q,v+1,ends[j])) gshortest(w,pi,id,ends[j],used);
+                if(ends) pfree(ends);
+            }else gsegment(w,pi,0,0,id,used,used);
+        }
+        if(k && seeds) pfree(seeds);
+    }
+    if(first) pfree(first);
+}
+static GV gsubquery(GQuery *q,GExpr *x)
+{
+    GWalk w={.q=q,.match=x->sub,.sub=x};
+    if(x->op==X_PATTERN) w.result=glist(GLIST,8);
+    gpattern(&w,0,NULL);
+    return x->op==X_EXISTS?gbool(w.found):w.result;
+}
+static void gfeed(GQuery *q,GOutput *o,int mi)
+{
+    GMatch *m;
+    GWalk w={.q=q,.out=o,.mi=mi};
+    check_stack_depth();
+    if(mi==o->stage->nm){gaccept(q,o);return;}
+    w.match=m=o->stage->m[mi];
+    if(m->unwind){
+        GV a=geval(q,m->unwind);
+        if(!a.tag) return;
+        gxneed(a.tag==GLIST,"UNWIND expects list");
+        for(int i=0;i<a.l->n;i++){
+            q->env[m->lo]=a.l->v[i];
+            gfeed(q,o,mi+1);
+        }
+    }else{
+        gpattern(&w,0,NULL);
+        if(m->optional && !w.found){
+            memset(q->env+m->lo,0,(m->hi-m->lo)*sizeof(GV));
+            gfeed(q,o,mi+1);
+        }
+    }
+}

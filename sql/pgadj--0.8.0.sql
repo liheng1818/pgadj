@@ -556,3 +556,13 @@ AS 'MODULE_PATHNAME','pgadj_check_edge_model' LANGUAGE C STRICT STABLE PARALLEL 
 CREATE FUNCTION pgadj._expand_seed(bigint,bytea,internal) RETURNS SETOF record
 AS 'MODULE_PATHNAME','pgadj_expand_marker' LANGUAGE C VOLATILE PARALLEL UNSAFE;
 REVOKE ALL ON FUNCTION pgadj._expand_seed(bigint,bytea,internal),pgadj._check_edge_model(bigint) FROM PUBLIC;
+-- J7. Schema descriptors are metadata only. No user SQL in a graph program.
+ALTER TABLE pgadj.vertex_model ADD COLUMN filter_column text NOT NULL DEFAULT '',
+    ADD COLUMN filter_value text NOT NULL DEFAULT '',
+    ADD COLUMN list_fields text[] NOT NULL DEFAULT '{}';
+ALTER TABLE pgadj.edge_model ADD COLUMN column_name text NOT NULL DEFAULT '';
+ALTER TABLE pgadj.edge_model ADD COLUMN logical_type text NOT NULL DEFAULT '';
+CREATE TYPE pgadj.text_int_text AS (first_ text, value_ bigint, last_ text);
+CREATE FUNCTION pgadj.cypher_native(text,text,text[],bigint[],text[],text[]) RETURNS SETOF record
+AS 'MODULE_PATHNAME','pgadj_expand_marker' LANGUAGE C VOLATILE PARALLEL UNSAFE;
+REVOKE ALL ON FUNCTION pgadj.cypher_native(text,text,text[],bigint[],text[],text[]) FROM PUBLIC;

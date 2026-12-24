@@ -1,0 +1,27 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+bound 35387 458693 325.74 ms
+IS3 16 ['NodeScan', 'ExpandProject']
+IS1 16 ['NodeScan', 'ExpandProject']
+IC11 16 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'ReverseExpand', 'BatchExpand', 'BatchExpand', 'CandidateSemiJoin', 'NodeScan', 'TopK']
+IC1 8 ['BatchExpand', 'BatchExpand', 'CandidateTopK', 'OptionalMatch', 'Aggregate', 'OptionalMatch', 'Aggregate', 'LateProjection', 'TopK']
+G1 5 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'Aggregate']
+G2 5 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'Aggregate']
+G3 5 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'Aggregate']
+G4 5 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'Aggregate']
+G5 5 ['NodeScan', 'DistinctBFS', 'ElideDistinct', 'Aggregate']
+G6 5 ['NodeScan', 'ExpandProject']
+G7 5 ['NodeScan', 'ExpandProject']
+G12 5 ['NodeScan', 'ExpandProject']
+G9 5 ['NodeScan', 'NodeScan', 'HasEdge']
+G10 5 ['NodeScan', 'NodeScan', 'ExpandProject', 'Intersect', 'Distinct']
+G11 5 ['NodeScan', 'NodeScan', 'BidirectionalDistance', 'OptionalMatch']
+IC13 5 ['NodeScan', 'NodeScan', 'BidirectionalDistance']
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   995
+Blocks scanned:  12541
+Bad checksums:  0
+Data checksum version: 1

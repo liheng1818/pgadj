@@ -1,0 +1,190 @@
+/* A projection is a barrier. Aggregate while streaming MATCH, and keep
+ * only K rows for ORDER BY ... LIMIT. Row ownership follows stage lifetime. */
+struct GGroup {
+    uint32 hash;
+    GV *v,*seen;
+    GGroup *next;
+};
+static int growcmp(GRow *a,GRow *b,GStage *s)
+{
+    for(int i=0;i<s->nsort;i++){
+        int d=gcmp(a->order[i],b->order[i]);
+        if(d) return d*s->dir[i];
+    }
+    return (a->seq>b->seq)-(a->seq<b->seq);
+}
+static int gsortcmp(const void *a,const void *b,void *arg)
+{
+    return growcmp(*(GRow *const *)a,*(GRow *const *)b,arg);
+}
+static void gassign(GQuery *q,GStage *s,GV *v)
+{
+    for(int i=0;i<s->n;i++) q->env[s->cols[i].slot]=v[i];
+}
+static void gready(GQuery *q,GOutput *o,GV *values)
+{
+    GStage *s=o->stage;
+    GV order[GX_MAX];
+    GRow row={.v=values,.order=order,.seq=o->seq++};
+    GRow *dest;
+    int at;
+    MemoryContext old;
+    if(!s->limit) return;
+    gassign(q,s,values);
+    if(s->where && !gx_true(geval(q,s->where))) return;
+    for(int i=0;i<s->nsort;i++) order[i]=geval(q,s->sort[i]);
+    if(o->n==s->limit && growcmp(&row,o->rows[o->worst],s)>=0) return;
+    old=MemoryContextSwitchTo(o->ctx);
+    if(o->n==s->limit){
+        at=o->worst;
+        dest=o->rows[at];
+        if(dest->arena) MemoryContextReset(dest->arena);
+    }else{
+        if(o->n==o->cap){
+            gxneed(o->cap<MaxAllocSize/(2*sizeof(GRow *)),"too many output rows");
+            o->cap*=2;
+            o->rows=repalloc(o->rows,sizeof(GRow *)*o->cap);
+        }
+        at=o->n++;
+        dest=o->rows[at]=gxnew(GRow,1);
+        if(s->limit>0 && s->limit<=4096)
+            dest->arena=AllocSetContextCreate(o->ctx,"pgadj TopK row",ALLOCSET_SMALL_SIZES);
+    }
+    if(dest->arena) MemoryContextSwitchTo(dest->arena);
+    dest->seq=row.seq;
+    dest->v=gxnew(GV,s->n);
+    for(int i=0;i<s->n;i++) dest->v[i]=gcopy(values[i]);
+    if(s->nsort){
+        dest->order=gxnew(GV,s->nsort);
+        for(int i=0;i<s->nsort;i++) dest->order[i]=gcopy(order[i]);
+    }
+    if(o->n==s->limit){
+        o->worst=0;
+        for(int i=1;i<o->n;i++)
+            if(growcmp(o->rows[i],o->rows[o->worst],s)>0) o->worst=i;
+    }
+    MemoryContextSwitchTo(old);
+}
+static GGroup *ggroup(GQuery *q,GOutput *o,GV *vals,bool *created)
+{
+    GStage *s=o->stage;
+    uint32 h=0;
+    GGroup *g;
+    MemoryContext old;
+    for(int j=0;j<s->n;j++)
+        if(!s->cols[j].agg) h=h*31u+ghash(vals[j]);
+    for(g=o->buckets[h%o->nbuckets];g;g=g->next){
+        int i;
+        if(g->hash!=h) continue;
+        for(i=0;i<s->n;i++)
+            if(!s->cols[i].agg && gcmp(g->v[i],vals[i])) break;
+        if(i==s->n){*created=false;return g;}
+    }
+    old=MemoryContextSwitchTo(o->ctx);
+    *created=true;
+    g=gxnew(GGroup,1);
+    g->hash=h;
+    g->next=o->buckets[h%o->nbuckets];o->buckets[h%o->nbuckets]=g;
+    g->v=gxnew(GV,s->n);
+    if(s->aggregate) g->seen=gxnew(GV,s->n);
+    for(int j=0;j<s->n;j++){
+        GColumn *c=s->cols+j;
+        if(!c->agg) g->v[j]=gcopy(vals[j]);
+        else{
+            if(c->agg==AG_COUNT || c->agg==AG_SUM) g->v[j]=gint(0);
+            if(c->agg==AG_COLLECT) g->v[j]=glist(GLIST,4);
+            if(c->expr->distinct) g->seen[j]=glist(GLIST,4);
+        }
+    }
+    o->ngroups++;
+    q->info->groups++;
+    MemoryContextSwitchTo(old);
+    return g;
+}
+static void gaccept(GQuery *q,GOutput *o)
+{
+    GStage *s=o->stage;
+    GV v[GX_MAX];
+    MemoryContext old=MemoryContextSwitchTo(q->tmp);
+    gcheck(q);
+    /* A strictly worse first key cannot enter a full TopK. On a tie
+     * we must still evaluate all remaining sort keys. */
+    if(s->leading && o->n==s->limit &&
+       gcmp(geval(q,s->leading),o->rows[o->worst]->order[0])*s->dir[0]>0){
+        q->info->pruned++;
+        MemoryContextSwitchTo(old);
+        MemoryContextReset(q->tmp);
+        return;
+    }
+    for(int i=0;i<s->n;i++){
+        GColumn *c=s->cols+i;
+        if(!c->agg) v[i]=geval(q,c->expr);
+        else v[i]=c->expr->star?gint(1):geval(q,c->expr->a[0]);
+    }
+    if(s->aggregate || s->distinct){
+        bool created;
+        GGroup *g=ggroup(q,o,v,&created);
+        if(!s->aggregate){
+            if(created) gready(q,o,v);
+        }else{
+            MemoryContextSwitchTo(o->ctx);
+            for(int i=0;i<s->n;i++){
+                GColumn *c=s->cols+i;
+                GV *acc=g->v+i;
+                if(!c->agg || !v[i].tag) continue;
+                if(c->expr->distinct){
+                    if(gcontains(g->seen[i].l,v[i])) continue;
+                    gappend(g->seen[i].l,gcopy(v[i]));
+                }
+                switch(c->agg){
+                    case AG_COUNT:acc->i++;break;
+                    case AG_SUM:*acc=gbinary("+",*acc,v[i]);break;
+                    case AG_MIN:if(!acc->tag || gcmp(*acc,v[i])>0) *acc=gcopy(v[i]);break;
+                    case AG_HEAD:if(!acc->tag) *acc=gcopy(v[i]);break;
+                    case AG_COLLECT:gappend(acc->l,gcopy(v[i]));break;
+                }
+            }
+        }
+    }else gready(q,o,v);
+    MemoryContextSwitchTo(old);
+    MemoryContextReset(q->tmp);
+}
+static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
+{
+    MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
+    MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
+    MemoryContext old=MemoryContextSwitchTo(ctx);
+    GOutput *o=gxnew(GOutput,1);
+    o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
+    if(s->aggregate || s->distinct){
+        o->nbuckets=16384;
+        o->buckets=gxnew(GGroup *,o->nbuckets);
+    }
+    MemoryContextSwitchTo(arena);
+    for(int i=0;i<(input?input->n:1);i++){
+        if(input) gassign(q,input->stage,input->rows[i]->v);
+        gfeed(q,o,0);
+        MemoryContextReset(arena);
+    }
+    if(s->aggregate){
+        if(!o->ngroups){
+            bool all=true,created;
+            for(int i=0;i<s->n;i++) if(!s->cols[i].agg) all=false;
+            if(all) ggroup(q,o,NULL,&created);
+        }
+        for(int i=0;i<o->nbuckets;i++){
+            for(GGroup *g=o->buckets[i];g;g=g->next){
+                gcheck(q);
+                gready(q,o,g->v);
+                MemoryContextReset(arena);
+            }
+        }
+    }
+    if(s->nsort && o->n>1)
+        qsort_arg(o->rows,o->n,sizeof(GRow *),gsortcmp,s);
+    MemoryContextSwitchTo(old);
+    MemoryContextDelete(arena);
+    if(input) MemoryContextDelete(input->ctx);
+    q->info->stages++;
+    return o;
+}

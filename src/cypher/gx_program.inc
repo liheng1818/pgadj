@@ -1,0 +1,225 @@
+/* Pure C read pipeline. AST and operator objects stay in the scan context.
+ * Slot indexes never cross a prepared statement execution or a rescan. */
+#include "program.h"
+#include "common/hashfn.h"
+#include "common/int.h"
+#include "utils/timestamp.h"
+#include "utils/float.h"
+#include "utils/hsearch.h"
+#include "utils/typcache.h"
+#include "utils/memutils.h"
+#include "funcapi.h"
+#include "catalog/pg_type.h"
+#include "utils/syscache.h"
+#include <math.h>
+#define GX_SLOTS 256
+#define GX_MAX 64
+#define GX_DEPTH 128
+#define gxneed(c,...) do{if(!(c)) invalid("pgadj pipeline: " __VA_ARGS__);}while(0)
+#define gxnew(T,n) ((T *)palloc0(sizeof(T)*(n)))
+#define gxstr(a,b) (strcmp((a),(b))==0)
+typedef struct GV GV;
+typedef struct GList GList;
+typedef struct GExpr GExpr;
+typedef struct GMatch GMatch;
+typedef struct GStage GStage;
+typedef struct GRow GRow;
+typedef struct GOutput GOutput;
+typedef struct GPath GPath;
+typedef struct GGroup GGroup;
+enum {GNUL,GINT,GREAL,GBOOL,GSTR,GNODE,GREL,GLIST,GMAP,GPATH,GDATE};
+struct GV {
+    int tag;
+    union { int64 i; double d; char *s; GList *l; GEdge *e; };
+};
+struct GList {
+    int n,cap,hashed,mask;
+    GV *v;
+    char **names;
+    int *index;
+};
+typedef struct GField {
+    char *name;
+    int att;
+    Oid type;
+    bool split;
+} GField;
+typedef struct GLabel {
+    char *name,*filter;
+    int n,*ids,filteratt,key;
+} GLabel;
+typedef struct GType {
+    char *name,*field;
+    int kind,att;
+} GType;
+typedef struct GSymbol { char *name; int slot; } GSymbol;
+struct GExpr {
+    int op,n,slot,elem;
+    bool distinct,star;
+    char *name,**keys;
+    GV constant;
+    GExpr **a;
+    GMatch *sub;
+};
+typedef struct GVertex {
+    int slot,n;
+    bool fresh;
+    GLabel *label;
+    char **keys;
+    GExpr **vals;
+    GExpr *seek[2];
+} GVertex;
+typedef struct GRel {
+    int slot,dir,lo,hi,n;
+    GType **types;
+} GRel;
+struct GPath {
+    GExpr *early;
+    int bound;
+    struct GSearch *cache;
+    GVertex *v;
+    GRel *r;
+    int n,slot;
+    bool shortest,all,reverse;
+};
+struct GMatch {
+    int n,lo,hi;
+    GPath *p;
+    bool optional;
+    GExpr *where;
+    GExpr *unwind;
+};
+typedef struct GColumn {
+    char *name;
+    int slot,agg;
+    GExpr *expr;
+} GColumn;
+struct GStage {
+    GExpr *leading;
+    int nm,n,nsort,limit;
+    bool distinct,aggregate;
+    GMatch **m;
+    GExpr *where,**sort;
+    GColumn *cols;
+    int *dir;
+};
+struct GRow {
+    MemoryContext arena;
+    GV *v,*order;
+    uint64 seq;
+    GRow *next;
+};
+struct GOutput {
+    GStage *stage;
+    int n,cap,nbuckets,worst,ngroups;
+    uint64 seq;
+    GRow **rows;
+    GGroup **buckets;
+    MemoryContext ctx;
+};
+struct GQuery {
+    GDatabase *db;
+    GInfo *info;
+    int nv,ns,np,nlabels,ntypes,nfields,at; uint64 work;
+    GV env[GX_SLOTS],param[GX_SLOTS];
+    GSymbol scope[GX_SLOTS];
+    char *params[GX_SLOTS];
+    GField fields[GX_SLOTS];
+    GLabel labels[GX_SLOTS];
+    GType types[GX_SLOTS];
+    StringInfoData ops;
+    MemoryContext root,tmp;
+    GOutput *out;
+    TupleDesc desc;
+};
+static GV gint(int64 v){return (GV){.tag=GINT,.i=v};}
+static GV gnode(int64 v){return (GV){.tag=GNODE,.i=v};}
+static GV gbool(bool v){return (GV){.tag=GBOOL,.i=v};}
+static GV greal(double d){return (GV){.tag=GREAL,.d=d};}
+static GV gtext(char *v){return (GV){.tag=GSTR,.s=v};}
+static GV gnull(void){return (GV){0};}
+static bool gx_true(GV v){gxneed(!v.tag || v.tag==GBOOL,"expected boolean");return v.tag && v.i;}
+static bool gnum(GV v){return v.tag==GINT || v.tag==GREAL;}
+static double gdbl(GV v){gxneed(gnum(v),"expected numeric");return v.tag==GINT?(double)v.i:v.d;}
+static GV glist(int tag,int cap)
+{
+    GList *l=gxnew(GList,1);
+    l->cap=Max(4,cap);
+    l->v=gxnew(GV,l->cap);
+    return (GV){.tag=tag,.l=l};
+}
+static void gappend(GList *l,GV v)
+{
+    if(l->n==l->cap){
+        gxneed(l->cap<MaxAllocSize/(2*sizeof(GV)),"list too large");
+        l->cap*=2;
+        l->v=repalloc(l->v,l->cap*sizeof(GV));
+    }
+    l->v[l->n++]=v;
+}
+static GV gcopy(GV v)
+{
+    if(v.tag==GSTR) v.s=pstrdup(v.s);
+    if(v.tag==GREL){GEdge *e=gxnew(GEdge,1);*e=*v.e;v.e=e;}
+    if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH){
+        GV dest=glist(v.tag,v.l->n);
+        dest.l->names=v.l->names;
+        for(int i=0;i<v.l->n;i++) gappend(dest.l,gcopy(v.l->v[i]));
+        return dest;
+    }
+    return v;
+}
+static int gcmp(GV a,GV b)
+{
+    if(!a.tag || !b.tag) return (!a.tag)-(!b.tag);
+    if(a.tag!=b.tag){
+        if(gnum(a) && gnum(b)) return (gdbl(a)>gdbl(b))-(gdbl(a)<gdbl(b));
+        return a.tag-b.tag;
+    }
+    if(a.tag==GSTR) return strcmp(a.s,b.s);
+    if(a.tag==GREAL) return (a.d>b.d)-(a.d<b.d);
+    if(a.tag==GREL) return (a.e->id>b.e->id)-(a.e->id<b.e->id);
+    if(a.tag==GLIST || a.tag==GMAP || a.tag==GPATH){
+        for(int i=0;i<Min(a.l->n,b.l->n);i++){
+            int d=gcmp(a.l->v[i],b.l->v[i]);
+            if(d) return d;
+        }
+        return a.l->n-b.l->n;
+    }
+    return (a.i>b.i)-(a.i<b.i);
+}
+static uint32 ghash(GV v)
+{
+    if(v.tag==GSTR) return hash_bytes((unsigned char *)v.s,strlen(v.s));
+    if(v.tag==GREL) return hash_bytes_uint32((uint32)v.e->id);
+    if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH) return hash_bytes_uint32(v.l->n);
+    if(gnum(v)){
+        double d=gdbl(v);
+        if(d==0) d=0;
+        return hash_bytes((unsigned char *)&d,sizeof(d));
+    }
+    return hash_bytes_uint32((uint32)v.i);
+}
+static void gop(GQuery *q,const char *op)
+{
+    if(q->ops.len) appendStringInfoString(&q->ops," / ");
+    appendStringInfoString(&q->ops,op);
+}
+static void gcheck(GQuery *q)
+{
+    if((++q->work&8191)==0){
+        CHECK_FOR_INTERRUPTS();
+        if(MemoryContextMemAllocated(q->root,true)>(Size)Max(work_mem,32768)*1024*12)
+            ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),errmsg("pgadj: statement memory guard exceeded")));
+    }
+}
+
+static GV geval(GQuery *,GExpr *);
+static GV gsubquery(GQuery *,GExpr *);
+static void gfeed(GQuery *,GOutput *,int);
+#include "gx_catalog.inc"
+#include "gx_bind.inc"
+#include "gx_eval.inc"
+#include "gx_match.inc"
+#include "gx_stage.inc"
+#include "gx_result.inc"

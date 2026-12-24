@@ -1,0 +1,42 @@
+"""Execute from tests/j7 via cluster.sh. Never time a digest or EXPLAIN."""
+from run import *
+
+for k in keys:prep(k)
+settings={}
+for key in ['server_version','shared_buffers','work_mem','max_parallel_workers_per_gather',
+            'jit','pgadj.enable_vm','pgadj.dense_layout','fsync','temp_tablespaces']:
+    c.execute('show '+key)
+    settings[key]=c.fetchone()[0]
+c.execute('select extname from pg_extension order by 1')
+settings['extensions']=[x[0] for x in c.fetchall()]
+c.execute("select count(*) from pg_language where lanname like 'plpython%'")
+assert c.fetchone()==(0,)
+c.execute("select pg_relation_size('vertex_labels')")
+settings['label_index_bytes']=c.fetchone()[0]
+settings['affinity']=sorted(os.sched_getaffinity(0))
+data={'warm':3,'formal':7,'settings':settings,'rounds':[],
+      'query_sha256':{k:hashlib.sha256(templates[k].encode()).hexdigest() for k in keys}}
+print(settings,flush=True)
+pairs=[(k,i) for k in keys for i in range(5)]
+plans={}
+for k in keys:
+    for i in range(5):
+        t=ex(k,i,True)
+        p=t['Plan']
+        assert p['Actual Loops']==1 and not p.get('Plans') and p['Vertex heap scans']==0
+        assert p['Results']==p['Actual Rows']
+        plans[f'{k}-{i}']=t
+    print('checked plans',k,plans[f'{k}-0']['Plan']['Operators'],flush=True)
+with gzip.open('results/plans.json.gz','wt') as f:json.dump(plans,f)
+for j in range(data['warm']+data['formal']):
+    order=pairs.copy()
+    random.Random(82700+j).shuffle(order)
+    samples=[]
+    for k,i in order:
+        z=ex(k,i)
+        assert z[4]==plans[f'{k}-{i}']['Plan']['Results']
+        samples.append(z)
+    data['rounds'].append(samples)
+    Path('results/bench.json').write_text(json.dumps(data))
+    print('warm' if j<data['warm'] else 'hot',j+1,len(samples),round(sum(x[2] for x in samples)/1e9,3),flush=True)
+print('PASS',len(pairs),'plans',len(pairs)*len(data['rounds']),'answers')

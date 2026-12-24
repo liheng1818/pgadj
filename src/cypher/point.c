@@ -552,7 +552,7 @@ rewrite(Node *node,void *unused)
             FuncExpr *f;
             if (!IsA(rtf->funcexpr,FuncExpr)) continue;
             f=(FuncExpr *)rtf->funcexpr;
-            if (!is_marker(f->funcid)) continue;
+            if (list_length(f->args)==6 || !is_marker(f->funcid)) continue;
             if (list_length(rte->functions)!=1 || rte->funcordinality)
                 unsupported("ROWS FROM lists and ordinality are not supported");
             rte->subquery=point_query(f,rtf);
@@ -579,3 +579,4 @@ pgadj_point_init(void)
     previous=post_parse_analyze_hook;
     post_parse_analyze_hook=native_analyze;
 }
+#include "gx_program.inc"
