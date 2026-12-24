@@ -3,6 +3,7 @@
 #include "rxd.h"
 #include "candidate.h"
 #include "reach.h"
+#include "expand.h"
 #include "access/table.h"
 #include "access/heapam.h"
 #include "pgstat.h"
@@ -61,6 +62,7 @@ _PG_init(void)
     pgadj_candidate_init();
     pgadj_reach_init();
     pgadj_point_init();
+    pgadj_expand_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",
@@ -98,12 +100,13 @@ edge_visible(HeapGate *g,LiveMap *map,const ItemPointerData *tid)
     return visible_block(g,map,ItemPointerGetBlockNumber(tid));
 }
 
+static void bind_reader(Reader *,Datum *,bool);
+
 static void
 open_reader(Reader *r,Datum name,bool topology)
 {
     Oid arg=TEXTOID;
     Datum cols[11];
-    const char *keys[]={"src","dst","eid","type_id"};
     int i;
     Snapshot snap=GetActiveSnapshot();
     admin_only();
@@ -135,6 +138,14 @@ open_reader(Reader *r,Datum name,bool topology)
             GUARD_ERROR("frozen generation is not visible to this statement");
     }
     SPI_finish();
+    bind_reader(r,cols,topology);
+}
+
+static void
+bind_reader(Reader *r,Datum *cols,bool topology)
+{
+    const char *keys[]={"src","dst","eid","type_id"};
+    int i;
     r->node=open_part(DatumGetObjectId(cols[0]),NODE,AccessShareLock);
     r->meta=check_page(r->node,0,DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),NODE,InvalidOid);
     if(!r->meta.flags || r->meta.vertex_attr!=DatumGetInt32(cols[10]) || coverage(&r->meta)!=DatumGetInt32(cols[9]) || r->meta.flags!=DatumGetInt32(cols[5]) ||
@@ -944,6 +955,28 @@ meet_targets(Reader *r,ReturnSetInfo *rs,Iter *it,int type,int dir,int limit,
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
+/* Packed key decoder shared by streaming and materialized traversal.
+ * Zero means the duplicate incoming copy of an undirected self-loop. */
+static inline uint64
+visible_short_key(Iter *it,const uint64 *word,unsigned td,uint64 *prev,LiveMap *map)
+{
+    Reader *r=it->reader;
+    uint64 key=*word,id=key>>48;
+    unsigned off=key&511;
+    if(unlikely(key<=*prev || id-1>=r->meta.marker || !(key&UINT64CONST(0xffffff000000)) ||
+                off-1>=MaxHeapTuplesPerPage))
+        GUARD_ERROR("invalid or unordered direct key");
+    *prev=key;
+    if(it->dir==2 && (td&1) && it->vid==id) return 0;
+    if(unlikely(!visible_block(&r->edges,map,(key>>9)&32767))){
+        Adj full;
+        short_unpack((const char *)word,td,r->meta.marker,&full);
+        edge_fetch(it,&full);
+    }
+    return id;
+}
+
+
 static Datum
 run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
 {
@@ -1152,22 +1185,11 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
                     const uint64 *words=it->stream.cursor.words+it->stream.raw_start;
                     unsigned td=it->stream.raw_td;
                     uint64 prev=0;
-                    bool skip_loop=dir==2 && (td&1);
                     r.stats.direct_keys+=len;
                     for(j=0;j<len;j++){
-                        uint64 key=words[j],id=key>>48;
-                        unsigned off=key&511;
+                        uint64 id=visible_short_key(it,words+j,td,&prev,&map);
                         unsigned char mask=1u<<(id%8);
-                        if(unlikely(key<=prev || id-1>=n || !(key&UINT64CONST(0xffffff000000)) ||
-                                    off-1>=MaxHeapTuplesPerPage))
-                            GUARD_ERROR("invalid or unordered direct key");
-                        prev=key;
-                        if(skip_loop && vid==id) continue;
-                        if(unlikely(!visible_block(&r.edges,&map,(key>>9)&32767))){
-                            Adj full;
-                            short_unpack((const char *)(words+j),td,n,&full);
-                            edge_fetch(it,&full);
-                        }
+                        if(!id) continue;
                         if(seen[id/8]&mask) continue;
                         if(tail>=n) GUARD_ERROR("BFS queue overflow");
                         seen[id/8]|=mask;
@@ -1416,3 +1438,5 @@ pgadj_shortest_distance(PG_FUNCTION_ARGS)
 #include "reach.inc"
 #include "multi.inc"
 #include "reduce.inc"
+
+#include "expand.inc"

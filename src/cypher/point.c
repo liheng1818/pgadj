@@ -5,7 +5,16 @@
  */
 #include "postgres.h"
 #include "miscadmin.h"
+#include "expand.h"
+#include "parser/parse_clause.h"
+#include "parser/parse_agg.h"
+#include "utils/fmgrprotos.h"
+#include "catalog/pg_trigger.h"
+#include "access/xact.h"
 #include "access/table.h"
+#include "access/genam.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_opfamily_d.h"
 #include "access/tableam.h"
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
@@ -40,8 +49,8 @@ typedef struct Point
 {
     cypher_parsestate *scope;
     ParseNamespaceItem *ns;
-    Oid heap;
-    int64 revision;
+    Oid heap,edges;
+    int64 revision, generation;
     ArrayType *labels;
     char *key;
     int count;
@@ -133,7 +142,9 @@ load_model(Point *p,Datum graph,const char *label)
     require(table_scan_getnextslot(scan,ForwardScanDirection,slot),"pgadj: unregistered graph");
     require(DatumGetInt32(read_field(rel,slot,"layout",INT4OID))>0,
             "pgadj: expected a built graph");
+    p->generation=DatumGetInt64(read_field(rel,slot,"generation",INT8OID));
     p->heap=DatumGetObjectId(read_field(rel,slot,"v",OIDOID));
+    p->edges=DatumGetObjectId(read_field(rel,slot,"e",OIDOID));
     ExecDropSingleTupleTableSlot(slot);
     table_endscan(scan);
     table_close(rel,NoLock);
@@ -161,9 +172,8 @@ load_model(Point *p,Datum graph,const char *label)
 /* STABLE, variable-free qual: the executor checks once, not per vertex.
  * FK cascade removes model identity during graph replacement. */
 #pragma GCC visibility push(default)
-PG_FUNCTION_INFO_V1(pgadj_check_model);
-Datum
-pgadj_check_model(PG_FUNCTION_ARGS)
+static Datum
+check_model(FunctionCallInfo fcinfo,const char *catalog)
 {
     ScanKeyData key;
     Relation rel;
@@ -171,7 +181,7 @@ pgadj_check_model(PG_FUNCTION_ARGS)
     TableScanDesc scan;
     bool valid;
     admin_only();
-    rel=catalog_open("vertex_model");
+    rel=catalog_open(catalog);
     slot=table_slot_create(rel,NULL);
     ScanKeyInit(&key,field(rel,"model_id"),BTEqualStrategyNumber,F_INT8EQ,PG_GETARG_DATUM(0));
     scan=table_beginscan(rel,GetActiveSnapshot(),1,&key);
@@ -181,9 +191,14 @@ pgadj_check_model(PG_FUNCTION_ARGS)
     table_close(rel,NoLock);
     if (!valid)
         ereport(ERROR,(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                       errmsg("pgadj: stale vertex model, prepare the query again")));
+                       errmsg("pgadj: stale graph model, prepare the query again")));
     PG_RETURN_BOOL(true);
 }
+
+PG_FUNCTION_INFO_V1(pgadj_check_model);
+Datum pgadj_check_model(PG_FUNCTION_ARGS) {return check_model(fcinfo,"vertex_model");}
+PG_FUNCTION_INFO_V1(pgadj_check_edge_model);
+Datum pgadj_check_edge_model(PG_FUNCTION_ARGS) {return check_model(fcinfo,"edge_model");}
 
 /* A marker must be rewritten before planning. Never fall back to SPI. */
 PG_FUNCTION_INFO_V1(pgadj_native_marker);
@@ -411,6 +426,8 @@ valid_argument(Node *arg)
            (integer_type(type) || type==TEXTOID || type==BOOLOID);
 }
 
+#include "expand.inc"
+
 static Query *
 point_query(FuncExpr *call,RangeTblFunction *rtf)
 {
@@ -443,6 +460,8 @@ point_query(FuncExpr *call,RangeTblFunction *rtf)
     }
     require(VARSIZE_ANY_EXHDR(DatumGetTextPP(textarg->constvalue))<=65536,"Cypher exceeds 64 KiB");
     clauses=parse_cypher(TextDatumGetCString(textarg->constvalue));
+    if (has_expand(clauses))
+        return expand_query(p,g->constvalue,clauses,rtf);
     if (list_length(clauses)!=3 || llast(clauses)!=NULL ||
         !is_ag_node(linitial(clauses),cypher_match) || !is_ag_node(lsecond(clauses),cypher_return))
         unsupported("expected MATCH and RETURN");

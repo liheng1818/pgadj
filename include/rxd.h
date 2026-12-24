@@ -103,6 +103,7 @@ typedef struct DenseGroup {
     uint64 count;
 } DenseGroup;
 typedef struct Stats {
+    uint64 node_visits,xd_visits,dense_visits;
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
     uint64 property_decodes,packed_keys,route_pages,route_rows;
     uint64 direct_keys,text_rows,heap_batches,heap_groups,heap_batch_rows;

@@ -51,23 +51,11 @@ vid_order(const void *a,const void *b)
     return (x>y)-(x<y);
 }
 
-Reach *
-pgadj_reach_open(Datum *args,int mode,ReachMetrics *metrics)
+static void
+start_queue(Reach *s,const int64 *ids,int n)
 {
-    Reach *s=palloc0(sizeof(Reach));
-    ArrayType *arr=DatumGetArrayTypeP(args[1]);
-    int n=array_length_1d(arr,INT8OID);
-    const int64 *ids=(const int64*)ARR_DATA_PTR(arr);
     Size avail=Min((Size)MaxAllocSize,(Size)work_mem*1024);
     Size bytes;
-    s->kind=DatumGetInt32(args[2]);
-    s->dir=DatumGetInt32(args[3]);
-    s->limit=DatumGetInt32(args[4]);
-    s->path=mode;
-    s->metrics=metrics;
-    if(s->limit<1 || s->limit>64 || s->kind<=0 || s->kind>32767 || s->dir<0 || s->dir>2)
-        ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),errmsg("pgadj: invalid reach type, direction or depth")));
-    open_reader(&s->r,args[0],true);
     bytes=s->r.meta.marker/8+1;
     if(bytes+sizeof(uint64)>avail)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),errmsg("pgadj: visited set exceeds work_mem")));
@@ -80,9 +68,50 @@ pgadj_reach_open(Datum *args,int mode,ReachMetrics *metrics)
         if(ids[j]<=s->r.meta.marker) enqueue(s,ids[j]);
     }
     s->end=s->tail;
-    metrics->opens++;
-    metrics->effective=mode;
+    s->metrics->opens++;
+    s->metrics->effective=s->path;
+}
+
+Reach *
+pgadj_reach_open(Datum *args,int mode,ReachMetrics *metrics)
+{
+    Reach *s=palloc0(sizeof(Reach));
+    ArrayType *arr=DatumGetArrayTypeP(args[1]);
+    int n=array_length_1d(arr,INT8OID);
+    const int64 *ids=(const int64*)ARR_DATA_PTR(arr);
+    s->kind=DatumGetInt32(args[2]);
+    s->dir=DatumGetInt32(args[3]);
+    s->limit=DatumGetInt32(args[4]);
+    s->path=mode;
+    s->metrics=metrics;
+    if(s->limit<1 || s->limit>64 || s->kind<=0 || s->kind>32767 || s->dir<0 || s->dir>2)
+        ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),errmsg("pgadj: invalid reach type, direction or depth")));
+    open_reader(&s->r,args[0],true);
+    start_queue(s,ids,n);
     return s;
+}
+
+static bool
+next_source(Reach *s)
+{
+    if(s->head==s->end){
+        uint64 width=s->tail-s->end;
+        if(++s->depth>=s->limit || !width) return false;
+        /* Re-price with the observed frontier at a layer barrier. Sorting
+         * never changes the set of visited vertices or the current depth. */
+        if(s->path && !pgadj_reach_force && pgadj_reach_adaptive)
+            s->path=width<16 ? 1 : width>=256 ? 3 : 2;
+        s->metrics->effective=s->path;
+        if(s->path==3){
+            qsort(s->queue+s->head,width,sizeof(uint64),vid_order);
+            s->metrics->ordered++;
+        }
+        s->end=s->tail;
+    }
+    CHECK_FOR_INTERRUPTS();
+    reset_iter(&s->r,&s->it,s->queue[s->head++],s->kind,s->dir);
+    s->active=true;
+    return true;
 }
 
 bool
@@ -102,23 +131,7 @@ pgadj_reach_next(Reach *s,uint64 *out)
             }
             s->active=false;
         }
-        if(s->head==s->end){
-            uint64 width=s->tail-s->end;
-            if(++s->depth>=s->limit || !width) return false;
-            /* Re-price with the observed frontier at a layer barrier. Sorting
-             * never changes the set of visited vertices or the current depth. */
-            if(s->path && !pgadj_reach_force && pgadj_reach_adaptive)
-                s->path=width<16 ? 1 : width>=256 ? 3 : 2;
-            s->metrics->effective=s->path;
-            if(s->path==3){
-                qsort(s->queue+s->head,width,sizeof(uint64),vid_order);
-                s->metrics->ordered++;
-            }
-            s->end=s->tail;
-        }
-        CHECK_FOR_INTERRUPTS();
-        reset_iter(&s->r,&s->it,s->queue[s->head++],s->kind,s->dir);
-        s->active=true;
+        if(!next_source(s)) return false;
     }
 }
 void

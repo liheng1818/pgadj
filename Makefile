@@ -1,7 +1,7 @@
 EXTENSION = pgadj
 MODULE_big = pgadj
 CYPHER_OBJS = src/cypher/point.o src/cypher/age_scope.o src/cypher/binder.o src/cypher/frontend.o src/cypher/cypher_keywords.o src/cypher/cypher_parser.o src/cypher/generated/ag_scanner.o src/cypher/generated/cypher_gram.o
-OBJS = $(CYPHER_OBJS) src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o src/access/reach.o
+OBJS = $(CYPHER_OBJS) src/storage/page.o src/storage/node.o src/storage/pool.o src/storage/rxd.o src/storage/dense.o src/storage/scan.o src/storage/store.o src/access/binding.o src/access/candidate.o src/access/reach.o src/access/expand.o
 DATA = sql/pgadj--0.8.0.sql
 ifneq ($(PGADJ_CORE_ONLY),1)
 EXTENSION += pgadj_cypher
@@ -16,10 +16,13 @@ include $(PGXS)
 sql/pgadj_cypher--0.8.0.sql: $(wildcard cypher/*.py) cypher/catalog.sql
 	python3 $(srcdir)/cypher/build.py $@
 
-src/storage/scan.o src/storage/scan.bc: src/storage/reach.inc src/storage/multi.inc src/storage/reduce.inc include/reach.h
+src/storage/scan.o src/storage/scan.bc: src/storage/expand.inc include/expand.h src/storage/reach.inc src/storage/multi.inc src/storage/reduce.inc include/reach.h
 
 $(CYPHER_OBJS): override CFLAGS += -fvisibility=hidden
 $(CYPHER_OBJS) $(CYPHER_OBJS:.o=.bc): $(wildcard src/cypher/include/*/*.h) src/cypher/generated/parser/cypher_gram_def.h src/cypher/names.inc src/cypher/include/binder.h
 .PHONY: cypher-regen
 cypher-regen:
 	bash src/cypher/regenerate.sh
+
+src/cypher/point.o src/cypher/point.bc: src/cypher/expand.inc include/expand.h
+src/access/expand.o src/access/expand.bc: include/expand.h

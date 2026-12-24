@@ -1,0 +1,39 @@
+{
+  "ref/cypher/queries/interactive-short-3.cypher": "424bda25c79699433d5cf6a18893b6431980155a573a97220867c00be547d323",
+  "graph_ro.py": "55e96ab56bfc61127cf455c1c16054b288ed216ee76e31d001f150b455a2febc",
+  "bench_ro.py": "c67d10e00e5179737b452d5c77498f004d9ee351ecb288c60b5bcb1a1bb09986",
+  "steady.py": "2e2ed94992c555f7da7a1d8398a6c28465d792882d8c41cbc433e09f71cfbf80",
+  "results/cases.json": "531d388a1848f10a8e9bef7b47bb8e67bf5f3756653efe2d858d8badb7241e23",
+  "fair/neo-steady.csv": "7cd9cb18a2d6477e85bdc9a470e46815043d35a8c64f4e3e92d3e7e39b2b66f6",
+  "fair/neo-rep-steady.csv": "54ed3aa02cad5de733dbe1765e92590f71c456a94bb549cf7581ec1c9a8e332a",
+  "neo-config": {
+    "limits": {
+      "cpus": [
+        0,
+        1
+      ],
+      "quota": "200000 100000",
+      "memory_bytes": "8589934592",
+      "device": 27
+    },
+    "settings": {
+      "server.memory.heap.max_size": "1.00GiB",
+      "server.memory.pagecache.size": "1.00GiB"
+    }
+  },
+  "neo-rep-config": {
+    "limits": {
+      "cpus": [
+        0,
+        1
+      ],
+      "quota": "200000 100000",
+      "memory_bytes": "8589934592",
+      "device": 27
+    },
+    "settings": {
+      "server.memory.heap.max_size": "1.00GiB",
+      "server.memory.pagecache.size": "1.00GiB"
+    }
+  }
+}

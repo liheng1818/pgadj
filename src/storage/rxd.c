@@ -266,6 +266,9 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
 {
     unsigned i,j;
     bool dense_hit=false;
+    stats->node_visits++;
+    if(r->xd.block) stats->xd_visits++;
+    if(r->dense.block) stats->dense_visits++;
     /* Fresh storage need not be zeroed. On reuse the caller must first
      * release the preceding directory with stream_free(). No sparse item
      * is readable beyond ns. stream_rewind resets positions and started,

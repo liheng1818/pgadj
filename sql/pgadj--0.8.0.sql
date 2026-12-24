@@ -535,3 +535,24 @@ CREATE FUNCTION pgadj._check_model(model_id bigint) RETURNS boolean
 AS 'MODULE_PATHNAME','pgadj_check_model' LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
 REVOKE ALL ON FUNCTION pgadj.cypher_native(text,text),
     pgadj.cypher_native(text,text,anyelement), pgadj._check_model(bigint) FROM PUBLIC;
+
+-- J6. Names are independent of the physical type numbers in the edge heap.
+CREATE TABLE pgadj.edge_model (
+    graph_name text NOT NULL REFERENCES pgadj.registry(name) ON DELETE CASCADE,
+    label text NOT NULL CHECK(label<>''),
+    type_id integer NOT NULL CHECK(type_id BETWEEN 1 AND 32767),
+    source_label text NOT NULL,
+    target_label text NOT NULL,
+    property_name text NOT NULL DEFAULT '',
+    model_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+    PRIMARY KEY(graph_name,label), UNIQUE(graph_name,type_id)
+);
+REVOKE ALL ON pgadj.edge_model FROM PUBLIC;
+CREATE TRIGGER pgadj_fixed_edge_model BEFORE UPDATE ON pgadj.edge_model
+    FOR EACH ROW EXECUTE FUNCTION pgadj._freeze('edge_model');
+CREATE FUNCTION pgadj._check_edge_model(model_id bigint) RETURNS boolean
+AS 'MODULE_PATHNAME','pgadj_check_edge_model' LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
+-- Planner marker only. No SQL-callable SRF or tuplestore fallback.
+CREATE FUNCTION pgadj._expand_seed(bigint,bytea,internal) RETURNS SETOF record
+AS 'MODULE_PATHNAME','pgadj_expand_marker' LANGUAGE C VOLATILE PARALLEL UNSAFE;
+REVOKE ALL ON FUNCTION pgadj._expand_seed(bigint,bytea,internal),pgadj._check_edge_model(bigint) FROM PUBLIC;
