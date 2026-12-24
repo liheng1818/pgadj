@@ -4,7 +4,9 @@
 #include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
-#define XD_CLASSES 9
+#define XD_CLASSES 11
+/* Logical 2 KiB for topology, at most 8 bytes per property-bearing key. */
+#define XD_SLOT_MAX 3072
 #define XD_BUDGET 2048
 #define XD_DIR_MAX ((XD_BUDGET-16)/24)
 #define LEAF_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[l].edge_width)

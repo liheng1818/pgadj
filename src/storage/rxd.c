@@ -67,9 +67,10 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
     unsigned l=xd->meta.flags;
     unsigned i,j,nw=0,dirs=0,pos,si=0,di=0;
     uint64 used=16+8*ng,rem=run->count;
+    uint64 topology=used+run->count*layouts[l].edge_width;
     unsigned inline_bytes=3*layouts[l].edge_width;
     bool fits;
-    char slot[XD_BUDGET]={0};
+    char slot[XD_SLOT_MAX]={0};
     DenseGroup *groups=NULL;
     for(i=0;i<ng;i++)
         used+=g[i].n*edge_stride(&xd->meta,g[i].td);
@@ -79,26 +80,31 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
         publish(ctx,vid,&route);
         return;
     }
-    if(used>XD_BUDGET){
+    /* A covered property must not force a medium-degree vertex into a
+     * pair of mostly empty Dense leaves. Rank and promote using the same
+     * topology budget as the compact layout, then size the actual slot. */
+    if(topology>XD_BUDGET){
         Weight *weights=palloc(ng*sizeof(Weight));
         for(i=0;i<ng;i=j){
             uint64 bytes=0;
             for(j=i;j<ng && (g[j].td>>1)==(g[i].td>>1);j++)
-                bytes+=8+g[j].n*edge_stride(&xd->meta,g[j].td);
+                bytes+=8+g[j].n*layouts[l].edge_width;
             weights[nw++]=(Weight){i,j,bytes};
         }
         qsort(weights,nw,sizeof(Weight),compare_weight);
-        for(i=0;i<nw && used>XD_BUDGET;i++){
+        for(i=0;i<nw && topology>XD_BUDGET;i++){
             for(j=weights[i].start;j<weights[i].end;j++){
                 g[j].dense=true;
                 rem-=g[j].n;
+                used-=8+g[j].n*edge_stride(&xd->meta,g[j].td);
                 dirs++;
             }
-            used-=weights[i].bytes;
+            topology-=weights[i].bytes;
         }
         pfree(weights);
         groups=palloc(dirs*sizeof(DenseGroup));
     }
+    if(topology>XD_BUDGET || used>sizeof(slot)) GUARD_ERROR("RXD build budget exceeded");
     pos=16+8*(ng-dirs);
     fits=used-pos<=inline_bytes;
     rewind_run(run);
@@ -266,9 +272,9 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
     if(r->xd.block && !dense_hit){
         /* Validate every group descriptor, but never stage the whole slot.
          * Only materialize matching ranges. The page pointer must not
-         * escape this bounded (<= 2 KiB) operation. No VM/heap access,
+         * escape this bounded (<= 3 KiB) operation. No VM/heap access,
          * allocation, or other buffer acquisition under this lock. */
-        static const char zero[XD_BUDGET]={0};
+        static const char zero[XD_SLOT_MAX]={0};
         Buffer pin;
         unsigned width;
         const char *slot=pool_slot(xd,r->xd,vid,&pin,&width);
@@ -280,7 +286,7 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
         r->used=used;
         r->groups=ng;
         if(r->n || !total || !ng || pos>used || used>width || used-pos<=3*layouts[l].edge_width ||
-           total>lengthof(s->sparse) || pool_width(used)!=width)
+           pos+total*layouts[l].edge_width>XD_BUDGET || pool_width(used)!=width)
             GUARD_ERROR("invalid RXD length or group count");
         for(i=0;i<ng;i++){
             const char *h=slot+16+8*i;

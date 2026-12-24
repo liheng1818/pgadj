@@ -15,3 +15,12 @@ assert 'g.esum+=it->value;' in src
 exec(compile(src,'g2_probe','exec'))
 PY
 sed -e '/^python3 mkprobe.py/d' -e 's/-fPIC/-fPIC -Wl,-Bsymbolic/' ../g1/compile.sh | bash -eu
+# These two probes deliberately export some identically named C functions
+# with different private ABIs. No internal call may resolve to the other DSO.
+for lib in build/g1base.so build/pgadj.so; do
+    objdump -R "$lib" > "$lib.relocations"
+    if grep -E ' (stream_init|stream_batch|lookup_route|g1_vertex|adj_unpack_group)(@|$)' "$lib.relocations"; then
+        echo "unbound internal call in $lib" >&2
+        exit 1
+    fi
+done

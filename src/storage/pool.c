@@ -7,7 +7,7 @@
 #include "utils/lsyscache.h"
 #include "catalog/namespace.h"
 
-static const uint16 classes[XD_CLASSES]={128,192,256,384,512,768,1024,1536,2048};
+static const uint16 classes[XD_CLASSES]={128,192,256,384,512,768,1024,1536,2048,2688,XD_SLOT_MAX};
 #define NSLOTS(w) ((BLCKSZ-GRAPH_HEADER_BYTES)/(w))
 #define CELL(p,w,i) ((char *)(p)+GRAPH_HEADER_BYTES+(w)*(i))
 #define BIT64(i) (UINT64CONST(1)<<(i))
@@ -64,6 +64,7 @@ pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
         return !next && level>=1 && level<=8 && h->count>=2 && h->count<=BRANCH_CAP(m->flags);
     }
     if(h->kind!=(m->role==RXD ? RXD_PAGE : DDIR_PAGE) ||
+       (h->count>XD_BUDGET && (m->role!=RXD || !coverage(m))) ||
        !h->count || pool_width(h->count)!=h->count || h->owner!=NSLOTS(h->count)) return false;
     return !(dead&h->nentries) && !((dead|h->nentries)>>h->owner);
 }

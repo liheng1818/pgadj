@@ -1,4 +1,4 @@
-comment = 'pgadj 0.8-E-VM: frozen topology traversal research prototype for PostgreSQL 18'
+comment = 'pgadj 0.8-G2 frozen graph traversal with optional inline edge properties for PostgreSQL 18'
 default_version = '0.8.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false

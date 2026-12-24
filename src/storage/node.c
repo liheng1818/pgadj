@@ -201,11 +201,21 @@ unpack_run(const char *q,int layout,unsigned k,uint64 maxvid,
 {
     unsigned i;
     for(i=0;i<n;i++,q+=stride){
-        Adj *a=out+i;
-        unpack_key(q,layout,k,maxvid,a);
-        if(stride>2*k+8) memcpy(&a->prop,q+2*k+8,8);
-        else a->prop=PROP_ESCAPE;
-        if(a->td!=td || (i && (a-1)->neighbor>=a->neighbor && adj_cmp(a-1,a)>=0))
+        Adj a;
+        /* The root, type/direction and optional payload are contiguous.
+         * Decode to locals so validation does not reload partial stores. */
+        StaticAssertStmt(offsetof(Adj,td)==offsetof(Adj,root)+6 &&
+                         offsetof(Adj,prop)==offsetof(Adj,root)+8, "Adj tail");
+        a.neighbor=get_id(q,k);
+        a.eid=get_id(q+k,k);
+        a.prop=PROP_ESCAPE;
+        memcpy((char *)&a+offsetof(Adj,root),q+2*k,stride-2*k);
+        check_tid(&a.root);
+        check_id(layout,a.neighbor);
+        check_id(layout,a.eid);
+        if(a.td<2 || a.neighbor>maxvid) GUARD_ERROR("invalid adjacency payload");
+        out[i]=a;
+        if(a.td!=td || (i && out[i-1].neighbor>=a.neighbor && adj_cmp(out+i-1,out+i)>=0))
             GUARD_ERROR("bad adjacency payload or order");
     }
 }

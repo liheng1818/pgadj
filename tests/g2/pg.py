@@ -108,6 +108,11 @@ print('PASS 250 arms, full ID/distance sets, inclusive BFS and VM isolation')
 def idx():
     rows('select pg_stat_force_next_flush()');rows('select pg_stat_clear_snapshot()')
     return dict(rows("select indexrelname,idx_scan from pg_stat_user_indexes where indexrelname in ('edge_pkey','vertex_pkey','edge0_pkey','vertex0_pkey')"))
+if os.getenv('G2_TOPOLOGY')=='1':
+    import topology
+    topology.run(m,work,rows,args,digest,meta,states,save,idx)
+    db.close()
+    sys.exit(0)
 before=idx()
 assert os.sched_getaffinity(0)=={0,1}
 runs=dict(config=meta,begin=states(),rounds=[])

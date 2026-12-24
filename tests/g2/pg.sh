@@ -6,6 +6,7 @@ root=$PWD
 : "${PG18_PREFIX:?use a disposable PostgreSQL 18 installation prefix}"
 : "${PG18_INCLUDE:?provide PG18 server headers}"
 mode=p$1
+if [[ ${G2_TOPOLOGY:-0} == 1 ]]; then mode=t$1; fi
 bash compile.sh
 PGHOST=$(mktemp -d "$PWD/build/a-XXXXXX")
 export PGHOST

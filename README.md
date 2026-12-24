@@ -1,11 +1,32 @@
-# pgadj 0.8-G1 · SF1 点、边属性回表基线
+# pgadj 0.8-G2 · 选择性边属性内联
+
+点和边仍在 PostgreSQL 18 Heap。每张图可选一个关系类型的一列 bigint，在两个方向的 NODE 内联项、RXD 或 Dense 叶页随邻接键存储。关系类型之外的记录保持紧凑宽度。默认四参数接口不内联属性，点属性继续取自 Heap。使用全新的独立实验数据库，禁止直接替换旧版动态库。
+
+```sql
+-- 已有 vertex、edge。这里的 type_id = 1 表示 KNOWS。
+VACUUM (FREEZE, ANALYZE) vertex;
+VACUUM (FREEZE, ANALYZE) edge;
+SELECT pgadj.create_graph_index('social','vertex','edge','C32',1,'creationdate');
+SET pgadj.enable_vm = on;
+SELECT * FROM pgadj.walk_property('social',15,'BOTH',1);
+SELECT * FROM pgadj.walk_property_into('social',15,22,'OUT',1);
+SELECT * FROM pgadj.bfs_min('social',15,5,'BOTH',1,1262304000000);
+SELECT pgadj.last_scan();
+```
+
+- [测量与使用边界](docs/G2.md) 和 [复现说明](tests/g2/README.md)。从根目录运行 `python3 tests/verify_g2.py` 离线复核两轮实测。
+- 仅在冻结绑定和当前 VM 可见性允许时直接返回。遇到未覆盖类型、SQL NULL、bigint 最小值或 VM 不可用，按原有 Heap 根 TID 和 MVCC 路径取得可见值。过滤条件是每条边的列值大于等于给定下限，先过滤再进行 BFS 去重。
+- 新页标记为 0xa0000000 与属性声明的按位或，声明的高 16 位存列号，低 16 位存关系类型。紧凑图保留 D 页标记。内联边在 C32 和 W64 中分别占 24 B 和 32 B。NODE 槽宽不变，RXD 使用 2 KiB 的拓扑预算和至多 3 KiB 物理槽。Dense 内部键宽不变，带属性叶页上限分别为 336 和 252 条。
+- 新增 `bash tests/run.sh g2` 覆盖构建、读取、故障与恢复。执行 `tests/g2/prepare.sh` 后可用 `bash tests/run.sh g2filter` 作真实 SF1 数据的选择性过滤验收。其余历史阶段说明按下列版本阅读。
+
+## pgadj 0.8-G1 · SF1 点、边属性回表基线
 
 G1 在 F3 上增加了隔离测试探针与回归数据。沿用 NODE、RXD、DENSE 三个独立 Store，不建 Node XD，不改变物理索引格式。点和边保留在 PostgreSQL Heap 中。测试代码没有注册到默认扩展 SQL 中。
 
 - [逐项结果及测量边界](docs/G1.md)
 - [复现步骤](tests/g1/README.md) 和 [验收清单](tests/g1/results/acceptance.csv)
 - 在根目录运行 `python3 tests/verify_g1.py` 可重算双库热测与额外取行对照。需要 Python 3 和 NumPy。
-- 下一步优先比较 KNOWS.creationDate 可选内联的遍历收益、页面密度和拓扑回归。保留按根 TID 一次取得属性的基线。
+- 该阶段保留了按根 TID 一次取得属性的基线。
 
 ## pgadj 0.8-F3 · BFS 末层验证与批量展开
 
@@ -118,10 +139,10 @@ DROP EXTENSION pgadj;
 - 普通版接受 C32、W64，默认 C32。必须具备独立即时唯一的 VID、EID 约束或等价索引，点表和边表必须是两张不同的永久 Heap。保留主键和外键索引。建图按列名识别键，其他列由业务表维护。检查端点存在性。
 - ID 必须为正数。label_id 范围 1–65535，type_id 范围 1–32767。C32 接受至 2³²−1，W64 的 EID 至正 bigint 最大值，VID 仍受 PG 物理块号限制。静态构建保护条件为 `max_vid <= 65536 + 4 × 顶点数`，异常跨度需先映射内部编号。`address` 只测寻址算术。
 - 128 B 页头后，每槽 80 或 104 B。第一页数据从块 1 开始，VID 0 保留。每页末尾 16 B 独立位图存槽有效位，复用原有尾部空闲区。8–15 字节保留给点版本，16–23 和 24–31 分别为 RXD 与 Dense 引用。块 0 描述布局、高水位和关系身份。NODE 元页 nentries 记录顶点 Heap OID，数据页 nentries 记录页首 VID，owner 校验顶点 Heap OID。所有页面使用 PostgreSQL 缓冲区、内容锁和 Generic WAL。
-- 每次整图构建写入未发布的新 Relation，失败由事务中止回收。已发布图使用 ALWAYS 触发器和 DDL 保护冻结写入。第四条物理邻接使稀疏集合整体外置。点、边根由 table_index_build_scan 提供，访问时统一调用 table_index_fetch_tuple 追踪 HOT 链并复核业务键。尚无多版本在线维护、属性覆盖、规划器扫描路径或 Cypher。
+- 每次整图构建写入未发布的新 Relation，失败由事务中止回收。已发布图使用 ALWAYS 触发器和 DDL 保护冻结写入。紧凑图第四条物理邻接使稀疏集合整体外置，启用属性时则按实际字节数判断。点、边根由 table_index_build_scan 提供，访问时统一调用 table_index_fetch_tuple 追踪 HOT 链并复核业务键。尚无多版本在线维护、规划器扫描路径或 Cypher。
 - 主库崩溃后若存在未发布文件，先 CHECKPOINT，再在无其他客户端的默认表空间实验库使用 `SELECT * FROM pgadj.recover_unpublished()` 预览。需要管理员、数据校验和、READ COMMITTED，并会锁定注册表和 pg_class。显式 true 会复核后通过 RelationDropStorage 安排提交时回收。A 控制布局需要双维护页，D 要求五个成员完整可验证、同图同代同事务且已中止，核验三个 Store 的长度、每个数据页头及页校验和。缺少任何证明、构建过早中断、非默认表空间或超过 100000 个事务的候选均保留，不自动清理。未验证备库和逻辑备份恢复。
 
-## 阶段 D 的物理约定
+## 阶段 D 的物理约定（不带属性的紧凑图）
 
 - 新代页头的 stage 为 `0x080d0001`，拒绝用 C 格式打开。端点排序使用 PostgreSQL tuplesort，键顺序为 owner、type_dir、neighbor、eid、根 TID。排序临时键按网络字节序编码，持久化整数使用集群本机字节序。排序受 work_mem 限制，每个顶点最多缓存 512 条原始键，超出后使用 PostgreSQL BufFile 顺序暂存。分组描述符按类型方向数增长，上限为 65534。先物化子页并与排序输入逐项复核，再发布 NODE 引用。
 - 128 B 页头，8064 B 载荷。RXD 与小 Dense 目录共用 9 档分配器，每页只用一种宽度。元页 count 保存数据页数。槽页 count 表示宽度，owner 表示槽数，nentries 与 reserved 分别保存分配和隔离位图。空闲提示只在构建器中存在，冷提示按页重新核验。引用由 block、slot、generation 组成，宽度分别为 4、2、2 B。

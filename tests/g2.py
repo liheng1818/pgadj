@@ -14,6 +14,9 @@ rows("""create extension pgadj; create extension pg_visibility;
     update e set "created At"=999 where eid=1;
     insert into e select 10000+i,10,100+i,1,100*i from generate_series(1,84)i;
     insert into e select 20000+i,11,100+i,1,200*i from generate_series(1,85)i;
+    insert into e select 21000+i,17,100+i,1,200*i from generate_series(1,126)i;
+    insert into e select 22000+i,18,100+i,1,200*i from generate_series(1,127)i;
+    insert into e select 23000+i,19,100+i,1,200*i from generate_series(1,111)i;
     insert into e select 30000+i,12,1000+i,1,300*i from generate_series(1,1800)i;
     insert into e select 40000+i,12,3000+i,2,400*i from generate_series(1,13)i;
     insert into e select 50000+i,13,14,1,500*i from generate_series(1,1100)i;
@@ -65,9 +68,15 @@ for fmt in ('C32','W64'):
     assert not node(1)['rxd'][0] and node(6)['rxd'][0] and not node(15)['rxd'][0]
     assert node(16)['used']==16+16+4*(s['covered_edge_bytes']+s['edge_bytes'])
     note('G2-05',layout=fmt,mixed_bytes=node(16)['used'],three_compact=True,two_covered=True)
+    last,first=(17,18) if fmt=='C32' else (10,11)
+    assert node(last)['rxd'][0] and not node(last)['dense'][0] and node(first)['dense'][0]
+    cutoff=126 if fmt=='C32' else 84
+    assert check(last,'OUT')['edge_vm']==cutoff and check(first,'OUT')['edge_vm']==cutoff+1
+    note('G2-06',layout=fmt,last_rxd=cutoff,first_dense=cutoff+1)
     if fmt=='C32':
-        assert node(10)['rxd'][0] and not node(10)['dense'][0] and node(11)['dense'][0]
-        note('G2-06',last_rxd=84,first_dense=85)
+        assert node(19)['used']==2688 and node(17)['used']==3048
+        assert check(19,'OUT')['edge_vm']==111 and check(11,'OUT')['edge_vm']==85
+        note('G2-13',three_per_page=2688,two_per_page=3072)
     assert node(12)['rxd'][0] and node(12)['dense'][0]
     st=check(12,'OUT',1,2766)
     assert st['branches']>0 and st['leaves']==1 and st['edge_vm']==1

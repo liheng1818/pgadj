@@ -1,0 +1,5 @@
+iteration,graph,pg_samples,neo_reference_samples,checksums,answers,edge_heap_base_E,edge_heap_next_E,primary_key_scans_added,main_cache_misses,result
+initial,KNOWS,7000,3500,OK,25,3369458,0,0,0,PASS
+initial,MIXED,7000,3500,OK,25,3369458,0,0,0,PASS
+final,KNOWS,7000,3500,OK,25,3369458,0,0,0,PASS
+final,MIXED,7000,3500,OK,25,3369458,0,0,0,PASS
