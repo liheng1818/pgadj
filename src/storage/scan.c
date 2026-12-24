@@ -452,6 +452,43 @@ vertex_column(Reader *r,text *requested)
     return att;
 }
 
+static AttrNumber
+text_column(Reader *r,text *requested)
+{
+    char *name=text_to_cstring(requested);
+    AttrNumber att;
+    Form_pg_attribute attr;
+    if(strlen(name)>=NAMEDATALEN) GUARD_ERROR("invalid vertex column name");
+    att=get_attnum(RelationGetRelid(r->vertex),name);
+    if(att<=0) GUARD_ERROR("missing vertex text column");
+    attr=TupleDescAttr(RelationGetDescr(r->vertex),att-1);
+    if(attr->attisdropped || attr->attgenerated=='v' ||
+       (attr->atttypid!=TEXTOID && attr->atttypid!=VARCHAROID))
+        GUARD_ERROR("expected a stored text or varchar vertex column");
+    return att;
+}
+
+/* The slot owns a pin until tuplestore copies both fields. One lookup
+ * covers both attributes, with the same HOT and key checks as bfs_vertex. */
+static void
+emit_text(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
+          const AttrNumber *cols)
+{
+    TupleTableSlot *slot;
+    Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0,0};
+    bool null[]={false,false,false,false};
+    if(ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
+        GUARD_ERROR("root outside heap");
+    slot=fetch_vertex_slot(&r->vertices,root.tid,vid,root.label);
+    d[2]=slot_getattr(slot,cols[0],&null[2]);
+    d[3]=slot_getattr(slot,cols[1],&null[3]);
+    tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+    ExecClearTuple(slot);
+    r->vertices.fetches++;
+    r->stats.text_rows++;
+    r->stats.rows++;
+}
+
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
@@ -463,6 +500,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     LiveMap map={0};
+    bool texts=PG_NARGS()==8;
+    VertexRoot single;
+    AttrNumber cols[2]={0,0};
     bool projected=PG_NARGS()==7;
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
@@ -480,6 +520,14 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     type=reltype(fcinfo,4);
     InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),true);
+    if(texts){
+        if(PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_ARGISNULL(7))
+            GUARD_ERROR("null text projection or mode");
+        cols[0]=text_column(&r,PG_GETARG_TEXT_PP(5));
+        cols[1]=text_column(&r,PG_GETARG_TEXT_PP(6));
+        if(strcmp(text_to_cstring(PG_GETARG_TEXT_PP(7)),"direct"))
+            GUARD_ERROR("unknown text fetch mode");
+    }
     if(projected)
         output_att=vertex_column(&r,PG_ARGISNULL(5) ? NULL : PG_GETARG_TEXT_PP(5));
     if(filtered){
@@ -492,7 +540,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
     if(start>n || !limit){
-        close_reader(&r,projected ? "bfs_vertex" : "bfs",rs->setResult);
+        close_reader(&r,texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
         PG_RETURN_NULL();
     }
     limit_bytes=Min((uint64)MaxAllocSize,(uint64)work_mem*1024);
@@ -515,6 +563,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 start_of_layer=head,end=tail;
         bool batched;
+        if(depth && texts) r.vertices.text_root=&single;
         if(depth && projected){
             r.vertices.project_att=output_att;
             r.vertices.inline_prop=r.vertices.enabled && output_att==r.meta.vertex_attr;
@@ -533,7 +582,10 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 if(!depth) break;
                 GUARD_ERROR("missing BFS endpoint");
             }
-            if(depth){
+            if(depth && texts){
+                emit_text(&r,rs,batched ? r.vertices.layer_roots[head-1-start_of_layer] : single,
+                          vid,depth,cols);
+            }else if(depth){
                 Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0};
                 bool null[]={false,false,false};
                 if(projected){
@@ -598,6 +650,10 @@ pgadj_bfs(PG_FUNCTION_ARGS)
             }
             stream_free(&it->stream);
         }
+        if(r.vertices.layer_roots){
+            pfree(r.vertices.layer_roots);
+            r.vertices.layer_roots=NULL;
+        }
         if(r.vertices.layer_routes){
             pfree(r.vertices.layer_routes);
             r.vertices.layer_routes=NULL;
@@ -610,7 +666,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     pfree(it);
     pfree(seen);
     pfree(queue);
-    close_reader(&r,projected ? "bfs_vertex" : "bfs",rs->setResult);
+    close_reader(&r,texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
     PG_RETURN_NULL();
 }
 
@@ -630,11 +686,12 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
            ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
            ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT
+           ",\"vertex_text_rows\":" UINT64_FORMAT
            ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT
            ",\"route_pages\":" UINT64_FORMAT ",\"route_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
-           last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
+           last.text_rows,last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }
 

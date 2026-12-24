@@ -686,8 +686,8 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
 /* The TID is a root, not necessarily the tuple visible to the caller.
  * Reuse the table AM handle and slot, never reuse a row or VM decision.
  * Reset the AM before each independent lookup, even on the same block. */
-static void
-fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label,VertexValue *dst)
+TupleTableSlot *
+fetch_vertex_slot(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
 {
     bool again=false,dead=false,isnull;
     Datum v;
@@ -711,8 +711,15 @@ fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label,VertexV
     if(isnull || DatumGetInt64(v)!=vid) GUARD_ERROR("root points to a different heap key");
     v=slot_getattr(gate->vslot,gate->label_att,&isnull);
     if(isnull || DatumGetInt32(v)!=label) GUARD_ERROR("root points to a different heap key");
+    return gate->vslot;
+}
+
+static void
+fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label,VertexValue *dst)
+{
+    (void)fetch_vertex_slot(gate,root,vid,label);
     if(gate->project_att){
-        v=slot_getattr(gate->vslot,gate->project_att,&dst->isnull);
+        Datum v=slot_getattr(gate->vslot,gate->project_att,&dst->isnull);
         dst->value=dst->isnull ? 0 : DatumGetInt64(v);
     }
     ExecClearTuple(gate->vslot);
@@ -761,7 +768,10 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     if(found && gate->inline_prop) copy_hot(BufferGetPage(b),a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
-    visit_vertex(gate,rec.root,vid,rec.label,&gate->current);
+    if(gate->text_root)
+        *gate->text_root=(VertexRoot){rec.root,rec.label};
+    else
+        visit_vertex(gate,rec.root,vid,rec.label,&gate->current);
     return true;
 }
 
@@ -778,7 +788,8 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
     const unsigned blocks=meta->marker/slots+1;
     const Size bytes=((Size)blocks+2*cap)*sizeof(uint32);
     const Size per_row=(expand ? sizeof(Route) : 0) +
-                        (gate->project_att ? sizeof(VertexValue) : 0);
+                        (gate->project_att ? sizeof(VertexValue) : 0) +
+                        (gate->text_root ? sizeof(VertexRoot) : 0);
     uint32 *heads,*links,*touched;
     unsigned base;
     if(n<32 || bytes>budget || blocks>cap*32U) return false;
@@ -790,6 +801,7 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
     if(per_row && n>(budget-bytes)/per_row) return false;
     if(expand) gate->layer_routes=palloc(n*sizeof(Route));
     if(gate->project_att) gate->layer_values=palloc(n*sizeof(VertexValue));
+    if(gate->text_root) gate->layer_roots=palloc(n*sizeof(VertexRoot));
     heads=palloc0(bytes);
     links=heads+blocks;
     touched=links+cap;
@@ -840,6 +852,13 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
             }else{
                 stats->terminal_pages++;
                 stats->terminal_rows+=count;
+            }
+            /* Deferred text projection validates every root against the
+             * snapshot before exposing the layer, including VM hits. */
+            if(gate->layer_roots){
+                for(j=0;j<count;j++)
+                    gate->layer_roots[keys[j].pos]=(VertexRoot){keys[j].root,keys[j].label};
+                continue;
             }
             for(j=0;j<count;j++){
                 visit_vertex(gate,keys[j].root,keys[j].id,keys[j].label,

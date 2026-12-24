@@ -102,7 +102,7 @@ typedef struct DenseGroup {
 typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
     uint64 property_decodes,packed_keys,route_pages,route_rows;
-    uint64 direct_keys;
+    uint64 direct_keys,text_rows;
     bool project,key_batches;
     int filter_type,filter_dir;
 } Stats;
@@ -162,6 +162,12 @@ typedef struct LiveMap {
     BlockNumber base;
 } LiveMap;
 
+/* Temporary projection state. No on-disk format or NODE width change. */
+typedef struct VertexRoot {
+    ItemPointerData tid;
+    uint16 label;
+} VertexRoot;
+
 typedef struct HeapGate {
     Relation heap;
     BlockNumber blocks;
@@ -178,6 +184,7 @@ typedef struct HeapGate {
     bool inline_prop;
     VertexValue current,*layer_values;
     Route *layer_routes;
+    VertexRoot *text_root,*layer_roots;
     LiveMap vertex_map;
 } HeapGate;
 extern bool graph_vm_block(HeapGate *,BlockNumber);
@@ -211,6 +218,7 @@ visible_block(HeapGate *g,LiveMap *map,BlockNumber blk)
 }
 
 
+extern TupleTableSlot *fetch_vertex_slot(HeapGate *,ItemPointerData,uint64,uint16);
 extern bool read_frontier(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *,bool);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif

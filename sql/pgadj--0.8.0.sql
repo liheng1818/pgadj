@@ -186,6 +186,12 @@ CREATE FUNCTION pgadj.bfs_vertex(g text,vid bigint,max_depth int,direction text 
 RETURNS TABLE(neighbor bigint,distance int,vertex_value bigint)
 AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
+-- Return two stored text columns from one MVCC-visible vertex version.
+CREATE FUNCTION pgadj.bfs_text(g text,vid bigint,max_depth int,direction text,kind int,
+    col1 text,col2 text,mode text DEFAULT 'direct')
+RETURNS TABLE(neighbor bigint,distance int,value1 text,value2 text)
+AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
 

@@ -1,0 +1,57 @@
+"""PostgreSQL 18 production extension, new private cluster."""
+import json
+from accept import rows,val,root,note,events,reject
+rows("""create extension pgadj;
+create table v(vid bigint primary key,label_id int not null,first_name text,last_name varchar,
+    derived text generated always as (first_name) virtual)
+    with(fillfactor=70,autovacuum_enabled=false);
+alter table v alter column first_name set storage external;
+create table e(eid bigint primary key,src bigint not null,dst bigint not null,type_id int not null)
+    with(autovacuum_enabled=false);
+insert into v(vid,label_id,first_name,last_name)
+select i,1+i%2,case when i=37 then repeat('林ø',6000) when i%4>0 then '李'||i end,
+       case i%5 when 1 then '' when 2 then null else 'Łódź'||i end
+from generate_series(1,1700) i order by i*113%1703;
+insert into e select i,1,i,1 from generate_series(2,1300)i;
+insert into e values(1400,2,1301,1),(1401,3,1301,1),(1402,1301,1302,1),
+    (1403,1302,1,1),(1404,7,7,1),(1405,7,8,2),(1406,1,7,1);
+set pgadj.enable_vm=on;set work_mem='8MB'""")
+for h in ('v','e'): rows('vacuum (analyze) '+h)
+def st():return val('select pgadj.last_scan()')
+def build(fmt):
+    val("select pgadj.create_graph_index('g','v','e',%s)",(fmt,))
+def drop(): rows("select pgadj.drop_graph_index('g')")
+def project(mode='direct',d=3,v=1,a='first_name',b='last_name',way='OUT'):
+    return rows("select * from pgadj.bfs_text('g',%s,%s,%s,1,%s,%s,%s)",(v,d,way,a,b,mode))
+def expected(d=3,v=1,way='OUT'):
+    ref=rows("select * from pgadj.bfs('g',%s,%s,%s,1)",(v,d,way))
+    names={k:(a,b) for k,a,b in rows("select vid,first_name,last_name from v")}
+    return [(k,l,*names[k]) for k,l in ref]
+for fmt in ('C32','W64'):
+    build(fmt)
+    ref=expected()
+    assert project()==ref and len(ref)==1301
+    s=st()
+    assert s['vertex_text_rows']==s['vertex_heap']==len(ref) and s['vertex_fetch_inits']==1
+    assert s['vertex_vm']==1 and s['vertex_inline']==0
+    assert project(d=0)==project(v=1701)==[]
+    assert project(v=1302,d=1)==expected(1,1302)
+    assert project(way='BOTH')==expected(way='BOTH')
+    assert project(a='last_name')==[(k,d,b,b) for k,d,a,b in ref]
+    note('G5-A1',fmt=fmt,rows=len(ref),scalar=True,vm=s['vertex_vm'],inits=s['vertex_fetch_inits'])
+    assert any(len(a or '')==12000 for _,_,a,b in ref)
+    assert any(a is None and b is None for _,_,a,b in ref)
+    note('G5-A2',fmt=fmt,external_chars=12000,nullable=True,varchar=True,utf8=True,repeat_column=True)
+    drop()
+build('C32')
+for a,b,mode in [("'bad'","'last_name'","'direct'"),("'label_id'","'last_name'","'direct'"),
+    ("'derived'","'last_name'","'direct'"),("'first_name'","'last_name'","'bad'"),
+    ("'first_name'","null","'direct'"),("'first_name'","'last_name'","null")]:
+    reject('G5-A3',f"select * from pgadj.bfs_text('g',1,2,'OUT',1,{a},{b},{mode})",['55000'])
+rows("begin isolation level repeatable read")
+assert project()==expected()
+rows("commit")
+rows("begin isolation level serializable")
+reject('G5-A4',"select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name','last_name')",['0A000'])
+rows("rollback")
+(root/'build/g5.json').write_text(json.dumps(events,indent=1))
