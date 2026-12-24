@@ -1,0 +1,40 @@
+{
+  "loaded": {
+    "Person": 9892,
+    "Post": 1003605,
+    "Comment": 2052169,
+    "Forum": 90492,
+    "Place": 1460,
+    "Organisation": 7955,
+    "Tag": 16080,
+    "TagClass": 71,
+    "Person_knows_Person": 180623
+  },
+  "graph": {
+    "id": 1,
+    "rxd": 16619,
+    "node": 16615,
+    "dense": 16623,
+    "graph": "sfadj",
+    "state": "FROZEN_D",
+    "layout": "C32",
+    "max_vid": 3181724,
+    "coverage": true,
+    "cover_type": 1,
+    "edge_bytes": 16,
+    "generation": 2,
+    "node_bytes": 80,
+    "cover_column": "ts",
+    "node_include": [
+      "id",
+      "fn",
+      "ln"
+    ],
+    "vertex_column": "ts",
+    "vertex_coverage": true,
+    "build_edge_roots": 180623,
+    "packed_edge_bytes": 16,
+    "build_vertex_roots": 3181724,
+    "covered_edge_bytes": 24
+  }
+}

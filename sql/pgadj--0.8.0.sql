@@ -505,3 +505,33 @@ CREATE FUNCTION pgadj.cypher_ast(query text) RETURNS jsonb
 AS 'MODULE_PATHNAME','pgadj_cypher_ast'
 LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
 REVOKE ALL ON FUNCTION pgadj._cypher_ir(text), pgadj.cypher_ast(text) FROM PUBLIC;
+
+-- Native typed point queries. A model belongs to exactly one frozen graph.
+-- Replacing a model is DELETE + INSERT, never an in-place change of meaning.
+CREATE TABLE pgadj.vertex_model(
+    graph_name text NOT NULL REFERENCES pgadj.registry(name) ON DELETE CASCADE,
+    label text NOT NULL CHECK(label <> ''),
+    label_ids integer[] NOT NULL,
+    key_name text NOT NULL CHECK(key_name <> ''),
+    properties text[] NOT NULL,
+    columns_ text[] NOT NULL,
+    model_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+    PRIMARY KEY(graph_name,label),
+    CHECK(cardinality(label_ids)>0 AND array_ndims(label_ids)=1
+          AND array_position(label_ids,NULL) IS NULL AND 0 < ALL(label_ids)),
+    CHECK(cardinality(properties)>0 AND cardinality(properties)=cardinality(columns_)
+          AND array_ndims(properties)=1 AND array_ndims(columns_)=1
+          AND array_position(properties,NULL) IS NULL AND array_position(columns_,NULL) IS NULL
+          AND key_name=ANY(properties))
+);
+REVOKE ALL ON pgadj.vertex_model FROM PUBLIC;
+CREATE TRIGGER pgadj_fixed_model BEFORE UPDATE ON pgadj.vertex_model
+    FOR EACH ROW EXECUTE FUNCTION pgadj._freeze('vertex_model');
+CREATE FUNCTION pgadj.cypher_native(g text, query text) RETURNS SETOF record
+AS 'MODULE_PATHNAME','pgadj_native_marker' LANGUAGE C STABLE PARALLEL RESTRICTED;
+CREATE FUNCTION pgadj.cypher_native(g text, query text, value anyelement) RETURNS SETOF record
+AS 'MODULE_PATHNAME','pgadj_native_marker' LANGUAGE C STABLE PARALLEL RESTRICTED;
+CREATE FUNCTION pgadj._check_model(model_id bigint) RETURNS boolean
+AS 'MODULE_PATHNAME','pgadj_check_model' LANGUAGE C STRICT STABLE PARALLEL RESTRICTED;
+REVOKE ALL ON FUNCTION pgadj.cypher_native(text,text),
+    pgadj.cypher_native(text,text,anyelement), pgadj._check_model(bigint) FROM PUBLIC;

@@ -1,0 +1,65 @@
+{
+  "tests": {
+    "A": [
+      "core only",
+      "literal lookup",
+      "CTE nesting",
+      "subquery nesting",
+      "foreign marker ignored",
+      "query text must be constant",
+      "wrong output type",
+      "wrong column count"
+    ],
+    "B": [
+      "bigint literal and null fallback",
+      "null property",
+      "unicode and zero",
+      "map and WHERE",
+      "typed boolean",
+      "multi-column and alias",
+      "extra filter mismatch",
+      "map duplicate id across labels",
+      "label union",
+      "WHERE AND",
+      "text parameter"
+    ],
+    "C": [
+      "unbound variable",
+      "unknown label",
+      "no key",
+      "path rejected",
+      "unsupported expression",
+      "unmapped property",
+      "hidden column",
+      "duplicate key",
+      "mismatched type",
+      "missing param",
+      "write",
+      "multiple statements",
+      "disjunction",
+      "duplicate result name",
+      "two parameters",
+      "unknown graph"
+    ],
+    "D": [
+      "explicit bigint cast",
+      "scalar SQL subquery",
+      "external expression rejected",
+      "non-admin rejected despite marker grant",
+      "fresh connection hook",
+      "parameter changes",
+      "null and missing key",
+      "schema shadow ignored",
+      "native table plan",
+      "stale model",
+      "rollback restores binding",
+      "replaced mapping",
+      "new plan new mapping",
+      "fresh prepare",
+      "graph replacement",
+      "binding removed on rebuild",
+      "no server Python"
+    ]
+  },
+  "plan": "Result\n  Output: p.fn\n  One-Time Filter: pgadj._check_model('1'::bigint)\n  ->  Seq Scan on public.people p\n        Output: p.vid, p.label_id, p.id, p.fn, p.ln, p.created, p.active\n        Filter: ((p.label_id = 7) AND (p.id = $1))"
+}

@@ -51,6 +51,8 @@ static bool enable_vm;
 static uint64 vertex_hits,vertex_fetches,edge_hits,vertex_fetch_inits,vertex_inline;
 static const char *visibility;
 
+extern void pgadj_point_init(void);
+
 void
 _PG_init(void)
 {
@@ -58,6 +60,7 @@ _PG_init(void)
         {"classic",0,false},{"paired",1,false},{"direct",2,false},{NULL,0,false}};
     pgadj_candidate_init();
     pgadj_reach_init();
+    pgadj_point_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",

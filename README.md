@@ -1,3 +1,9 @@
+# pgadj 0.8-J5 · 原生 Cypher 单点查询
+
+`pgadj.cypher_native` 从 AGE 派生的 C 语法树直接生成 PostgreSQL Query。仅构建核心可使用 `PGADJ_CORE_ONLY=1`。J5 支持按属性等值查找顶点，旧版 J4 扩展继续可选安装。详见 [运行示例和限制](tests/j5/README.md) 与 [SF1 对照结果](docs/J5.md)。
+
+---
+
 # pgadj 0.8-J4 · AGE 语义绑定与原生图索引
 
 C 前端复用 AGE 的作用域和实体管理，将图变量、关系、属性与分组键绑定到 pgadj 元数据。现有 Python 规则和 SPI 继续生成执行计划。新旧 Binder 已在同一份 SF1 上逐条核对 33 项查询、165 组输入。详见 [完整测试报告](docs/J4.md) 与 [构建、边界和复验说明](tests/j4/README.md)。

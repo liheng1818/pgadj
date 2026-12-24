@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+J1 28 28
+J2 5 5
+J3 [0, 1, 1, 2, 2, 3, 3] variants 16 refusals 18
+paired front-end samples 462
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   985
+Blocks scanned:  3083
+Bad checksums:  0
+Data checksum version: 1
