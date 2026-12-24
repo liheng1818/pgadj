@@ -1,0 +1,43 @@
+{
+ "nodes": 35387,
+ "edges": 458693,
+ "people": 9892,
+ "labels": {
+  "Person": 1,
+  "Tag": 2,
+  "City": 3,
+  "Country": 4,
+  "Continent": 5,
+  "Company": 6,
+  "University": 7
+ },
+ "relations": {
+  "Person_knows_Person": 180623,
+  "Person_hasInterest_Tag": 229166,
+  "Person_isLocatedIn_Place": 9892,
+  "Person_workAt_Organisation": 21654,
+  "Person_studyAt_Organisation": 7949,
+  "Organisation_isLocatedIn_Place": 7955,
+  "Place_isPartOf_Place": 1454
+ },
+ "src": {
+  "Person": "c3b809ae2288a7dbae439b02fb468f2b9d0e7b67d696875f781de1812efe448a",
+  "Tag": "d974333602bae37ab101e5bc0ac3a29629cb4403181d392a06c196ae257df72a",
+  "Place": "54c12cb350314ae0de2c13ff1d409526b84eaa762d6639ac916cd24ca6f1d3e9",
+  "Organisation": "a608e538ec70b401b2f955cda6cf80efbc1ff10a0d5bcc838507994e06fa6492",
+  "Person_knows_Person": "584cb1fb88768f38bb233c61d07734621c026c23c46365b72413e887373dc920",
+  "Person_hasInterest_Tag": "5cff24c1aa245dfb463170c080137eaa8b02e1ff93f3100b013dd02f84e4ef38",
+  "Person_isLocatedIn_Place": "644fa095e334c923b31b9d5afcda0e8e0c19a953ba99c6260d82b1c14bc5cd13",
+  "Person_workAt_Organisation": "d4ee6cf3a15ddfa0250ad60b16114c8db86831ef8b90382c6c2b954bfeb0d290",
+  "Person_studyAt_Organisation": "dc25b907930e25d57c84ade6639ad194cd75c945fa0b697c100c850169d8b994",
+  "Organisation_isLocatedIn_Place": "8355f02bb92152ac2fee8d1245ca1865002c2d5c624e8a547a946341309d13ca",
+  "Place_isPartOf_Place": "2b11a36b5bab7dd5390a8c439b3011171f527c18dbe8ca081feaf29252c05263"
+ },
+ "files": {
+  "v": "3a240d0a0b63ae8cfa48d8ea4a5c58de827a0054b426361ffd70f01e1da2883a",
+  "e": "8c2f79ce694e3fcd51b8ccd035f8b2e168aaa542d3713f514be0474d30591c52",
+  "nodes": "2f9aee450ecfd1aa112ff28d43ae78d5c47434c73286588fb3b4d0518d2187e4",
+  "rels": "fe0b6aaf83acd00108868a0aad55b5066e6997ce78a4a7ca5b1ea2878f118841"
+ },
+ "validation": "a4295437cd68641cf0eec3bc4874f20aae7f304fc7b20e94fc8f89276d95c025"
+}

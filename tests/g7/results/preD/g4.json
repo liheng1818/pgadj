@@ -1,0 +1,345 @@
+{
+ "G4-A1": [
+  {
+   "fmt": "C32",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  },
+  {
+   "fmt": "W64",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  }
+ ],
+ "G4-A2": [
+  {
+   "fmt": "C32",
+   "lazy": true,
+   "absent": true
+  },
+  {
+   "fmt": "W64",
+   "lazy": true,
+   "absent": true
+  }
+ ],
+ "G4-A3": [
+  {
+   "fmt": "C32",
+   "vm": 1059,
+   "fallback": 41
+  },
+  {
+   "fmt": "W64",
+   "vm": 1059,
+   "fallback": 41
+  }
+ ],
+ "G4-B1": [
+  {
+   "fmt": "C32",
+   "rows": 1200,
+   "bytes": 114688,
+   "extremes": true
+  },
+  {
+   "fmt": "W64",
+   "rows": 1200,
+   "bytes": 139264,
+   "extremes": true
+  }
+ ],
+ "G4-B2": [
+  {
+   "fmt": "C32",
+   "rollback": true,
+   "rebuild": true,
+   "edge_value": true
+  },
+  {
+   "fmt": "W64",
+   "rollback": true,
+   "rebuild": true,
+   "edge_value": true
+  }
+ ],
+ "G4-B3": [
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','vid')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','label_id')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','n')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','missing')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  }
+ ],
+ "G4-B4": [
+  {
+   "recovered": true,
+   "vertex_only": true,
+   "bytes": 114688
+  }
+ ],
+ "G4-C1": [
+  {
+   "fmt": "C32",
+   "rows": 1101,
+   "inline": 1101,
+   "heap": 0
+  },
+  {
+   "fmt": "W64",
+   "rows": 1101,
+   "inline": 1101,
+   "heap": 0
+  }
+ ],
+ "G4-C2": [
+  {
+   "fmt": "C32",
+   "noncovered": 1099,
+   "all_heap": 1100
+  },
+  {
+   "fmt": "W64",
+   "noncovered": 1099,
+   "all_heap": 1100
+  }
+ ],
+ "G4-C3": [
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'vid')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'label_id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'n')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'missing')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "fmt": "C32",
+   "both": true,
+   "selected": 101
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'vid')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'label_id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'n')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'missing')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "fmt": "W64",
+   "both": true,
+   "selected": 101
+  }
+ ],
+ "G4-C4": [
+  {
+   "fmt": "C32",
+   "partial": 1058,
+   "post_vacuum": 1099,
+   "recovery": true
+  },
+  {
+   "fmt": "W64",
+   "partial": 1058,
+   "post_vacuum": 1099,
+   "recovery": true
+  }
+ ],
+ "G4-C5": [
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  },
+  {
+   "command": "select * from pgadj.bfs_vertex('g',1,1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored bigint vertex property"
+  }
+ ],
+ "G4-C6": [
+  {
+   "two_batches": true,
+   "small_work_mem": true,
+   "rows": 9499
+  }
+ ],
+ "G4-D1": [
+  {
+   "fmt": "C32",
+   "size": "8MB",
+   "expected": 434,
+   "observed": 434
+  },
+  {
+   "fmt": "C32",
+   "size": "96kB",
+   "expected": 434,
+   "observed": 434
+  },
+  {
+   "fmt": "W64",
+   "size": "8MB",
+   "expected": 434,
+   "observed": 434
+  },
+  {
+   "fmt": "W64",
+   "size": "96kB",
+   "expected": 434,
+   "observed": 434
+  }
+ ],
+ "G4-D2": [
+  {
+   "fmt": "C32",
+   "vm": true,
+   "vertices": 9501,
+   "keys": 9501
+  },
+  {
+   "fmt": "C32",
+   "vm": false,
+   "vertices": 9501,
+   "keys": 9501
+  },
+  {
+   "fmt": "C32",
+   "vm": true,
+   "vertices": 9501,
+   "keys": 9501
+  },
+  {
+   "fmt": "W64",
+   "vm": true,
+   "vertices": 9501,
+   "keys": 9501
+  },
+  {
+   "fmt": "W64",
+   "vm": false,
+   "vertices": 9501,
+   "keys": 9501
+  },
+  {
+   "fmt": "W64",
+   "vm": true,
+   "vertices": 9501,
+   "keys": 9501
+  }
+ ],
+ "G4-E1": [
+  {
+   "fmt": "C32",
+   "vm": true,
+   "rows": 10190,
+   "grouped": 10190,
+   "pages": 106,
+   "scalar": 0
+  },
+  {
+   "fmt": "C32",
+   "vm": false,
+   "rows": 10190,
+   "grouped": 10190,
+   "pages": 106,
+   "scalar": 0
+  },
+  {
+   "fmt": "W64",
+   "vm": true,
+   "rows": 10190,
+   "grouped": 10190,
+   "pages": 137,
+   "scalar": 0
+  },
+  {
+   "fmt": "W64",
+   "vm": false,
+   "rows": 10190,
+   "grouped": 10190,
+   "pages": 137,
+   "scalar": 0
+  }
+ ],
+ "G4-E2": [
+  {
+   "fmt": "C32",
+   "vm": true,
+   "rows": 10188,
+   "grouped": 10188,
+   "pages": 106,
+   "scalar": 0
+  },
+  {
+   "fmt": "C32",
+   "vm": false,
+   "rows": 10188,
+   "grouped": 10188,
+   "pages": 106,
+   "scalar": 0
+  },
+  {
+   "fmt": "W64",
+   "vm": true,
+   "rows": 10188,
+   "grouped": 10188,
+   "pages": 137,
+   "scalar": 0
+  },
+  {
+   "fmt": "W64",
+   "vm": false,
+   "rows": 10188,
+   "grouped": 10188,
+   "pages": 137,
+   "scalar": 0
+  }
+ ]
+}

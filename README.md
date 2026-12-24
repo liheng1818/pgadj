@@ -1,3 +1,11 @@
+# pgadj 0.8-G7 · 候选集最后一跳反查与 PostgreSQL 成本竞争
+
+PostgreSQL 18 冻结图实验。顶点和边仍在 Heap，沿用三份 Store 和 G6 的属性读取方式。七参数 pgadj.bfs_candidates 可以通过 CustomPath 在正向搜索和自适应执行之间选路，保留截止层的全部并列结果。调用者按距离优先排序和截取。
+
+- [分析报告](docs/G7.md) · [验收与复现](tests/g7/README.md) · [业务 SQL](tests/g7/queries.py)
+- 在独立数据库安装实验扩展，运行 bash tests/run.sh g7 验证四个阶段。第八个参数 forward、meet、auto 只用于策略对照。
+- 适用范围仍为管理员、主库和非 SERIALIZABLE 的冻结 MVCC 图。当前支持符合条件的函数扫描，通用查询改写与在线更新仍待实现。
+
 # pgadj 0.8-G6 · 运行时属性选路与候选集遍历
 
 PostgreSQL 18 冻结图实验。三个 Store 的文件格式保持不变。新接口须在独立实例中重新安装，业务 SQL 需显式调用。自动模式检查覆盖列、可见性、层大小、Heap 页聚集度和暂存预算。仅支持主库的非 SERIALIZABLE 快照和管理员。执行器不会自动修改任意 SQL 或 Cypher。

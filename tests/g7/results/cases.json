@@ -1,0 +1,2372 @@
+{
+ "IS1": [
+  {
+   "seq": 2,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "ea6f607c8a77c3339944cfd9b080872cd97a74378d1af3ce7c1c91bca2942ec6"
+  },
+  {
+   "seq": 20,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "c7d8dad28d21ee3fc0b59e3e264a3dc0f3ff32dca817cc0b4ca88ad4955f179e"
+  },
+  {
+   "seq": 24,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "e4dc7012b7dd59a120198dbba708e28d32cdf3e078f78417f8d6506e2686e799"
+  },
+  {
+   "seq": 46,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "8f7440688fdfe2c1e9fcd97c0ae11e7820778881ad308d86d1d2359ea208a128"
+  },
+  {
+   "seq": 50,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "a78cdf4e8c58b39aa47ab3a84008740749fd810f9900165157133a6c44d78e8f"
+  },
+  {
+   "seq": 68,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "608818d42fdf3d4220c84d41ce46da550eab86f3c227b7ec8d8207dd2c52b973"
+  },
+  {
+   "seq": 72,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "68ace66ccfb92fada832d92c3da706774aa3803fd2d447a391d35d38f21825b3"
+  },
+  {
+   "seq": 90,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "00e72b41ddca9cbc01f5822dcd81973ad345416ffb3b6b9e49adbf54c6769afe"
+  },
+  {
+   "seq": 108,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "3a01c6753b46421cb3c8da22af48bf6e5736a9538550c355c693c7a79eba3c42"
+  },
+  {
+   "seq": 126,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "5f1d5a6d84c6cea8fe7ffad68cafc43206cf2b8b4af369aebce8f09e8f30828a"
+  },
+  {
+   "seq": 148,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "90173e4613217d60d0cfb31b8ba08e533b68f5df7ad3e1dca447d92474bed77f"
+  },
+  {
+   "seq": 152,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "fd9405fa0e7e8ffee3dbe8ddc107822752a9de497c153072a7b3fdb53b33682e"
+  },
+  {
+   "seq": 156,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "bea5973bdf061a29539c9bcadab7ce00839b22ea3e144d4f3d3c7a9cc7f86e41"
+  },
+  {
+   "seq": 174,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "c3ca127299b24969a5fa38d480f6234c301632e1dd8c48cd53074bd47379db43"
+  },
+  {
+   "seq": 182,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "bcd1685bd71ba5c7b3e320f65252b3999bf855096a959ca1e60f88689af30b30"
+  },
+  {
+   "seq": 232,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "b4a0af6ec62be6f6ed134e01a79a8ef9e7ff5fa07ec9499c415b91f9c739c06b"
+  }
+ ],
+ "IS3": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 56,
+   "hash": "06f6eb3d0a2c64037ca3034d6b4483662f83173cf8154d09e731485cbf50e941"
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 31,
+   "hash": "39362cc5ae97881124002c7a34201ec6f800b0fa23883df722dcb456867ba57c"
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 50,
+   "hash": "4656b4eb96c974b1f0f4235e2243d0824b733ebe996d1c5ec4ffdf95ae4b71d8"
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 70,
+   "hash": "e36adb390f7c8365152b29e4842fd77a9a064df29138c7110bc47a553dbee974"
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 147,
+   "hash": "825f82a75365469d8a4a28ff76521089a13e4665292df7c7c2d716a0fd86ee52"
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 43,
+   "hash": "e05b654d073a20455a0987d16c721ebda72921abfe8d53f2cdedcb9443882626"
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 22,
+   "hash": "0cd5b8b4a36c54d7ac3ca6487576a35a872c4af984d329ef75f75e5f2b0a596a"
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 648,
+   "hash": "47b408383ad3d15e7d4d87e2aa90b727ea8a13f1e17ca72e64b11b7c23e76465"
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 84,
+   "hash": "35108fbd7d33389eb3d91dfa265cd7b9e5b86575346e42eb35e3649446a4034f"
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 53,
+   "hash": "2882134ea03ade0844d4a10ba51569c1c33ea4ea36f0b16fd2f52719766ebf1a"
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 149,
+   "hash": "51cf901580d396d954a1117f911e40bd8c0fa63e51d3e9e61c0ca43e6fbed2c6"
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 111,
+   "hash": "6833f49b33c7dc090d3ad9639bc02b109a5eb289afeb66745ced33acb42c491c"
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 54,
+   "hash": "41c13d3f7a2ccf66a0319ddea96ca8fa89227133116a325a20ff6ad52edf48c3"
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 55,
+   "hash": "78ec9b9ddd85fd36fa1afa148d1c3f87b7417fb79b1f953babeda034fa7e305b"
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 7,
+   "hash": "9e06afac741b4796c1e6b07ef8505e22a74b8d936f2d89c022a677c52e44d395"
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 109,
+   "hash": "55b6634cc55a437a11e4acb662bd5224f12a66b2fb06795c5f35a344124ed001"
+  }
+ ],
+ "IC1": [
+  {
+   "seq": 5,
+   "args": {
+    "firstName": "Chau",
+    "personId": 30786325583618
+   },
+   "rows": 18,
+   "hash": "c5cc4af46ef28f391d60184b623e913acedd22156e5665e63be6fdb4c510d477"
+  },
+  {
+   "seq": 35,
+   "args": {
+    "firstName": "John",
+    "personId": 17592186053645
+   },
+   "rows": 20,
+   "hash": "2a19f1b36f7dbbd076f39ac7965c69b0e702a97e345addb47809a73ae989a3ef"
+  },
+  {
+   "seq": 61,
+   "args": {
+    "firstName": "John",
+    "personId": 4398046512818
+   },
+   "rows": 20,
+   "hash": "d9343e45af6fb30802182bba375d1ef964e1e776dfb42c83e339f27f0a1347ac"
+  },
+  {
+   "seq": 87,
+   "args": {
+    "firstName": "John",
+    "personId": 30786325578911
+   },
+   "rows": 20,
+   "hash": "6f7be15ab6a0b0dcecd9d5cd5658655b0336484e9059fb9c3136e7d9f2fd5fd3"
+  },
+  {
+   "seq": 93,
+   "args": {
+    "firstName": "John",
+    "personId": 6597069766659
+   },
+   "rows": 20,
+   "hash": "596273d700207853b0e6c9b418a132ed706dc632d6ce82e635aafb03bdfa7364"
+  },
+  {
+   "seq": 115,
+   "args": {
+    "firstName": "Jun",
+    "personId": 26388279075172
+   },
+   "rows": 20,
+   "hash": "e1762043343cc05838ec75c9a6242b722360125bee5e0e262e75c2148111ab60"
+  },
+  {
+   "seq": 141,
+   "args": {
+    "firstName": "John",
+    "personId": 19791209309138
+   },
+   "rows": 20,
+   "hash": "f6da096e54a09804dd8748d3db1d816a050aeaddf763f4000ca15f82265e6420"
+  },
+  {
+   "seq": 171,
+   "args": {
+    "firstName": "Mark",
+    "personId": 24189255822062
+   },
+   "rows": 10,
+   "hash": "595bffce2f9bcf54dcdf0b2ae854490cef7dc130c9e82c56b3390771076e9b61"
+  }
+ ],
+ "IC11": [
+  {
+   "seq": 13,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 2010,
+    "personId": 30786325583618
+   },
+   "rows": 10,
+   "hash": "3b6651d729a4c80bea348bcc0eaf889a37f2602678b61b0f05cce475c65b925e"
+  },
+  {
+   "seq": 43,
+   "args": {
+    "countryName": "Uruguay",
+    "workFromYear": 2005,
+    "personId": 17592186053645
+   },
+   "rows": 0,
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "seq": 53,
+   "args": {
+    "countryName": "Scotland",
+    "workFromYear": 2004,
+    "personId": 4398046512818
+   },
+   "rows": 0,
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "seq": 79,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2009,
+    "personId": 30786325578911
+   },
+   "rows": 4,
+   "hash": "3418bcfae512aa63aa795a3d27efcf282118834e265c5cae578bb8bf41f85130"
+  },
+  {
+   "seq": 101,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 1998,
+    "personId": 6597069766659
+   },
+   "rows": 0,
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "seq": 123,
+   "args": {
+    "countryName": "Papua_New_Guinea",
+    "workFromYear": 2006,
+    "personId": 26388279075172
+   },
+   "rows": 1,
+   "hash": "b91573425596ccb8c35844c3da0e8f225867e391bdff9882a33202f5d7510fe8"
+  },
+  {
+   "seq": 133,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2014,
+    "personId": 19791209309138
+   },
+   "rows": 10,
+   "hash": "2c8befac49748fec68f178984c78364f08a3b556a6dde3b4450f8e0e3ef0b804"
+  },
+  {
+   "seq": 163,
+   "args": {
+    "countryName": "Slovakia",
+    "workFromYear": 2009,
+    "personId": 24189255822062
+   },
+   "rows": 3,
+   "hash": "014df647b856a1a6668a6b6f761ed8e01b6e8d22a62e5add3e3fd820738848fd"
+  },
+  {
+   "seq": 197,
+   "args": {
+    "countryName": "Mauritania",
+    "workFromYear": 2004,
+    "personId": 10995116287298
+   },
+   "rows": 3,
+   "hash": "2a3f0528cf9cdbcecd1daf0df87fa1f4bea40f2d58fe9bfc5dc096db9dcfe6c3"
+  },
+  {
+   "seq": 215,
+   "args": {
+    "countryName": "Lithuania",
+    "workFromYear": 2009,
+    "personId": 30786325578963
+   },
+   "rows": 3,
+   "hash": "08d88de7d008ad02b401ba4e1bdeb584cd74451c3bb310c8bd8e8dfd087e73b4"
+  },
+  {
+   "seq": 217,
+   "args": {
+    "countryName": "Liberia",
+    "workFromYear": 2008,
+    "personId": 21990232557314
+   },
+   "rows": 2,
+   "hash": "f5ed1c1555ccf7fadfbbf98f47d7e9cfe8a1fffeaff9aac19bb0403581420b56"
+  },
+  {
+   "seq": 239,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2001,
+    "personId": 2199023264241
+   },
+   "rows": 1,
+   "hash": "932ce78f2e7fe726330443d471fcecaeff435351e8e4744ccbff9c75584dc68e"
+  },
+  {
+   "seq": 265,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2001,
+    "personId": 15393162790365
+   },
+   "rows": 0,
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "seq": 291,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 2013,
+    "personId": 6597069769100
+   },
+   "rows": 6,
+   "hash": "332d77ef611cd7972bc7654a2d3894dfc010e3a29c3d2f9a930dc632fd479ff9"
+  },
+  {
+   "seq": 293,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2002,
+    "personId": 6597069773997
+   },
+   "rows": 2,
+   "hash": "dfb35dc72140e6ef8e2600fbd62df0961bf2773d7b3f27c509f59f813e9d1894"
+  },
+  {
+   "seq": 319,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 1999,
+    "personId": 17592186045019
+   },
+   "rows": 0,
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  }
+ ],
+ "T": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "2536c80cb2f6d047b1274a1e4dce2480c0780444e95e525a24892a4ffa415c76",
+   "sum": [
+    56,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "95edc4bbcae29136b216755af54d76907a6c2baf063de68a053c838d24dd293e",
+   "sum": [
+    31,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "9cc5ba869d9bf211f8447d2b657298f607e4c594f2c20cd8cf05e66cd4b1eee3",
+   "sum": [
+    50,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "9f9194393dd6cca7084219713695f79ffe3e2471eb8003b7785e42d33defcb9d",
+   "sum": [
+    70,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "3bf9d823c52daa9be44bc71bd40acd0f67be593915c004c359b6c42681d85e81",
+   "sum": [
+    147,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "461824231909535b0fe85a31bc2fd6b89994661fb1923d77b832dd0fe66c091e",
+   "sum": [
+    43,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "fabd4300a69cd6f57167708f43ebbb71e31c7e3535ca97499d6ae93137dad57e",
+   "sum": [
+    22,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "95c7fe89d543cc4e6bb9651a44ee80e9db499b612c78e7ddff18b8e26ebe6b8d",
+   "sum": [
+    648,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "54e12bba4803f4a37263123074160b5f58b61a88c2ea07bb259adeafd49cdf84",
+   "sum": [
+    84,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "718cc1d7c946b41de1a4016cba648dcb411340952c33906c04cdbce4f439f0ba",
+   "sum": [
+    53,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "bbdfd36ea7872ae3120a1043e35f22e2e4413acd07e9fe334b0e2806235330a6",
+   "sum": [
+    149,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "90c02488715dcb85deb40fe41e938b7981fb35eb4399a892edc6990cafc05b92",
+   "sum": [
+    111,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "df4b64e5f3d7f03587356e9a7c6d6638e333832228fcdee29c0ce0317171d0c5",
+   "sum": [
+    54,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "5964d4268ebb4b339247d2efa3626ef6705965dd74ee89531ad99c5ab1b22260",
+   "sum": [
+    55,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "25796e8adeb2755cedc3a392f48e80e3d7277515505edd11637aaa17e8c1e658",
+   "sum": [
+    7,
+    0,
+    0
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "06ff7830b18e8c3ed4ba5152ec1f8c4b69af646ec3e909831b3fc7863b21880c",
+   "sum": [
+    109,
+    0,
+    0
+   ]
+  }
+ ],
+ "V": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "f700cbea196ee6744aee5c5ab23adfe0981c3cd8e0054ca666d147281173d559",
+   "sum": [
+    56,
+    560,
+    0
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "b56891037179fb53136c46994e022f86d6077e19e43edbc2fc00f69fa21da982",
+   "sum": [
+    31,
+    371,
+    0
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "7a2015bf3167c4ef9d0970614b216d91d7d0e4b9ba2628b5da5554a6595e5de9",
+   "sum": [
+    50,
+    592,
+    0
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "2da48453a934343343a4e1e5a284f02a1725129843d823dd618814c490d96399",
+   "sum": [
+    70,
+    821,
+    0
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "3b1427d1f11c97faebb843bae760a9345702aa0f73285360d2d1a5d07d21eef0",
+   "sum": [
+    147,
+    1706,
+    0
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "79a70aa5dbdb48b5bb1aa4e31db6f4849a4c9ea03d9cc53ef67a5911bd2bb13a",
+   "sum": [
+    43,
+    512,
+    0
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "c1c053cff6cdcf1e1bcddc8d8fc4c2d53c9026120d06ddb3b8df3b8e5449d054",
+   "sum": [
+    22,
+    226,
+    0
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "437e8d0af033ae7f391974e68d1f18bf71267004fcbcdeb74980d9a11ddb2018",
+   "sum": [
+    648,
+    7256,
+    0
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "7e83387346b1036120af482df0c8537dea088aa2d257f2f366e7b1ced2b9df21",
+   "sum": [
+    84,
+    644,
+    0
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "0f937164cb4e394a18b3770e292f594ed5385fec6474bb91fc04019ebba1c42d",
+   "sum": [
+    53,
+    600,
+    0
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "f4ddab8e372beabec80173ee8597b756d29519136b12c3adb248dcbf8810802e",
+   "sum": [
+    149,
+    1520,
+    0
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "a036ddc5b3af0b895267956b01bd891a32713f067029edf8f451398cffbaa26d",
+   "sum": [
+    111,
+    1394,
+    0
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "3b05e531dfb82e2b049eb41f20caa9854115bcc5a30a76d11c0a3117090575b8",
+   "sum": [
+    54,
+    623,
+    0
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "bc2e86313946aad2a0a0acf92ad8f4780a527666e1eeb53cb597db164139208a",
+   "sum": [
+    55,
+    675,
+    0
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "2cbf31e99fae25245ef30a26c1fa6d630e02dcf111491588f2b63234b4cdf80c",
+   "sum": [
+    7,
+    80,
+    0
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "4f5833be861829ea735eea653d1d3ac9e457b0dcf8f010f00e4ef03b5a9555ad",
+   "sum": [
+    109,
+    1267,
+    0
+   ]
+  }
+ ],
+ "E": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "e3534048976d18f8dc701f04e22b4bc5b0e59667beb9a8e3c1ab4ace202ad19c",
+   "sum": [
+    56,
+    0,
+    75416210208056
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "775aebab1f980e44064fa5e28cfe0a4ee1613d99cd67429cf9235445be27cb2a",
+   "sum": [
+    31,
+    0,
+    40574627795780
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "1bba7d9b0575ebf1d7d52ce9fb8b9e0fe8851c404c462678c0da61e09123fe64",
+   "sum": [
+    50,
+    0,
+    65575714721071
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "868df224eea30f28d49b5562d77a38ad4144800525e888dc594bb9899b423a2b",
+   "sum": [
+    70,
+    0,
+    93566419191079
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "b54658a8c125f2ceec54e716c5de6141c4c4824f77170f915dd3c502ad9e05ed",
+   "sum": [
+    147,
+    0,
+    196390965116725
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "68369bc9d610cd1cd3959763a7bda7e5dbd65ca0d84796bc8748d6ab86104b0a",
+   "sum": [
+    43,
+    0,
+    57150680431991
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "2975a41c728554676ecfea8e470e75e0b2e8205d61ed65e3f265b7336cad097f",
+   "sum": [
+    22,
+    0,
+    28603024752368
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "285dba62871d2f79fa5d5b8cea4f5c2d2f0a95065c8d6353cfa495ab36da4c3e",
+   "sum": [
+    648,
+    0,
+    861719073290564
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "34437379d2cc859a9c94133f94c70e40d242a24807faabf8353fb5381718cc28",
+   "sum": [
+    84,
+    0,
+    111550624907503
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "0897f49df3b3056461a90fb0971e9e445a41ea78b90dc063bfa63731731a973e",
+   "sum": [
+    53,
+    0,
+    70626261341473
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "875aebd20810af668df713c9d08429ba9c14821f2e95b3e2da8fb11bb8e3ca3e",
+   "sum": [
+    149,
+    0,
+    199638566517341
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "142943b0049a59d38a55543c81dc5f2684f9ce6502f901332a35d5b7f1472958",
+   "sum": [
+    111,
+    0,
+    144865213951737
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "3411f0322326f259ea59974d3aee1dda522a44a427ad54839120815d03735459",
+   "sum": [
+    54,
+    0,
+    70504418280171
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "8c14e9371f2447a69bb5dfd995e7baf98b601999bb18497686fe03f43696e2fa",
+   "sum": [
+    55,
+    0,
+    74088098149531
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "595e290e3231164fa326d02bedd6565bd246d0769444a11570289b0e983040e1",
+   "sum": [
+    7,
+    0,
+    9429741118829
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "8db4d3f9c5c8e5827fd659e43b8bb2d2e30db4329a86a60e8fbc634efdeefafe",
+   "sum": [
+    109,
+    0,
+    146456149364796
+   ]
+  }
+ ],
+ "VE": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "364d3151260a438793777315b4a71ceea4625de9fd1645411f0dcd3345de0f6c",
+   "sum": [
+    56,
+    560,
+    75416210208056
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "a40f801ca457f0c8143072f5da6587e95ab1351e77ada0501a56ee3cf8a9669f",
+   "sum": [
+    31,
+    371,
+    40574627795780
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "ecd7531b68abdce26513eb2afb98376c17836a5dffc6c8b48dfd0b3ab01b8f5f",
+   "sum": [
+    50,
+    592,
+    65575714721071
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "17514de6401bc628f94b6b772bdce7f8db8d03067923c2484c21ff578d1afcee",
+   "sum": [
+    70,
+    821,
+    93566419191079
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "7bbad1b2657c091cc19fa9d29db28a338981d9dec3fe0f0c34eeb63ea49c393b",
+   "sum": [
+    147,
+    1706,
+    196390965116725
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "57bdfb2db8c56be444de07eeb91ba9306338a9152791c42cd555987472cbbb83",
+   "sum": [
+    43,
+    512,
+    57150680431991
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "54df2ecc868411426bec71ea83398014120c825e011cdfe712d21365d1be20a0",
+   "sum": [
+    22,
+    226,
+    28603024752368
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "2428fca0d27dd6fbb7864b6d0d4555e8dd01dda5463b6df7e8f2ceb3c6f97d16",
+   "sum": [
+    648,
+    7256,
+    861719073290564
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "8f237bc3cb8e9bc82b8525baa12b26d499cdb77b47d186f16aa36945bd2c6e64",
+   "sum": [
+    84,
+    644,
+    111550624907503
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "3550923a5a94cdbf40121faeb1fed32d9c92bd58baf1f4bb78f136bf94fe9d12",
+   "sum": [
+    53,
+    600,
+    70626261341473
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "97ac0859e2ea083138e69dafe1c1ac3b9674d26f78189219c6e47fb29b59e73e",
+   "sum": [
+    149,
+    1520,
+    199638566517341
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "91eb21ca887406c880aa642759c5be54b350570af4a4f2226b00716563d9f872",
+   "sum": [
+    111,
+    1394,
+    144865213951737
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "5cb831ff6dd540ca28d237c202b28c50cd08378ee6e75002498e3957af01521a",
+   "sum": [
+    54,
+    623,
+    70504418280171
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "8d85ca0c7f17de8c65bbbd3f849a3de4edf474cf1825d92feb5db1114aca9456",
+   "sum": [
+    55,
+    675,
+    74088098149531
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "9cd6a3440438b8b4f480f3402c5325fb4b16827958504e4b091ef3f9a7316b81",
+   "sum": [
+    7,
+    80,
+    9429741118829
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "2afae37b845d21cf9bcf453363a64720ee5a92d4808c973d39f7bbc96812be6b",
+   "sum": [
+    109,
+    1267,
+    146456149364796
+   ]
+  }
+ ],
+ "B": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "babe661782de6fd3f2ee167a538725e03296c5ffa0fc7574c356bd937e5f65c4",
+   "sum": [
+    4301,
+    0
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "ec85fc1971e5529510609a5dd70d9f01c7314d8df27dcb010209a310e183e1f4",
+   "sum": [
+    3871,
+    0
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "4e33000be679a640b76d9edee4d6209636cf72d6164079283508e81619d3af90",
+   "sum": [
+    2657,
+    0
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "4365517f1b08df14feb5cfefb2c7d5b0d4ec7442e5575cab1bc8ad3571d74dbb",
+   "sum": [
+    3586,
+    0
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "e4a943d884b5f668b9198617bbcd05d4a61a898f5f4857cd358a4fb9d854bd2f",
+   "sum": [
+    6267,
+    0
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "e9c5b1ab3dcee68e0b1099390db64c70e6caf79ed7683c9f06a4ce0eff20f408",
+   "sum": [
+    3645,
+    0
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "b4825f5cb6bcdd7f1b9c01ec7d9515131c57d9f751af013d049afce1cd62beee",
+   "sum": [
+    2799,
+    0
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "b138ae47531627874b70a4bc220296c8606e0c4fbc3e8d6a1584bc9dab63c71b",
+   "sum": [
+    8074,
+    0
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "e3c00a7e4c86980d0eb08e1bb2831e2cb650ddbc145297d21b71ddb25b2d2695",
+   "sum": [
+    2969,
+    0
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "9779664f851dc5a0ed277b65e3142046d0223e3b8a3b9897d1fbbc2e8c116d34",
+   "sum": [
+    4953,
+    0
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "572bff73db15ebd4a1d81a2ce70c530ef99fd2dc67315cbf9b183b39607d4a1c",
+   "sum": [
+    5548,
+    0
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "423846b90bcdcf72ca4441744a7caed2ec9902238440ba1eaf693f219fadf9a8",
+   "sum": [
+    5253,
+    0
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "de996f175d2d82ef1939858b1fa6589b603c13c1674b3ce8e844144b8f12db91",
+   "sum": [
+    5146,
+    0
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "d653bbef974c1f4d2df5dbbe70261b2cce2ded9889b8cc683f074be3e64ceef1",
+   "sum": [
+    3792,
+    0
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "6b435960d1d07cdcdc8f4cac2b3d3ed8dc65c40fb575d9c5cf3a442899908454",
+   "sum": [
+    991,
+    0
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "1b1d33c930a0ced6c654a86026fab7236585849caebdc579398d0d834f29025d",
+   "sum": [
+    4484,
+    0
+   ]
+  }
+ ],
+ "BH": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "cf1f482ec813af2cddd4f55711e8c073303d98a0835dd56e3db075dcdb20657e",
+   "sum": [
+    4301,
+    5609920919308660
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "76599389a1e656af0f45f8f8980401c8dd4f0d614986ee6044cb3e4c3550489e",
+   "sum": [
+    3871,
+    5047781818255885
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "972e523a9a3746ac22778e44c65130665dc3763cf7cbc63361a86005bef314a6",
+   "sum": [
+    2657,
+    3467387033732550
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "c9d8b76753e78a71ddf7af1399645b4f1e806f46d0009e66781f6b811448105b",
+   "sum": [
+    3586,
+    4677399041685525
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "efe2ac8122b3067c2bf70de08efb63716218393004cdee69419d2f1edcf2e9a6",
+   "sum": [
+    6267,
+    8175268687299130
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "6c5091fe4f2dfc0ca16b3ba98cb3c53ba361ec18ea102370a9027fc398c82c91",
+   "sum": [
+    3645,
+    4752976800111162
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "81c8381dbdfaa9fd3e5f2e563c249997b36d414fbb934d3ed3a3966f18514152",
+   "sum": [
+    2799,
+    3648533200024766
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "fba4691dcbb1119590caaa41fc7a3e03243b9a29b3e02dbc5cff624acf15317d",
+   "sum": [
+    8074,
+    10533244457382050
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "d98840b7152319e00e14eacb5c2c4fd071ddb78f115883bb026c0591da1aa372",
+   "sum": [
+    2969,
+    3873311392068060
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "55926a39f154a73f83ad476e7008541e31b8b602a582586cc268fffa1d1b406b",
+   "sum": [
+    4953,
+    6459588340380601
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "e0b3e7dcab59480429c1dee24124f0f724f466d4f60c85452384e31fe385421b",
+   "sum": [
+    5548,
+    7235573648855430
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "6faf5ed98abdb91e0353d2544324a31a0e0089315a47682e449ce7399ed5978c",
+   "sum": [
+    5253,
+    6853593914122498
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "a6e4d5e53282b5c2d44955217b8a06241eb16b31577910f085d866be72b0f945",
+   "sum": [
+    5146,
+    6715912642253000
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "79a02a9c784e986823d6bcbf3dbb02c38afbc04cc5764f2f4ebd88a86515b989",
+   "sum": [
+    3792,
+    4946062565256163
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "da6fa4b4c16687c63f85558a94fff70333a8ddee1b922e7e365980f9cfa66a4a",
+   "sum": [
+    991,
+    1292521577079780
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "a36f6f5dc6ff4f037e4930011f17e0fcde4b15697f5d7b4d399c55048cb1b5aa",
+   "sum": [
+    4484,
+    5849359514477393
+   ]
+  }
+ ],
+ "BN": [
+  {
+   "seq": 4,
+   "args": {
+    "personId": 32985348839299
+   },
+   "rows": 1,
+   "hash": "e9c334e01438dea45dc5cdec5a060f646479367e4bcd71db633512801b2a3328",
+   "sum": [
+    4301,
+    47709
+   ]
+  },
+  {
+   "seq": 22,
+   "args": {
+    "personId": 15393162789953
+   },
+   "rows": 1,
+   "hash": "eef3f538394dedd169b7e0c17e6f521a50efef233bc79d2222959ee019b6c6a1",
+   "sum": [
+    3871,
+    43478
+   ]
+  },
+  {
+   "seq": 26,
+   "args": {
+    "personId": 8796093030860
+   },
+   "rows": 1,
+   "hash": "8fa1430fc6afc28b266b7c4cbc58841af4286e3efa406b61e9ede12e081f3237",
+   "sum": [
+    2657,
+    31264
+   ]
+  },
+  {
+   "seq": 48,
+   "args": {
+    "personId": 28587302331944
+   },
+   "rows": 1,
+   "hash": "da3a9fc182d786e815266812f0b3656c906314ee40cc0f579ac34a3ff79ef35a",
+   "sum": [
+    3586,
+    42249
+   ]
+  },
+  {
+   "seq": 52,
+   "args": {
+    "personId": 28587302327232
+   },
+   "rows": 1,
+   "hash": "b8915a5c5161dc0a28c099f388e50c8ac47a959b0ce6bbd101f80a14b05a2b39",
+   "sum": [
+    6267,
+    71675
+   ]
+  },
+  {
+   "seq": 70,
+   "args": {
+    "personId": 26388279069265
+   },
+   "rows": 1,
+   "hash": "28508918fe033a7308e380bbcf5a87600de7a5b25dc12fd22beada469e8c0a51",
+   "sum": [
+    3645,
+    40885
+   ]
+  },
+  {
+   "seq": 74,
+   "args": {
+    "personId": 4398046517852
+   },
+   "rows": 1,
+   "hash": "cc52486df3a80170ab2d6528229d56c123f75449d68581db499183fed2335ce3",
+   "sum": [
+    2799,
+    29634
+   ]
+  },
+  {
+   "seq": 92,
+   "args": {
+    "personId": 26388279074032
+   },
+   "rows": 1,
+   "hash": "15e5336d59719c1956bd3d42886fac917b47207edf08b74624851e17146ab41d",
+   "sum": [
+    8074,
+    91470
+   ]
+  },
+  {
+   "seq": 110,
+   "args": {
+    "personId": 24189255812896
+   },
+   "rows": 1,
+   "hash": "c4a3fef77cfecadff8561a125f9a52697ac493d943b6b2731c8ffdc9c5255a21",
+   "sum": [
+    2969,
+    31029
+   ]
+  },
+  {
+   "seq": 128,
+   "args": {
+    "personId": 26388279073665
+   },
+   "rows": 1,
+   "hash": "87c3c5cc052f8fe598b18932057bd9efa96bf493c516cb91b3c0e8b1c4337919",
+   "sum": [
+    4953,
+    55594
+   ]
+  },
+  {
+   "seq": 150,
+   "args": {
+    "personId": 30786325586386
+   },
+   "rows": 1,
+   "hash": "32b375733f671a92d4648b406e82253d81a40f9ffe1e65b09868c34dc6a0b07e",
+   "sum": [
+    5548,
+    61511
+   ]
+  },
+  {
+   "seq": 154,
+   "args": {
+    "personId": 4398046520704
+   },
+   "rows": 1,
+   "hash": "3ac91352cf28630e5698ecd84e519d8ed60c66ca90511a0ab73d5b694806fd24",
+   "sum": [
+    5253,
+    60629
+   ]
+  },
+  {
+   "seq": 158,
+   "args": {
+    "personId": 6597069776592
+   },
+   "rows": 1,
+   "hash": "76c6207f438e3a2ef31b577cf0f4d3536393e062bde686fe2305f280e64e4f41",
+   "sum": [
+    5146,
+    59133
+   ]
+  },
+  {
+   "seq": 176,
+   "args": {
+    "personId": 32985348833536
+   },
+   "rows": 1,
+   "hash": "04ba57ef486aee37e820ed18da5d66b5a87698b787cfad0106d260f31606629d",
+   "sum": [
+    3792,
+    42419
+   ]
+  },
+  {
+   "seq": 184,
+   "args": {
+    "personId": 32985348844015
+   },
+   "rows": 1,
+   "hash": "af675c7cd4efb3897488b7d286e59b3b7c80a90cfa41237dd0d21f60cb749738",
+   "sum": [
+    991,
+    10644
+   ]
+  },
+  {
+   "seq": 234,
+   "args": {
+    "personId": 32985348839608
+   },
+   "rows": 1,
+   "hash": "6af4f941fbd40719a401b3bbbfd1331acd244a811598c0d77356f92d417ba1d9",
+   "sum": [
+    4484,
+    50114
+   ]
+  }
+ ],
+ "W": [
+  {
+   "seq": 13,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 2010,
+    "personId": 30786325583618
+   },
+   "rows": 1,
+   "hash": "2fb062aa5c1063eb67027c31598d04b0474cdc9cca551e9c98b5f5f0772e581f",
+   "sum": [
+    31,
+    0
+   ]
+  },
+  {
+   "seq": 43,
+   "args": {
+    "countryName": "Uruguay",
+    "workFromYear": 2005,
+    "personId": 17592186053645
+   },
+   "rows": 1,
+   "hash": "f764d63a11ce9e912902073d097345ee4c12f39a93dbb66eaf74c3c0113604e4",
+   "sum": [
+    28,
+    0
+   ]
+  },
+  {
+   "seq": 53,
+   "args": {
+    "countryName": "Scotland",
+    "workFromYear": 2004,
+    "personId": 4398046512818
+   },
+   "rows": 1,
+   "hash": "3d19793f79b2bddd679ac2468fce6bffcfb879d70dc4aac8a79810ea728bbf3c",
+   "sum": [
+    38,
+    0
+   ]
+  },
+  {
+   "seq": 79,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2009,
+    "personId": 30786325578911
+   },
+   "rows": 1,
+   "hash": "953ea23c5feb239cd167e61b3d66eb3ac9e401a8512f8982871686fd12dfc8d0",
+   "sum": [
+    27,
+    0
+   ]
+  },
+  {
+   "seq": 101,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 1998,
+    "personId": 6597069766659
+   },
+   "rows": 1,
+   "hash": "f764d63a11ce9e912902073d097345ee4c12f39a93dbb66eaf74c3c0113604e4",
+   "sum": [
+    28,
+    0
+   ]
+  },
+  {
+   "seq": 123,
+   "args": {
+    "countryName": "Papua_New_Guinea",
+    "workFromYear": 2006,
+    "personId": 26388279075172
+   },
+   "rows": 1,
+   "hash": "a24bcf023704bf65bf63b60cefc7aafdc233161a2d76449a9601cedaa0d7a535",
+   "sum": [
+    21,
+    0
+   ]
+  },
+  {
+   "seq": 133,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2014,
+    "personId": 19791209309138
+   },
+   "rows": 1,
+   "hash": "d190bf84f972b2164a28a23f20d2497a505a786ce344feb02936e935b3521aa7",
+   "sum": [
+    32,
+    0
+   ]
+  },
+  {
+   "seq": 163,
+   "args": {
+    "countryName": "Slovakia",
+    "workFromYear": 2009,
+    "personId": 24189255822062
+   },
+   "rows": 1,
+   "hash": "33b4a555d327c894d582f5786451cbff346b6e5289b65167db758bb4405c7795",
+   "sum": [
+    24,
+    0
+   ]
+  },
+  {
+   "seq": 197,
+   "args": {
+    "countryName": "Mauritania",
+    "workFromYear": 2004,
+    "personId": 10995116287298
+   },
+   "rows": 1,
+   "hash": "33b4a555d327c894d582f5786451cbff346b6e5289b65167db758bb4405c7795",
+   "sum": [
+    24,
+    0
+   ]
+  },
+  {
+   "seq": 215,
+   "args": {
+    "countryName": "Lithuania",
+    "workFromYear": 2009,
+    "personId": 30786325578963
+   },
+   "rows": 1,
+   "hash": "953ea23c5feb239cd167e61b3d66eb3ac9e401a8512f8982871686fd12dfc8d0",
+   "sum": [
+    27,
+    0
+   ]
+  },
+  {
+   "seq": 217,
+   "args": {
+    "countryName": "Liberia",
+    "workFromYear": 2008,
+    "personId": 21990232557314
+   },
+   "rows": 1,
+   "hash": "84db68e1e76115dc7fe52a37a121c0bbef886f9b6ce35465be5f74b541fbb126",
+   "sum": [
+    20,
+    0
+   ]
+  },
+  {
+   "seq": 239,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2001,
+    "personId": 2199023264241
+   },
+   "rows": 1,
+   "hash": "953ea23c5feb239cd167e61b3d66eb3ac9e401a8512f8982871686fd12dfc8d0",
+   "sum": [
+    27,
+    0
+   ]
+  },
+  {
+   "seq": 265,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2001,
+    "personId": 15393162790365
+   },
+   "rows": 1,
+   "hash": "d190bf84f972b2164a28a23f20d2497a505a786ce344feb02936e935b3521aa7",
+   "sum": [
+    32,
+    0
+   ]
+  },
+  {
+   "seq": 291,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 2013,
+    "personId": 6597069769100
+   },
+   "rows": 1,
+   "hash": "f764d63a11ce9e912902073d097345ee4c12f39a93dbb66eaf74c3c0113604e4",
+   "sum": [
+    28,
+    0
+   ]
+  },
+  {
+   "seq": 293,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2002,
+    "personId": 6597069773997
+   },
+   "rows": 1,
+   "hash": "953ea23c5feb239cd167e61b3d66eb3ac9e401a8512f8982871686fd12dfc8d0",
+   "sum": [
+    27,
+    0
+   ]
+  },
+  {
+   "seq": 319,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 1999,
+    "personId": 17592186045019
+   },
+   "rows": 1,
+   "hash": "2fb062aa5c1063eb67027c31598d04b0474cdc9cca551e9c98b5f5f0772e581f",
+   "sum": [
+    31,
+    0
+   ]
+  }
+ ],
+ "WE": [
+  {
+   "seq": 13,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 2010,
+    "personId": 30786325583618
+   },
+   "rows": 1,
+   "hash": "96c8f01d56cab977f4911da6a1d53ca45b2270f5808b29b106de400c1e0f019f",
+   "sum": [
+    31,
+    62223
+   ]
+  },
+  {
+   "seq": 43,
+   "args": {
+    "countryName": "Uruguay",
+    "workFromYear": 2005,
+    "personId": 17592186053645
+   },
+   "rows": 1,
+   "hash": "b638eb3b65788372a0db00f8c67d972c984031fc4b244caf6d15be7d2d5ed24a",
+   "sum": [
+    28,
+    56184
+   ]
+  },
+  {
+   "seq": 53,
+   "args": {
+    "countryName": "Scotland",
+    "workFromYear": 2004,
+    "personId": 4398046512818
+   },
+   "rows": 1,
+   "hash": "ec455e40102b71204d44f94fa8166ea1f6d34bea9d9c9af0b6d77830be29b504",
+   "sum": [
+    38,
+    76264
+   ]
+  },
+  {
+   "seq": 79,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2009,
+    "personId": 30786325578911
+   },
+   "rows": 1,
+   "hash": "4ecd095ecfe3c3b0d885bbfbc240d767f67a4d7a0b0acfce20a2efdcededaae5",
+   "sum": [
+    27,
+    54146
+   ]
+  },
+  {
+   "seq": 101,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 1998,
+    "personId": 6597069766659
+   },
+   "rows": 1,
+   "hash": "4222e76bba5db447bfe612d95fd708bc44640bc68975955b9b9b8eb4062f62e3",
+   "sum": [
+    28,
+    56179
+   ]
+  },
+  {
+   "seq": 123,
+   "args": {
+    "countryName": "Papua_New_Guinea",
+    "workFromYear": 2006,
+    "personId": 26388279075172
+   },
+   "rows": 1,
+   "hash": "c936d1e36b542bfe3d782364cee1b7bde2373d4f42421592b484d0f59ac16ed0",
+   "sum": [
+    21,
+    42142
+   ]
+  },
+  {
+   "seq": 133,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2014,
+    "personId": 19791209309138
+   },
+   "rows": 1,
+   "hash": "7ba64c9f3671cf706eb6540562f485535169a5e5b28dca22a3238103c98b68e4",
+   "sum": [
+    32,
+    64159
+   ]
+  },
+  {
+   "seq": 163,
+   "args": {
+    "countryName": "Slovakia",
+    "workFromYear": 2009,
+    "personId": 24189255822062
+   },
+   "rows": 1,
+   "hash": "23fc35a9c8e1ed80ff3a18949708437e267f79cbbdd2304f87c52a2a77bd50c7",
+   "sum": [
+    24,
+    48121
+   ]
+  },
+  {
+   "seq": 197,
+   "args": {
+    "countryName": "Mauritania",
+    "workFromYear": 2004,
+    "personId": 10995116287298
+   },
+   "rows": 1,
+   "hash": "5d70b4e7d92e0139c48e22ffdb282aa86d55ad6700ab32b125f9d8666aca4f49",
+   "sum": [
+    24,
+    48140
+   ]
+  },
+  {
+   "seq": 215,
+   "args": {
+    "countryName": "Lithuania",
+    "workFromYear": 2009,
+    "personId": 30786325578963
+   },
+   "rows": 1,
+   "hash": "28ab9ea016870fa2d23268764d81b16b3449bf920a8704aa7945e002732ac336",
+   "sum": [
+    27,
+    54128
+   ]
+  },
+  {
+   "seq": 217,
+   "args": {
+    "countryName": "Liberia",
+    "workFromYear": 2008,
+    "personId": 21990232557314
+   },
+   "rows": 1,
+   "hash": "cbaeabee50fc41cad3be2175ed81c99498627c92984851b2be374e896ab372ab",
+   "sum": [
+    20,
+    40124
+   ]
+  },
+  {
+   "seq": 239,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2001,
+    "personId": 2199023264241
+   },
+   "rows": 1,
+   "hash": "4ecd095ecfe3c3b0d885bbfbc240d767f67a4d7a0b0acfce20a2efdcededaae5",
+   "sum": [
+    27,
+    54146
+   ]
+  },
+  {
+   "seq": 265,
+   "args": {
+    "countryName": "Honduras",
+    "workFromYear": 2001,
+    "personId": 15393162790365
+   },
+   "rows": 1,
+   "hash": "7ba64c9f3671cf706eb6540562f485535169a5e5b28dca22a3238103c98b68e4",
+   "sum": [
+    32,
+    64159
+   ]
+  },
+  {
+   "seq": 291,
+   "args": {
+    "countryName": "Bosnia_and_Herzegovina",
+    "workFromYear": 2013,
+    "personId": 6597069769100
+   },
+   "rows": 1,
+   "hash": "4222e76bba5db447bfe612d95fd708bc44640bc68975955b9b9b8eb4062f62e3",
+   "sum": [
+    28,
+    56179
+   ]
+  },
+  {
+   "seq": 293,
+   "args": {
+    "countryName": "Norway",
+    "workFromYear": 2002,
+    "personId": 6597069773997
+   },
+   "rows": 1,
+   "hash": "4ecd095ecfe3c3b0d885bbfbc240d767f67a4d7a0b0acfce20a2efdcededaae5",
+   "sum": [
+    27,
+    54146
+   ]
+  },
+  {
+   "seq": 319,
+   "args": {
+    "countryName": "Laos",
+    "workFromYear": 1999,
+    "personId": 17592186045019
+   },
+   "rows": 1,
+   "hash": "96c8f01d56cab977f4911da6a1d53ca45b2270f5808b29b106de400c1e0f019f",
+   "sum": [
+    31,
+    62223
+   ]
+  }
+ ]
+}

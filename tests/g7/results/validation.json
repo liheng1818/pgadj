@@ -1,0 +1,51 @@
+{
+  "checksum_runs": 22,
+  "regression_records": {
+    "g7": 23,
+    "g6": 43,
+    "g5": 18,
+    "g4": 53,
+    "g3": 29,
+    "g2": 28,
+    "f1": 8,
+    "f2": 49,
+    "f3": 22,
+    "vm": 16
+  },
+  "rejected": [
+    "wrong output",
+    "missing variant",
+    "VID lookup",
+    "reverse mismatch",
+    "different candidates",
+    "wrong Block format",
+    "different resources",
+    "different SQL"
+  ],
+  "new_cases": {
+    "A": [
+      "G7-A1",
+      "G7-A2",
+      "G7-A3",
+      "G7-A4"
+    ],
+    "B": [
+      "G7-B1",
+      "G7-B2",
+      "G7-B3",
+      "G7-B4"
+    ],
+    "C": [
+      "G7-C1",
+      "G7-C2",
+      "G7-C3",
+      "G7-C4",
+      "G7-C5"
+    ],
+    "D": [
+      "G7-D1",
+      "G7-D2",
+      "G7-D3"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+query,case,plan,estimated_targets,targets,final_depth,frontier,remaining,reverse_probes,reverse_edges,reverse_hits,g6_edges,g7_edges,matches
+IC1,1,Custom Scan,10,20,3,2740,6,6,5,4,163503,3475,18
+IC1,2,Custom Scan,10,254,2,0,0,0,0,0,3488,3488,60
+IC1,3,Custom Scan,10,254,2,0,0,0,0,0,3254,3254,62
+IC1,4,Custom Scan,10,254,2,0,0,0,0,0,3410,3410,72
+IC1,5,Custom Scan,10,254,2,0,0,0,0,0,3331,3331,54
+IC1,6,Custom Scan,10,130,2,0,0,0,0,0,3401,3401,66
+IC1,7,Custom Scan,10,254,2,0,0,0,0,0,3270,3270,58
+IC1,8,Custom Scan,10,10,3,2493,7,7,15,7,159539,3343,10
+IC11,1,Function Scan,,20,2,0,0,0,0,0,3470,3470,10
+IC11,2,Function Scan,,7,2,0,0,0,0,0,3488,3488,0
+IC11,3,Function Scan,,4,2,0,0,0,0,0,3254,3254,0
+IC11,4,Function Scan,,16,2,0,0,0,0,0,3410,3410,2
+IC11,5,Function Scan,,0,0,0,0,0,0,0,0,0,0
+IC11,6,Function Scan,,6,2,0,0,0,0,0,3401,3401,1
+IC11,7,Function Scan,,20,2,0,0,0,0,0,3270,3270,9
+IC11,8,Function Scan,,14,2,0,0,0,0,0,3328,3328,3
+IC11,9,Function Scan,,6,2,0,0,0,0,0,3332,3332,3
+IC11,10,Function Scan,,15,2,0,0,0,0,0,3320,3320,2
+IC11,11,Function Scan,,10,2,0,0,0,0,0,3303,3303,2
+IC11,12,Function Scan,,5,2,0,0,0,0,0,3255,3255,1
+IC11,13,Function Scan,,0,0,0,0,0,0,0,0,0,0
+IC11,14,Function Scan,,20,2,0,0,0,0,0,3312,3312,6
+IC11,15,Function Scan,,6,2,0,0,0,0,0,3226,3226,2
+IC11,16,Function Scan,,0,0,0,0,0,0,0,0,0,0
