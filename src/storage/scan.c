@@ -43,7 +43,7 @@ static const char *method;
 static bool spilled;
 static int64 space_used;
 static bool enable_vm;
-static uint64 vertex_hits,vertex_fetches,edge_hits,vertex_fetch_inits;
+static uint64 vertex_hits,vertex_fetches,edge_hits,vertex_fetch_inits,vertex_inline;
 static const char *visibility;
 
 void
@@ -185,6 +185,8 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     if(BufferIsValid(r->vertices.vm)) ReleaseBuffer(r->vertices.vm);
     if(BufferIsValid(r->edges.vm)) ReleaseBuffer(r->edges.vm);
     vertex_fetch_inits=r->vertices.fetch_inits;
+    vertex_inline=r->vertices.inline_hits;
+    if(r->vertices.terminal) pfree(r->vertices.terminal);
     if(r->vertices.vscan){
         ExecDropSingleTupleTableSlot(r->vertices.vslot);
         table_index_fetch_end(r->vertices.vscan);
@@ -461,6 +463,24 @@ Datum pgadj_common(PG_FUNCTION_ARGS)
     PG_RETURN_NULL();
 }
 
+static AttrNumber
+vertex_column(Reader *r,text *requested)
+{
+    AttrNumber att=r->meta.vertex_attr;
+    if(requested){
+        char *name=text_to_cstring(requested);
+        if(strlen(name)>=NAMEDATALEN || !strcmp(name,"vid"))
+            GUARD_ERROR("invalid vertex property");
+        att=get_attnum(RelationGetRelid(r->vertex),name);
+    }
+    if(att<=0 || att>RelationGetDescr(r->vertex)->natts ||
+       TupleDescAttr(RelationGetDescr(r->vertex),att-1)->attisdropped ||
+       TupleDescAttr(RelationGetDescr(r->vertex),att-1)->attgenerated=='v' ||
+       TupleDescAttr(RelationGetDescr(r->vertex),att-1)->atttypid!=INT8OID)
+        GUARD_ERROR("expected a stored bigint vertex property");
+    return att;
+}
+
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
@@ -472,7 +492,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     EdgeMap map={0};
-    bool filtered=PG_NARGS()==6;
+    bool projected=PG_NARGS()==7;
+    bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
+    AttrNumber output_att=0;
     int64 min_value=0;
     uint64 start,n,limit_bytes,*queue,head=0,tail=0;
     unsigned char *seen;
@@ -487,17 +509,19 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     type=reltype(fcinfo,4);
     InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),true);
+    if(projected)
+        output_att=vertex_column(&r,PG_ARGISNULL(5) ? NULL : PG_GETARG_TEXT_PP(5));
     if(filtered){
-        if(PG_ARGISNULL(5)) ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+        if(PG_ARGISNULL(projected ? 6 : 5)) ereport(ERROR,(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                                         errmsg("pgadj: null property lower bound")));
         require_property(&r);
-        min_value=PG_GETARG_INT64(5);
+        min_value=PG_GETARG_INT64(projected ? 6 : 5);
     }
     (void)node_last(r.meta.flags,PG_GETARG_INT64(1));
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
     if(start>n || !limit){
-        close_reader(&r,"bfs",rs->setResult);
+        close_reader(&r,projected ? "bfs_vertex" : "bfs",rs->setResult);
         PG_RETURN_NULL();
     }
     limit_bytes=Min((uint64)MaxAllocSize,(uint64)work_mem*1024);
@@ -518,8 +542,13 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     r.stats.filter_type=type;
     r.stats.filter_dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
-        uint64 end=tail;
-        bool batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
+        uint64 start_of_layer=head,end=tail;
+        bool batched;
+        if(depth && projected){
+            r.vertices.project_att=output_att;
+            r.vertices.inline_prop=r.vertices.enabled && output_att==r.meta.vertex_attr;
+        }
+        batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
                            queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats);
         if(!depth) r.stats.key_batches=!r.stats.project && type && type==(coverage(&r.meta)&65535);
         if(depth==limit) r.vertices.projection=NULL;
@@ -534,8 +563,13 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 GUARD_ERROR("missing BFS endpoint");
             }
             if(depth){
-                Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth)};
-                bool null[]={false,false};
+                Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0};
+                bool null[]={false,false,false};
+                if(projected){
+                    VertexValue *v=batched ? &r.vertices.terminal[head-1-start_of_layer] : &r.vertices.current;
+                    null[2]=v->isnull;
+                    if(!null[2]) d[2]=Int64GetDatum(v->value);
+                }
                 tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
                 r.stats.rows++;
             }
@@ -597,7 +631,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     pfree(it);
     pfree(seen);
     pfree(queue);
-    close_reader(&r,"bfs",rs->setResult);
+    close_reader(&r,projected ? "bfs_vertex" : "bfs",rs->setResult);
     PG_RETURN_NULL();
 }
 
@@ -616,9 +650,9 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"vertex_vm\":" UINT64_FORMAT ",\"edge_heap\":" UINT64_FORMAT
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
            ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
-           ",\"vertex_fetch_inits\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
-           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits);
+           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline);
 #ifdef PGADJ_TEST
     out[strlen(out)-1]=0;
     out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",

@@ -680,7 +680,7 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
  * Reuse the table AM handle and slot, never reuse a row or VM decision.
  * Reset the AM before each independent lookup, even on the same block. */
 static void
-fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
+fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label,VertexValue *dst)
 {
     bool again=false,dead=false,isnull;
     Datum v;
@@ -704,7 +704,35 @@ fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
     if(isnull || DatumGetInt64(v)!=vid) GUARD_ERROR("root points to a different heap key");
     v=slot_getattr(gate->vslot,gate->label_att,&isnull);
     if(isnull || DatumGetInt32(v)!=label) GUARD_ERROR("root points to a different heap key");
+    if(gate->project_att){
+        v=slot_getattr(gate->vslot,gate->project_att,&dst->isnull);
+        dst->value=dst->isnull ? 0 : DatumGetInt64(v);
+    }
     ExecClearTuple(gate->vslot);
+}
+
+/* Copy by value under the page lock. Exposure still requires a live
+ * all-visible bit for this root. Non-covering projections always use
+ * the heap slot, even if the corresponding page is all-visible. */
+static inline void
+copy_hot(Page p,Address a,VertexValue *dst)
+{
+    dst->isnull=(((uint8 *)p)[NULL_POS+a.slot/8] & (1u<<(a.slot%8)))!=0;
+    memcpy(&dst->value,(char *)p+a.off+8,8);
+    if(dst->isnull && dst->value!=0) GUARD_ERROR("malformed null vertex value");
+}
+
+static inline void
+visit_vertex(HeapGate *gate,ItemPointerData root,uint64 id,uint16 label,VertexValue *dst)
+{
+    if(gate->project_att && !gate->inline_prop){
+        if(ItemPointerGetBlockNumber(&root)>=gate->blocks) GUARD_ERROR("root outside heap");
+        gate->fetches++;
+    }else if(graph_vm_hit(gate,&root)){
+        if(gate->inline_prop) gate->inline_hits++;
+        return;
+    }
+    fetch_vertex(gate,root,id,label,dst);
 }
 
 /* Fetch a vertex root and its routing fields, validating the same snapshot
@@ -723,10 +751,10 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     if(!node_identity(BufferGetPage(b),meta,a.blk,RelationGetRelid(vertex)))
         GUARD_ERROR("node identity, format or occupancy mismatch");
     found=decode(BufferGetPage(b),a,meta->flags,&rec,gate->projection);
+    if(found && gate->inline_prop) copy_hot(BufferGetPage(b),a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
-    if(!graph_vm_hit(gate,&rec.root))
-        fetch_vertex(gate,rec.root,vid,rec.label);
+    visit_vertex(gate,rec.root,vid,rec.label,&gate->current);
     *route=rec.route;
     return true;
 }
@@ -746,6 +774,12 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
     uint32 *heads,*links,*touched;
     unsigned base;
     if(n<32 || bytes>budget || blocks>cap*32U) return false;
+    /* Terminal reads are grouped by page, output stays in FIFO order.
+     * If the value vector cannot fit, use the same scalar reader. */
+    if(gate->project_att){
+        if(n>(budget-bytes)/sizeof(VertexValue)) return false;
+        gate->terminal=palloc(n*sizeof(VertexValue));
+    }
     heads=palloc0(bytes);
     links=heads+blocks;
     touched=links+cap;
@@ -767,7 +801,7 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
             Buffer b;
             Page p;
             Record rec;
-            struct { ItemPointerData root; uint16 label; uint64 id; } keys[100];
+            struct { ItemPointerData root; uint16 label; uint64 id; uint32 pos; } keys[100];
             unsigned j,count=0;
             CHECK_FOR_INTERRUPTS();
             b=ReadBuffer(node,blk);
@@ -783,6 +817,8 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
                     GUARD_ERROR("missing BFS endpoint");
                 keys[count].root=rec.root;
                 keys[count].label=rec.label;
+                keys[count].pos=base+j-1;
+                if(gate->inline_prop) copy_hot(p,a,&gate->terminal[keys[count].pos]);
                 keys[count++].id=id;
             }
             UnlockReleaseBuffer(b);
@@ -790,9 +826,8 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
             stats->terminal_pages++;
             stats->terminal_rows+=count;
             for(j=0;j<count;j++){
-                if(!graph_vm_hit(gate,&keys[j].root)){
-                    fetch_vertex(gate,keys[j].root,keys[j].id,keys[j].label);
-                }
+                visit_vertex(gate,keys[j].root,keys[j].id,keys[j].label,
+                             gate->terminal ? &gate->terminal[keys[j].pos] : NULL);
             }
         }
     }

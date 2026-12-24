@@ -149,6 +149,10 @@ typedef void (*PublishRoute)(void *,uint64,Route *);
 extern void edge_sort_finish(Tuplesortstate *,Pool *,Pool *,PublishRoute,void *,uint64);
 /* One visibility-map buffer per heap and per reader. Never cache a VM
  * bit across tuples, statements, graph generations or relations. */
+typedef struct VertexValue {
+    int64 value;
+    bool isnull;
+} VertexValue;
 typedef struct HeapGate {
     Relation heap;
     BlockNumber blocks;
@@ -160,7 +164,10 @@ typedef struct HeapGate {
     struct IndexFetchTableData *vscan;
     TupleTableSlot *vslot;
     AttrNumber vid_att,label_att;
-    uint64 fetch_inits;
+    uint64 fetch_inits,inline_hits;
+    AttrNumber project_att;
+    bool inline_prop;
+    VertexValue current,*terminal;
 } HeapGate;
 extern bool graph_vm_hit(HeapGate *,const ItemPointerData *);
 extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);

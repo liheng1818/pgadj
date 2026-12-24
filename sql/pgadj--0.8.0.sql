@@ -179,6 +179,13 @@ CREATE FUNCTION pgadj.bfs(g text,vid bigint,max_depth int,direction text DEFAULT
 RETURNS TABLE(neighbor bigint,distance int)
 AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
 
+-- Omit vertex_property for the bound column. An explicitly requested
+-- stored bigint can also use the snapshot-aware heap fallback.
+CREATE FUNCTION pgadj.bfs_vertex(g text,vid bigint,max_depth int,direction text DEFAULT 'BOTH',
+    kind int DEFAULT NULL,vertex_property text DEFAULT NULL,min_edge_value bigint DEFAULT NULL)
+RETURNS TABLE(neighbor bigint,distance int,vertex_value bigint)
+AS 'MODULE_PATHNAME','pgadj_bfs' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
 

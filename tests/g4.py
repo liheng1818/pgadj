@@ -84,4 +84,68 @@ assert bfs(1)==expected
 assert not val("select pgadj.graph_status('g')")['coverage']
 note('G4-B4',recovered=True,vertex_only=True,bytes=physical('C32'))
 drop()
+
+def project(depth,col=None,minimum=None):
+    return rows("select * from pgadj.bfs_vertex('g',1,%s,'OUT',1,%s,%s)",(depth,col,minimum))
+def check_answers(depth,col=None,minimum=None):
+    key=col or 'stamp'
+    prop={k:v for k,v in rows('select vid,'+key+' from v')}
+    ref=bfs(depth) if minimum is None else rows("select * from pgadj.bfs_min('g',1,%s,'OUT',1,%s)",(depth,minimum))
+    assert st()['vertex_inline']==0
+    assert project(depth,col,minimum)==[(i,d,prop[i]) for i,d in ref]
+    t=st()
+    assert t['vertex_heap']+t['vertex_vm']==len(ref)+1
+    return t
+for fmt in ('C32','W64'):
+    vacuum()
+    build(fmt,", 'stamp'")
+    vm(True)
+    for d in (1,2,4):
+        z=check_answers(d)
+        assert not z['vertex_heap'] and not z['vertex_fetch_inits'] and z['vertex_inline']==z['rows']
+        assert z['property_decodes']==0
+    assert project(1)[:4]==[(2,1,None),(3,1,-2**63),(4,1,2**63-1),(5,1,0)]
+    assert project(0)==[] and bfs(1,'bfs_vertex',u=1201)==[]
+    note('G4-C1',fmt=fmt,rows=z['rows'],inline=z['vertex_inline'],heap=0)
+    z=check_answers(1,'alt')
+    assert z['vertex_heap']==1099 and not z['vertex_inline'] and z['vertex_fetch_inits']==1
+    vm(False)
+    z=check_answers(1)
+    assert z['vertex_heap']==1100 and not z['vertex_inline'] and z['vertex_fetch_inits']==1
+    note('G4-C2',fmt=fmt,noncovered=1099,all_heap=1100)
+    vm(True)
+    z=check_answers(2,None,2000)
+    assert z['vertex_inline']==101 and z['property_decodes']>=1099 and z['edge_heap']==0
+    for col in ('vid','label_id','n','missing'):
+        reject('G4-C3',f"select * from pgadj.bfs_vertex('g',1,1,'OUT',1,'{col}')",{'55000'})
+    note('G4-C3',fmt=fmt,both=True,selected=101)
+    drop()
+    rows('update v set stamp=stamp+1 where vid=511')
+    build(fmt,", 'stamp'")
+    z=check_answers(1)
+    assert 0<z['vertex_inline']<1099 and z['vertex_fetch_inits']==1 and z['vertex_heap']>0
+    live=z['vertex_inline']
+    vacuum()
+    assert check_answers(1)['vertex_inline']==1099
+    cluster('immediate')
+    vm(True)
+    assert check_answers(1)['vertex_inline']==1099
+    note('G4-C4',fmt=fmt,partial=live,post_vacuum=1099,recovery=True)
+    drop()
+    build(fmt)
+    reject('G4-C5',"select * from pgadj.bfs_vertex('g',1,1)",{'55000'})
+    assert check_answers(1,'stamp')['vertex_heap']==1099
+    drop()
+rows("""insert into v select i,1,i*5,i*6,'x' from generate_series(1201,9600)i;
+        insert into e select i+5000,1,i,1,42 from generate_series(1201,9600)i""")
+vacuum()
+build(extra=", 'stamp'")
+vm(True)
+z=check_answers(1)
+assert z['vertex_inline']==9499
+rows("set work_mem='96kB'")
+z=check_answers(1)
+assert z['vertex_inline']==9499 and z['result_spilled']
+note('G4-C6',two_batches=True,small_work_mem=True,rows=z['rows'])
+drop()
 (root/'build/g4.json').write_text(json.dumps(events,indent=1))
