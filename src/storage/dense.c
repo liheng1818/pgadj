@@ -59,7 +59,7 @@ upper(Pool *ds,BlockNumber child,uint64 vid,unsigned td,unsigned level,char *out
     unsigned width=layouts[h->flags].edge_width;
     if(LEVEL(h)!=level) GUARD_ERROR("unexpected child height");
     /* Separators remain key-only regardless of the child leaf payload. */
-    memcpy(out,PAYLOAD(p)+(h->count-1)*(level ? width+8 : edge_stride(h,td)),width);
+    memcpy(out,PAYLOAD(p)+(h->count-1)*(level ? width+8 : width),width);
     s32(out+width,child);
     s32(out+width+4,0);
     UnlockReleaseBuffer(b);
@@ -89,7 +89,8 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill)
             Adj a;
             run_take(run,&a,1);
             if(a.td!=td) GUARD_ERROR("misrouted Dense group");
-            adj_pack(payload+j*stride,&ds->meta,&a);
+            adj_pack(payload+j*w,&ds->meta,&a);
+            if(stride>w) memcpy(payload+k*w+j*8,&a.prop,8);
         }
         if(emit(ds,DLEAF_PAGE,vid,td,k,0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
             GUARD_ERROR("interleaved leaf build");
@@ -254,7 +255,7 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
     Buffer b=group_page(ds,blk,v->vid,v->g->td);
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
-    unsigned depth=LEVEL(h),w=depth ? layouts[h->flags].edge_width : edge_stride(h,h->owner),i,n=h->count;
+    unsigned depth=LEVEL(h),w=layouts[h->flags].edge_width,i,n=h->count;
     BlockNumber next=NEXT(h);
     if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : GROUP_CAP(h,h->owner))/2))
         GUARD_ERROR("invalid Dense child depth or occupancy");
@@ -308,7 +309,14 @@ load_leaf(Stream *s,Buffer b)
     c->n=h->count;
     c->pos=0;
     c->next=NEXT(h);
-    adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,edge_stride(h,h->owner),c->page);
+    {
+        const char *props=NULL;
+        if(s->stats->project && covered(h,h->owner)){
+            props=PAYLOAD(p)+c->n*layouts[l].edge_width;
+            s->stats->property_decodes+=c->n;
+        }
+        adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,props,c->page);
+    }
     UnlockReleaseBuffer(b);
     if(c->has_prev && adj_cmp(&c->prev,c->page)>=0) GUARD_ERROR("Dense sibling order mismatch");
     c->has_prev=true;

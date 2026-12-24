@@ -61,16 +61,16 @@ extern const GraphLayout layouts[3];
 /* Coverage word: the high half is the edge heap attnum and the low half
  * is the (undirected) relationship type. Zero keeps the F3 byte format.
  * Persist it both in the layout descriptor and the versioned page tag. */
-#define G2_TAG 0xa0000000U
+#define G3_TAG 0xb0000000U
 #define COVER_MASK 0x0fffffffU
 static inline bool valid_cover(uint32 c) {
     return !c || ((c>>16)>0 && (c>>16)<=1600 && (c&65535)>0 && (c&65535)<=32767);
 }
 static inline uint32 page_tag(int layout,uint32 cover) {
-    return cover ? (G2_TAG|cover) : (layout ? 0x080d0001U : 0x080a0001U);
+    return cover ? (G3_TAG|cover) : (layout ? 0x080d0001U : 0x080a0001U);
 }
 static inline uint32 coverage(const GraphHeader *h) {
-    return (h->stage & ~COVER_MASK)==G2_TAG ? h->stage & COVER_MASK : 0;
+    return (h->stage & ~COVER_MASK)==G3_TAG ? h->stage & COVER_MASK : 0;
 }
 static inline bool covered(const GraphHeader *h,unsigned td) {
     return (td>>1)!=0 && (td>>1)==(coverage(h)&65535);

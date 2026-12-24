@@ -54,7 +54,7 @@ extern void pool_retire(Pool *,GraphRef,uint64);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
 /* The returned RXD cell is valid only under the caller's shared buffer lock. */
 extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);
-extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,unsigned,Adj *);
+extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,const char *,Adj *);
 #define DIR_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/24)
 #define ROOT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/8)
 #define BRANCH_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/(layouts[l].edge_width+8))
@@ -70,6 +70,9 @@ typedef struct DenseGroup {
 } DenseGroup;
 typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
+    uint64 property_decodes,packed_keys;
+    bool project;
+    int filter_type,filter_dir;
 } Stats;
 typedef struct DenseCursor {
     DenseGroup group;
@@ -114,6 +117,7 @@ typedef struct HeapGate {
     Buffer vm;
     uint64 hits,fetches;
     bool enabled;
+    Stats *projection;
 } HeapGate;
 extern bool graph_vm_hit(HeapGate *,const ItemPointerData *);
 extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);

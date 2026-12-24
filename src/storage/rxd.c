@@ -121,13 +121,15 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
             s16(entry,g[i].td);
             s16(entry+2,pos);
             s16(entry+4,g[i].n);
-            s16(entry+6,stride);
+            s16(entry+6,layouts[l].edge_width);
             for(j=0;j<g[i].n;j++){
                 Adj a;
                 run_take(run,&a,1);
-                adj_pack(slot+pos,&xd->meta,&a);
-                pos+=stride;
+                unsigned w=layouts[l].edge_width;
+                adj_pack(slot+pos+j*w,&xd->meta,&a);
+                if(stride>w) memcpy(slot+pos+g[i].n*w+j*8,&a.prop,8);
             }
+            pos+=g[i].n*stride;
         }
     }
     if(run->pos!=run->count || di!=dirs) GUARD_ERROR("incomplete owner build");
@@ -145,7 +147,7 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
     }
     {
         Stream *stream=palloc0(sizeof(Stream));
-        Stats stats={0};
+        Stats stats={.project=true};
         Adj a;
         rewind_run(run);
         stream_init(stream,xd,ds,vid,&route,0,2,&stats);
@@ -293,14 +295,19 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
             unsigned td=g16(h),count=g16(h+4);
             unsigned stride=edge_stride(&xd->meta,td);
             nitems+=count;
-            if(nitems>total || td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=stride ||
+            if(nitems>total || td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=layouts[l].edge_width ||
                count>(used-pos)/stride) GUARD_ERROR("invalid RXD group boundary or order");
             prev=td;
             while(si<s->ng && (s->groups[si].td>>1)<(td>>1)) si++;
             if(si<s->ng && (s->groups[si].td>>1)==(td>>1))
                 GUARD_ERROR("type shared between RXD and Dense");
             if(match(td,type,dir)){
-                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,stride,s->sparse+s->ns);
+                const char *props=NULL;
+                if(stats->project && stride>layouts[l].edge_width){
+                    props=slot+pos+count*layouts[l].edge_width;
+                    stats->property_decodes+=count;
+                }
+                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,props,s->sparse+s->ns);
                 s->ns+=count;
             }
             pos+=stride*count;

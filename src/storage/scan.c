@@ -210,6 +210,8 @@ iterator(Reader *r,int64 vid,int type,int dir)
     it->vid=vid;
     it->dir=dir;
     it->reader=r;
+    r->stats.filter_type=type;
+    r->stats.filter_dir=dir;
     (void)lookup_route(r->node,&r->meta,&r->vertices,vid,&route);
     stream_init(&it->stream,&r->xd,&r->ds,vid,&route,type,dir,&r->stats);
     return it;
@@ -282,6 +284,8 @@ require_property(Reader *r)
        TupleDescAttr(RelationGetDescr(r->edge),a-1)->atttypid!=INT8OID)
         GUARD_ERROR("no bigint property bound to graph");
     r->prop=a;
+    r->stats.project=true;
+    r->vertices.projection=&r->stats;
 }
 
 static inline void
@@ -506,10 +510,13 @@ pgadj_bfs(PG_FUNCTION_ARGS)
 #endif
     it->reader=&r;
     it->dir=dir;
+    r.stats.filter_type=type;
+    r.stats.filter_dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 end=tail;
         bool batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
                            queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats);
+        if(depth==limit) r.vertices.projection=NULL;
         while(head<end){
             uint64 vid=queue[head++];
             Route route;
@@ -570,9 +577,10 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"rows\":" UINT64_FORMAT ",\"result_spilled\":%s,\"result_bytes\":" INT64_FORMAT
            ",\"cursor_bytes\":%zu,\"visibility\":\"%s\",\"vertex_heap\":" UINT64_FORMAT
            ",\"vertex_vm\":" UINT64_FORMAT ",\"edge_heap\":" UINT64_FORMAT
-           ",\"edge_vm\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
+           ",\"packed_keys\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
-           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits);
+           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys);
 #ifdef PGADJ_TEST
     out[strlen(out)-1]=0;
     out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",
