@@ -1,0 +1,185 @@
+{
+  "B11": [
+    {
+      "test_hooks": false,
+      "layout": "C32",
+      "samples": 32,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "control": [
+        32,
+        32,
+        32,
+        0,
+        0,
+        0,
+        0
+      ],
+      "inline": [
+        64,
+        32,
+        32,
+        0,
+        0,
+        32,
+        32
+      ]
+    },
+    {
+      "test_hooks": false,
+      "layout": "W64",
+      "samples": 32,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "control": [
+        32,
+        32,
+        32,
+        0,
+        0,
+        0,
+        0
+      ],
+      "inline": [
+        64,
+        32,
+        32,
+        0,
+        0,
+        32,
+        32
+      ]
+    }
+  ],
+  "C07": [
+    {
+      "test_hooks": false,
+      "kind": 2,
+      "rows": 1,
+      "runs": 8,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "delta": [
+        16,
+        16,
+        16,
+        0,
+        0,
+        8,
+        8
+      ]
+    },
+    {
+      "test_hooks": false,
+      "kind": 3,
+      "rows": 100,
+      "runs": 8,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "delta": [
+        16,
+        8,
+        24,
+        0,
+        0,
+        8,
+        800
+      ]
+    },
+    {
+      "test_hooks": false,
+      "kind": null,
+      "rows": 131,
+      "runs": 8,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "delta": [
+        16,
+        16,
+        24,
+        0,
+        0,
+        8,
+        1048
+      ]
+    },
+    {
+      "test_hooks": false,
+      "kind": 4,
+      "rows": 0,
+      "runs": 8,
+      "columns": [
+        "NODE",
+        "RXD",
+        "DENSE",
+        "v_pk_scans",
+        "e_pk_scans",
+        "v_heap",
+        "e_heap"
+      ],
+      "delta": [
+        16,
+        16,
+        16,
+        0,
+        0,
+        8,
+        0
+      ]
+    }
+  ],
+  "A11": [
+    {
+      "command": "delete from another.e",
+      "sqlstate": "55000",
+      "reason": "pgadj: graph second is frozen in the static graph build"
+    },
+    {
+      "test_hooks": false,
+      "initial_members": 10,
+      "remaining_after_single_drop": 5,
+      "after_final_drop": 0,
+      "unbound_heap_writable": true,
+      "other_guard_live": true,
+      "redo": [
+        "redo starts at 0/178F990",
+        "redo done at 0/1954630 system usage: CPU: user: 0.00 s, system: 0.01 s, elapsed: 0.01 s"
+      ]
+    }
+  ]
+}

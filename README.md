@@ -1,4 +1,25 @@
-# pgadj 0.8-G3 · 页内键值分区与紧凑遍历
+# pgadj 0.8-G4 · 顶点属性内联与 Heap 访问复用
+
+PostgreSQL 18 静态图实验扩展。点和边保留在 Heap，索引为 NODE、Relationship XD、Dense 三个独立 Store。每个图可在所有顶点标签上指定一个非键、实际存储的 bigint 属性。NODE 不扩宽，C32 与 W64 的每页容量保持 100 与 77。未增加 Node XD。请在独立新实例中安装并重建图。旧版本的安装 SQL 和元数据不能直接替换。
+
+- [两张 SF1 子图与 G3、Neo4j Block 的逐项对照](docs/G4.md) · [复现步骤](tests/g4/README.md) · [原始验收判定](tests/g4/results/targets.csv)
+- 普通库新增验收用 `bash tests/run.sh g4`。离线复算用 `OPENBLAS_NUM_THREADS=1 python3 tests/verify_g4.py`。
+- 旧的四参数和六参数建图方式保持可用。五参数方式 `pgadj.create_graph_index('social','vertex','edge','C32','creationdate')` 只覆盖点属性。七参数方式可同时覆盖点和边。
+- 只支持主库、非 SERIALIZABLE 的 MVCC 快照、冻结数据与管理员操作。默认关闭 VM。VM 关闭、页未全可见或请求未覆盖的 bigint 列时，按当前快照验证 Heap 根 TID，必要时跟随 HOT 链。一个读取器内惰性复用一套取行对象。
+- 纯拓扑继续用 `pgadj.bfs`。下例在已有业务表上同时覆盖 type_id=1 的边创建时间和顶点创建时间。新接口第六参可选其他 bigint 列，第七参可选边属性下限。返回每个新到达 VID、最短层数及点属性，起点除外。
+
+```sql
+VACUUM (FREEZE, ANALYZE) vertex;
+VACUUM (FREEZE, ANALYZE) edge;
+SELECT pgadj.create_graph_index('social','vertex','edge','C32',1,'creationdate','creationdate');
+SET pgadj.enable_vm = on;
+SELECT * FROM pgadj.bfs_vertex('social',15,5,'BOTH',1);
+SELECT pgadj.last_scan();
+```
+
+历史阶段的接口、布局和测试按当时版本保留。
+
+## pgadj 0.8-G3 · 页内键值分区与紧凑遍历
 
 面向 PostgreSQL 18 原生 8 KiB 页的实验扩展。点和边由两个持久化 Heap 管理。索引仍使用 NODE、Relationship XD、Dense 三个 Store。只对显式选择的一种关系和一个 bigint 属性启用覆盖。语法与 G2 一致，实验文件格式已变，必须在独立新实例中重建。历史 G2 用法见下节。
 
