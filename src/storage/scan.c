@@ -559,6 +559,59 @@ put_projection(Reader *r,ReturnSetInfo *rs,Projection *p,unsigned pos,
     r->stats.rows++;
 }
 
+/* The tail belongs to a single generation and always covers an entire
+ * output row or none of it. A missing field never yields a partial value. */
+static inline bool
+tail_matches(const char *q,const Projection *p)
+{
+    unsigned tag=g16(q);
+    int i;
+    if(!tag || p->mode!=FETCH_AUTO ||
+       (p->number && p->number!=(int)(tag&0x3fff))) return false;
+    for(i=0;i<2;i++){
+        int attr=p->col[i];
+        if(!attr) continue;
+        if(attr==g16(q+2)){
+            if((unsigned char)q[6]==254) return false;
+        }else if(attr==g16(q+4)){
+            if((unsigned char)q[7]==254) return false;
+        }else return false;
+    }
+    return true;
+}
+
+static bool
+emit_tail(Reader *r,ReturnSetInfo *rs,const VertexRoot *root,uint64 vid,int depth,
+          Projection *p,unsigned pos)
+{
+    const char *q=root->tail;
+    ProjectedRow v={0};
+    union { uint64 align; char data[VARHDRSZ+32]; } buf[2];
+    int i;
+    HeapGate *g=&r->vertices;
+    if(!g->enabled || !tail_matches(q,p)) return false;
+    if(!visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&root->tid))){
+        /* Direct fetch accounts for its own heap access. */
+        g->fetches--;
+        return false;
+    }
+    v.number.isnull=!p->number || (g16(q)&0x8000);
+    if(!v.number.isnull) memcpy(&v.number.value,q+8,8);
+    for(i=0;i<2;i++){
+        unsigned off,len;
+        if(!p->col[i]) continue;
+        off=p->col[i]==g16(q+2)?0:1;
+        len=(unsigned char)q[6+off];
+        if(len==255) continue;
+        SET_VARSIZE(buf[i].data,VARHDRSZ+len);
+        memcpy(buf[i].data+VARHDRSZ,q+16+(off && (unsigned char)q[6]<254?(unsigned char)q[6]:0),len);
+        v.pair[i]=PointerGetDatum(buf[i].data);
+    }
+    put_projection(r,rs,p,pos,vid,depth,&v);
+    g->inline_hits++;
+    return true;
+}
+
 static void
 emit_direct(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
             Projection *p,unsigned pos)
@@ -568,6 +621,7 @@ emit_direct(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
     int a;
     if(ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
         GUARD_ERROR("root outside heap");
+    if(emit_tail(r,rs,&root,vid,depth,p,pos)) return;
     slot=fetch_vertex_slot(&r->vertices,root.tid,vid,root.label);
     for(a=0;a<2;a++){
         if(p->col[a]){
@@ -619,20 +673,22 @@ emit_heap_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
     row=palloc(cap*sizeof(ProjectedRow));
     arena=palloc(space);
     for(base=0;base<n;base+=cap){
-        unsigned i,k,nt=0,len=Min(n-base,cap);
+        unsigned i,k,nt=0,miss=0,len=Min(n-base,cap);
         Size used=0;
         const VertexRoot *roots=g->layer_roots+base;
         for(i=0;i<len;i++){
             BlockNumber blk=ItemPointerGetBlockNumber(&roots[i].tid);
             if(blk>=g->blocks) GUARD_ERROR("root outside heap");
+            row[i].ready=false;
+            if(g->enabled && tail_matches(roots[i].tail,p)) continue;
+            miss++;
             if(!heads[blk]) touched[nt++]=blk;
             row[i].next=heads[blk];
-            row[i].ready=false;
             heads[blk]=i+1;
         }
-        r->stats.decision_rows+=len;
+        r->stats.decision_rows+=miss;
         r->stats.decision_pages+=nt;
-        if(p->mode==FETCH_AUTO && !prefer_batch(len,nt)){
+        if(p->mode==FETCH_AUTO && !prefer_batch(miss,nt)){
             r->stats.sparse_chunks++;
             for(k=0;k<nt;k++) heads[touched[k]]=0;
             for(i=0;i<len;i++){

@@ -16,9 +16,9 @@ CREATE FUNCTION pgadj._initialize(oid,bigint,bigint,integer,int,bigint,oid,int D
 AS 'MODULE_PATHNAME','pgadj_initialize' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj._link(oid,oid,oid) RETURNS void
 AS 'MODULE_PATHNAME','pgadj_link' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint,int DEFAULT 0,int DEFAULT 0) RETURNS bigint
+CREATE FUNCTION pgadj._validate(oid,bigint,bigint,integer,oid,int,bigint,int DEFAULT 0,int DEFAULT 0,text[] DEFAULT '{}') RETURNS bigint
 AS 'MODULE_PATHNAME','pgadj_validate' LANGUAGE C STRICT;
-CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid,oid,oid,int DEFAULT 0,int DEFAULT 0) RETURNS oid
+CREATE FUNCTION pgadj._make_binding(oid,bigint,bigint,integer,oid,int,bigint,oid,oid,oid,int DEFAULT 0,int DEFAULT 0,text[] DEFAULT '{}') RETURNS oid
 AS 'MODULE_PATHNAME','pgadj_make_binding' LANGUAGE C STRICT;
 CREATE FUNCTION pgadj.address(bigint,text) RETURNS jsonb
 AS 'MODULE_PATHNAME','pgadj_address' LANGUAGE C STRICT IMMUTABLE;
@@ -35,6 +35,7 @@ CREATE TABLE pgadj.registry(
  v oid UNIQUE NOT NULL,e oid UNIQUE NOT NULL, CHECK (v<>e),
  vi oid NOT NULL, ei oid NOT NULL, node oid NOT NULL, rxd oid NOT NULL, dense oid NOT NULL,
  file_ids oid[] NOT NULL, signature text NOT NULL,
+ node_include text[] NOT NULL DEFAULT '{}',
  vertex_attr int NOT NULL DEFAULT 0 CHECK(vertex_attr BETWEEN 0 AND 1600),
  cover int NOT NULL DEFAULT 0 CHECK(cover=0 OR (cover>>16 BETWEEN 1 AND 1600 AND (cover&65535) BETWEEN 1 AND 32767))
 );
@@ -94,7 +95,7 @@ BEGIN
  AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
  IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
  IF check_indexes THEN
- PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover,r.vertex_attr);
+ PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover,r.vertex_attr,r.node_include);
  PERFORM pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid,r.cover,r.vertex_attr);
  END IF;
  IF pgadj._files(r) IS DISTINCT FROM r.file_ids THEN
@@ -112,7 +113,7 @@ BEGIN
    IF r.layout=0 THEN RAISE EXCEPTION 'pgadj: control-only graph' USING ERRCODE='55000'; END IF;
    RETURN pgadj._read_node(r.node,r.graph_id,r.generation,r.v,r.e,r.layout,lookup_vid,r.maxvid,r.rxd,r.dense,filter_type,filter_dir);
  END IF;
- vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover,r.vertex_attr);
+ vc:=pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover,r.vertex_attr,r.node_include);
  ec:=pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid,r.cover,r.vertex_attr);
  PERFORM pgadj._validate(r.rxd,r.graph_id,r.generation,2,0::oid,r.layout,r.maxvid,r.cover,r.vertex_attr);
  PERFORM pgadj._validate(r.dense,r.graph_id,r.generation,3,0::oid,r.layout,r.maxvid,r.cover,r.vertex_attr);
@@ -125,6 +126,7 @@ BEGIN
     'layout',CASE WHEN r.layout=2 THEN 'W64' ELSE 'C32' END,
     'max_vid',r.maxvid,'node_bytes',CASE WHEN r.layout=2 THEN 104 ELSE 80 END,
     'edge_bytes',CASE WHEN r.layout=2 THEN 24 ELSE 16 END,'coverage',r.cover<>0,
+    'node_include',r.node_include,
     'vertex_coverage',r.vertex_attr<>0,
     'vertex_column',(SELECT attname FROM pg_attribute WHERE attrelid=r.v AND attnum=r.vertex_attr AND attnum>0),
     'cover_type',nullif(r.cover&65535,0),
@@ -239,7 +241,7 @@ CREATE FUNCTION pgadj.dense_info(g text,vid bigint,kind int DEFAULT NULL) RETURN
 AS 'MODULE_PATHNAME','pgadj_dense_info' LANGUAGE C VOLATILE;
 
 
-CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL,vertex_property text DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL,vertex_property text DEFAULT NULL,attrs text[] DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint; att int;
 BEGIN
@@ -258,6 +260,13 @@ BEGIN
  r.generation:=nextval('pgadj.ids'); r.v:=h1; r.e:=h2;
  r.layout:=CASE fmt WHEN 'A' THEN 0 WHEN 'C32' THEN 1 WHEN 'W64' THEN 2 ELSE -1 END;
  IF r.layout<0 THEN RAISE EXCEPTION 'invalid layout' USING ERRCODE='22023'; END IF;
+ IF attrs IS NULL OR (cardinality(attrs)>0 AND (r.layout=0 OR cardinality(attrs)<>3 OR
+        array_ndims(attrs)<>1 OR array_lower(attrs,1)<>1 OR array_position(attrs,NULL) IS NOT NULL OR
+        (SELECT count(DISTINCT a) FROM unnest(attrs) a)<>3 OR
+        EXISTS(SELECT FROM unnest(attrs) a WHERE a IN ('vid','label_id',vertex_property)))) THEN
+   RAISE EXCEPTION 'expected three distinct non-key NODE payload columns' USING ERRCODE='22023';
+ END IF;
+ r.node_include:=attrs;
  r.vertex_attr:=0;
  IF vertex_property IS NOT NULL THEN
    SELECT attnum INTO att FROM pg_attribute WHERE attrelid=h1 AND attnum>0 AND NOT attisdropped
@@ -316,9 +325,9 @@ BEGIN
  END LOOP;
  r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
  IF r.layout>0 THEN
-    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr);
-    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr);
-    IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid,r.cover,r.vertex_attr)<>vc THEN
+    r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr,r.node_include);
+    r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr,r.node_include);
+    IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid,r.cover,r.vertex_attr,r.node_include)<>vc THEN
        RAISE EXCEPTION 'vertex snapshot changed during build' USING ERRCODE='55000';
     END IF;
  END IF;
@@ -351,6 +360,12 @@ RETURNS jsonb LANGUAGE sql VOLATILE SET search_path=pg_catalog,pgadj AS $$
  SELECT pgadj._build(g,v::oid,e::oid,NULL,fmt,edge_type,edge_property,vertex_property)
 $$;
 
+CREATE FUNCTION pgadj.create_graph_index(g text,v regclass,e regclass,fmt text,edge_type int,
+    edge_property text,vertex_property text,node_include text[])
+RETURNS jsonb LANGUAGE sql VOLATILE SET search_path=pg_catalog,pgadj AS $$
+ SELECT pgadj._build(g,v::oid,e::oid,NULL,fmt,edge_type,edge_property,vertex_property,node_include)
+$$;
+
 CREATE FUNCTION pgadj.drop_graph_index(g text) RETURNS void
 LANGUAGE plpgsql STRICT SET search_path=pg_catalog,pgadj AS $$
 DECLARE r pgadj.registry;
@@ -375,7 +390,7 @@ BEGIN
  IF r.layout>0 AND fmt='A' THEN RAISE EXCEPTION 'cannot discard the Node Store' USING ERRCODE='55000'; END IF;
  RETURN pgadj._build(g,r.v,r.e,r.graph_id,coalesce(fmt,(ARRAY['A','C32','W64'])[r.layout+1]),
      r.cover&65535,(SELECT attname::text FROM pg_attribute WHERE attrelid=r.e AND attnum=(r.cover>>16) AND attnum>0),
-     (SELECT attname::text FROM pg_attribute WHERE attrelid=r.v AND attnum=r.vertex_attr AND attnum>0));
+     (SELECT attname::text FROM pg_attribute WHERE attrelid=r.v AND attnum=r.vertex_attr AND attnum>0),r.node_include);
 END $$;
 
 -- Reject deletion of any live member, including indirect CASCADE targets.

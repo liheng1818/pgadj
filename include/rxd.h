@@ -177,6 +177,8 @@ typedef struct LiveMap {
 typedef struct VertexRoot {
     ItemPointerData tid;
     uint16 label;
+    /* Self-describing, copied by value; first word zero signals a miss. */
+    char tail[48];
 } VertexRoot;
 
 typedef struct HeapGate {

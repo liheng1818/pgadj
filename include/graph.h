@@ -94,5 +94,5 @@ extern bool node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid hea
 extern BlockNumber node_last(int layout,int64 maxvid);
 struct IndexInfo;
 extern double graph_build_nodes(Relation t, Relation i,struct IndexInfo *info, Oid node, int64 graph, int64 gen,
-                                int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots);
+                                int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots,const AttrNumber *extra);
 #endif

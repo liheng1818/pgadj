@@ -34,7 +34,9 @@ meta['visibility']={k:sql("select count(*),count(*) filter (where all_visible) f
 sql('checkpoint')
 mode=sys.argv[1]
 sql("set pgadj.dense_layout="+dict(A="paired",B="direct",C="direct")[mode])
-info=val("select pgadj.create_graph_index('social','vertex','edge','C32',1,'property_value','creationdate')")
+extra=",array['id','firstname','lastname']" if mode=='C' else ""
+info=val(f"select pgadj.create_graph_index('social','vertex','edge','C32',1,'property_value','creationdate'{extra})")
+if mode=='C':assert info['node_include']==['id','firstname','lastname']
 assert info['coverage'] and info['vertex_coverage']
 meta['graph']=info
 meta['store_bytes']=sql('select pg_relation_size(node),pg_relation_size(rxd),pg_relation_size(dense) from pgadj.registry')[0]

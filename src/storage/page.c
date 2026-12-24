@@ -1,5 +1,7 @@
 /* All stores are regular, logged relations. Marker writes are test-only. */
 #include "rxd.h"
+#include "utils/builtins.h"
+#include "utils/array.h"
 #include "access/xact.h"
 #ifdef PGADJ_TEST
 #include "utils/guc.h"
@@ -165,14 +167,27 @@ pgadj_validate(PG_FUNCTION_ARGS)
     uint32 vattr=PG_GETARG_INT32(8);
     int nkeys=role==VERTEX_BIND ? 2 : 4;
     uint32 inc=role==VERTEX_BIND ? vattr : cov>>16;
+    ArrayType *extra=role==VERTEX_BIND && PG_NARGS()>9?PG_GETARG_ARRAYTYPE_P(9):NULL;
+    int nattrs=extra && ARR_NDIM(extra) ? 3 : 0;
     admin_only();
     r=open_part(PG_GETARG_OID(0),role,AccessShareLock);
     if(role>=VERTEX_BIND && (!r->rd_index || !r->rd_index->indisvalid ||
         !r->rd_index->indisready || !r->rd_index->indislive ||
-        r->rd_index->indrelid!=owner || r->rd_index->indnatts!=nkeys+(inc!=0) ||
+        r->rd_index->indrelid!=owner || r->rd_index->indnatts!=nkeys+(inc!=0)+nattrs ||
         r->rd_index->indnkeyatts!=nkeys ||
         (inc && r->rd_index->indkey.values[nkeys]!=inc)))
         GUARD_ERROR("invalid heap binding");
+    if(nattrs){
+        Datum *names;
+        bool *nulls;
+        int count,j;
+        deconstruct_array(extra,TEXTOID,-1,false,TYPALIGN_INT,&names,&nulls,&count);
+        if(count!=3) GUARD_ERROR("invalid NODE payload length");
+        for(j=0;j<3;j++)
+            if(nulls[j] || get_attnum(owner,TextDatumGetCString(names[j]))!=
+               r->rd_index->indkey.values[nkeys+(inc!=0)+j])
+                GUARD_ERROR("invalid NODE payload binding");
+    }
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
     if(h.vertex_attr!=vattr || coverage(&h)!=cov || h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
        (h.flags && RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) :

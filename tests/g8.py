@@ -69,4 +69,63 @@ for fmt in ('C32','W64'):
     assert val("select pgadj.has_edge('g',1,2,'OUT',1)")
     note('G8-B3',layout=fmt,other_type=True,one_way=True)
     drop()
+from accept import cluster
+rows("""insert into e select 10000+u*10+j,u,1600+j,3,0 from generate_series(2,91)u,generate_series(1,6)j;
+    update v set f=case vid when 2 then repeat('中',10) when 3 then repeat('a',33)
+        when 4 then null when 5 then '' when 6 then repeat('拼',8000) else f end,
+        l=case vid when 2 then 'ab' when 3 then '' when 4 then null when 5 then repeat('x',32)
+                   when 7 then repeat('z',32) else l end,
+        biz=case vid when 8 then null when 9 then '-9223372036854775808'::bigint else biz end""")
+for t in ('v','e'):rows('vacuum analyze '+t)
+def extra(fmt):
+    result=val("select pgadj.create_graph_index('g','v','e',%s,1,'ts','stamp',array['biz','f','l'])",(fmt,))
+    assert result['node_include']==['biz','f','l']
+def project(mode='auto',cols="'biz','f','l'"):
+    return rows("select neighbor,distance,value1,value2,vertex_value from pgadj.bfs_project('g',1,1,'OUT',1,"+cols+",%s)",(mode,))
+def check_extra():
+    a=project()
+    st=last()
+    assert sorted(a)==rows('select vid,1,f,l,biz from v where vid between 2 and 81 order by vid')
+    assert a==project('direct')==project('batch')
+    assert st['vertex_inline']==77 and st['vertex_heap']==3,st
+    assert project(cols="'biz','l','f'")==[(x,d,l,f,k) for x,d,f,l,k in a]
+    assert project(cols="'stamp','f','l'")==[(x,d,f,l,-x) for x,d,f,l,k in a]
+    assert last()['vertex_inline']==0
+    return st
+for fmt in ('C32','W64'):
+    rows("set pgadj.dense_layout=direct")
+    extra(fmt)
+    s=check_extra()
+    note('G8-C1',layout=fmt,inline=s['vertex_inline'],fallback=s['vertex_heap'],utf8_null_overflow=True)
+    cmd="select * from pgadj.expand_project('g',array[1,1]::bigint[],'OUT',array[1],true,'biz','f','l',%s)"
+    a=rows(cmd,('auto',));s=last()
+    assert a==rows(cmd,('direct',)) and s['vertex_inline']==156
+    b=rows("select * from pgadj.bfs_text('g',1,1,'OUT',1,'f','l')")
+    assert last()['vertex_inline']==77 and b==[x[:4] for x in project()]
+    note('G8-C2',layout=fmt,parallel_rows=len(a),bfs_text=len(b))
+    rows('set pgadj.enable_vm=off')
+    assert project()==project('direct')
+    project()
+    assert last()['vertex_inline']==0 and last()['vertex_heap']==81,last()  # source + 80 targets
+    rows('set pgadj.enable_vm=on')
+    val("select pgadj.rebuild_graph('g')")
+    check_extra()
+    note('G8-C3',layout=fmt,vm_off=True,rebuild=True)
+    if fmt=='C32':
+        redo=cluster('immediate')
+        rows('set pgadj.enable_vm=on')
+        check_extra()
+        assert info(1)['directories']==0
+        note('G8-C4',recovery=bool(redo))
+    drop()
+rows("update v set f='mutated' where vid=10")
+extra('C32')
+x=project()
+assert x==project('direct') and any(a[2]=='mutated' for a in x)
+project()
+assert last()['vertex_heap']>3
+note('G8-C5',vm_miss=last()['vertex_heap'])
+drop()
+for arg in ("array['biz','f','f']","array['f','biz','l']","array['vid','f','l']","array['biz','f',null]"):
+    reject('G8-C6',"select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',"+arg+")",['22023','55000'])
 (root/'build/g8.json').write_text(json.dumps(events,indent=1))

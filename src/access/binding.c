@@ -2,6 +2,7 @@
  * Only a coordinated CREATE can initialize the per-heap binding. */
 #include "graph.h"
 #include "access/amapi.h"
+#include "utils/array.h"
 #include "access/genam.h"
 #include "access/tableam.h"
 #include "executor/spi.h"
@@ -21,6 +22,7 @@ typedef struct BuildToken {
     uint32 cover,vertex_attr;
     int64 maxvid;
     Oid node,vertex,xd,dense;
+    AttrNumber extra[3];
 } BuildToken;
 
 static BuildToken *active;
@@ -38,7 +40,7 @@ build(Relation t,Relation i,IndexInfo *info)
     if(!active || active->used || RelationGetRelid(t)!=active->heap ||
        strcmp(RelationGetRelationName(i),active->name) || info->ii_Concurrent ||
        info->ii_Predicate || info->ii_Expressions ||
-       info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2+(active->vertex_attr!=0):4+(active->cover!=0)) ||
+       info->ii_NumIndexAttrs!=(active->role==VERTEX_BIND?2+(active->vertex_attr!=0)+(active->extra[0]?3:0):4+(active->cover!=0)) ||
        (active->role==VERTEX_BIND && active->vertex_attr &&
         info->ii_IndexAttrNumbers[2]!=active->vertex_attr) ||
        (active->role==EDGE_BIND && active->cover &&
@@ -47,7 +49,7 @@ build(Relation t,Relation i,IndexInfo *info)
     active->used=true;
     if(active->layout)
         out->heap_tuples=graph_build_nodes(t,i,info,active->node,active->graph,active->gen,
-                                           active->role,active->layout,active->vertex,active->xd,active->dense,&roots);
+                                           active->role,active->layout,active->vertex,active->xd,active->dense,&roots,active->extra);
     else
         out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
     graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots,active->layout,active->maxvid,active->cover,active->vertex_attr);
@@ -132,6 +134,34 @@ pgadj_make_binding(PG_FUNCTION_ARGS)
         AttrNumber attr=tok.role==VERTEX_BIND ? tok.vertex_attr : tok.cover>>16;
         if(get_atttype(tok.heap,attr)!=INT8OID) GUARD_ERROR("expected bigint included property");
         q=psprintf("%s INCLUDE (%s)",q,quote_identifier(get_attname(tok.heap,attr,false)));
+    }
+    if(PG_NARGS()==13){
+        ArrayType *a=PG_GETARG_ARRAYTYPE_P(12);
+        if(ARR_NDIM(a)>0){
+            Datum *names;
+            bool *nulls;
+            int count,j;
+            const char *extras="";
+            deconstruct_array(a,TEXTOID,-1,false,TYPALIGN_INT,&names,&nulls,&count);
+            if(!tok.layout || count!=3) GUARD_ERROR("expected three stored vertex columns");
+            for(j=0;j<3;j++){
+                AttrNumber col;
+                Oid typ;
+                const char *name;
+                if(nulls[j]) GUARD_ERROR("null NODE column");
+                name=TextDatumGetCString(names[j]);
+                col=get_attnum(tok.vertex,name);
+                typ=col>0 ? get_atttype(tok.vertex,col) : InvalidOid;
+                if((!j && typ!=INT8OID) || (j && typ!=TEXTOID && typ!=VARCHAROID))
+                    GUARD_ERROR("NODE payload expects bigint and two text/varchar columns");
+                tok.extra[j]=col;
+                extras=psprintf("%s%s%s",extras,j ? "," : "",quote_identifier(name));
+            }
+            if(tok.role==VERTEX_BIND){
+                if(tok.vertex_attr) q=psprintf("%.*s,%s)",(int)strlen(q)-1,q,extras);
+                else q=psprintf("%s INCLUDE (%s)",q,extras);
+            }
+        }
     }
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot enter SPI");
     PG_TRY();

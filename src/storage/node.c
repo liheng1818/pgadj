@@ -5,6 +5,7 @@
 #include "catalog/pg_operator_d.h"
 #include "nodes/execnodes.h"
 #include "access/table.h"
+#include "access/detoast.h"
 #include "catalog/pg_am_d.h"
 #include "access/generic_xlog.h"
 #include "access/tableam.h"
@@ -47,6 +48,9 @@ typedef struct Builder {
     uint64 roots;
     int role;
     Oid vertex;
+    HeapGate gate;
+    const AttrNumber *extra;
+    char tail[48];
 } Builder;
 
 static void
@@ -287,9 +291,17 @@ decode(Page p,Address a,int layout,Record *rec,Route *route,Stats *project)
     route->n=0;
     route->xd=get_ref(r+16);
     route->dense=get_ref(r+24);
-    /* With XD, all Inline bytes must be zero. Check the whole tail. */
     if(route->xd.block){
-        if(memcmp(r+X1_BYTES,zero,INLINE_MAX*l->edge_width))
+        const char *q=r+X1_BYTES;
+        unsigned tag=g16(q);
+        if(tag){
+            unsigned a=(unsigned char)q[6],b=(unsigned char)q[7];
+            if(!(tag&0x4000) || !(tag&0x3fff) || (tag&0x3fff)>MaxHeapAttributeNumber ||
+               !g16(q+2) || g16(q+2)>MaxHeapAttributeNumber ||
+               !g16(q+4) || g16(q+4)>MaxHeapAttributeNumber ||
+               (a<254?a:0)+(b<254?b:0)>32)
+                GUARD_ERROR("invalid NODE payload");
+        }else if(memcmp(q,zero,INLINE_MAX*l->edge_width))
             GUARD_ERROR("invalid or unsorted Inline entry");
         return true;
     }
@@ -362,6 +374,10 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry,Dat
         unsigned j,pos=X1_BYTES,end=l->node_width;
         set_ref(r+16,entry->xd);
         set_ref(r+24,entry->dense);
+        if(entry->xd.block && ctx->extra){
+            if(entry->n) GUARD_ERROR("NODE payload overlaps Inline edges");
+            memcpy(r+X1_BYTES,ctx->tail,sizeof(ctx->tail));
+        }
         for(j=0;j<entry->n;j++){
             unsigned width=edge_stride(&ctx->meta,entry->in[j].td);
             if(pos+width>end) GUARD_ERROR("Inline tail overflow");
@@ -377,10 +393,57 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry,Dat
     UnlockReleaseBuffer(b);
 }
 
+/* The vertex binding includes these attributes. Only owners with XD have
+ * the full 48-byte tail. Fetch the live HOT member before taking the NODE
+ * write lock. A NULL is encoded separately from an unrepresentable value. */
+static void
+prepare_tail(Builder *ctx,uint64 vid)
+{
+    VertexRoot root;
+    Route unused;
+    TupleTableSlot *slot;
+    char *q=ctx->tail;
+    unsigned pos=16;
+    bool null;
+    int j;
+    Datum d;
+    ctx->gate.text_root=&root;
+    if(!lookup_route(ctx->store,&ctx->meta,&ctx->gate,vid,&unused))
+        GUARD_ERROR("absent XD vertex");
+    ctx->gate.text_root=NULL;
+    slot=fetch_vertex_slot(&ctx->gate,root.tid,vid,root.label);
+    memset(q,0,48);
+    d=slot_getattr(slot,ctx->extra[0],&null);
+    s16(q,0x4000 | (null ? 0x8000 : 0) | ctx->extra[0]);
+    if(!null) s64(q+8,DatumGetInt64(d));
+    for(j=0;j<2;j++){
+        unsigned len;
+        struct varlena *v;
+        s16(q+2+j*2,ctx->extra[j+1]);
+        d=slot_getattr(slot,ctx->extra[j+1],&null);
+        if(null){q[6+j]=(char)255;continue;}
+        if(toast_raw_datum_size(d)-VARHDRSZ>48-pos){
+            q[6+j]=(char)254;
+            continue;
+        }
+        v=PG_DETOAST_DATUM_PACKED(d);
+        len=VARSIZE_ANY_EXHDR(v);
+        if(len>48-pos) GUARD_ERROR("unexpected NODE text size");
+        memcpy(q+pos,VARDATA_ANY(v),len);
+        pos+=len;
+        q[6+j]=(char)len;
+        if((Pointer)v!=DatumGetPointer(d)) pfree(v);
+    }
+    ExecClearTuple(slot);
+}
+
+
 static void
 publish_route(void *ctx,uint64 vid,Route *route)
 {
-    write_slot(ctx,vid,NULL,0,route,0,false);
+    Builder *b=ctx;
+    if(route->xd.block && b->extra) prepare_tail(b,vid);
+    write_slot(b,vid,NULL,0,route,0,false);
 }
 
 /* Build exclusively in a fresh, unpublished relation. PostgreSQL abort
@@ -458,7 +521,7 @@ allocate_nodes(Builder *ctx)
 
 double
 graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int64 gen,
-                  int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots)
+                  int role,int layout,Oid vertex,Oid xd,Oid dense,uint64 *roots,const AttrNumber *extra)
 {
     Builder ctx={0};
     double scanned;
@@ -470,12 +533,23 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
     if(ctx.store->rd_createSubid==InvalidSubTransactionId || ctx.meta.flags!=layout ||
        ctx.meta.nentries!=vertex || (role==VERTEX_BIND && RelationGetRelid(t)!=vertex))
         GUARD_ERROR("expected a fresh Node Store bound to this vertex heap");
-    if(role==VERTEX_BIND && (info->ii_NumIndexAttrs!=2+(ctx.meta.vertex_attr!=0) ||
+    if(role==VERTEX_BIND && (info->ii_NumIndexAttrs!=2+(ctx.meta.vertex_attr!=0)+(extra[0]?3:0) ||
        (ctx.meta.vertex_attr && info->ii_IndexAttrNumbers[2]!=ctx.meta.vertex_attr)))
         GUARD_ERROR("vertex include does not match node layout");
     if(role==EDGE_BIND && (info->ii_NumIndexAttrs!=4+(coverage(&ctx.meta)!=0) ||
        (coverage(&ctx.meta) && info->ii_IndexAttrNumbers[4]!=(coverage(&ctx.meta)>>16))))
         GUARD_ERROR("edge include does not match node layout");
+    if(role==VERTEX_BIND && extra[0]){
+        int j;
+        for(j=0;j<3;j++)
+            if(info->ii_IndexAttrNumbers[2+(ctx.meta.vertex_attr!=0)+j]!=extra[j] ||
+               TupleDescAttr(RelationGetDescr(t),extra[j]-1)->attgenerated=='v')
+                GUARD_ERROR("unexpected NODE payload binding");
+    }
+    if(role==EDGE_BIND && extra[0]){
+        ctx.extra=extra;
+        ctx.gate.heap=table_open(vertex,AccessShareLock);
+    }
     if(role==VERTEX_BIND) allocate_nodes(&ctx);
     else{
         pool_open(&sparse,xd,RXD,&ctx.meta,true);
@@ -489,6 +563,11 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
         relation_close(ds.r,NoLock);
         relation_close(sparse.r,NoLock);
     }
+    if(ctx.gate.vscan){
+        ExecDropSingleTupleTableSlot(ctx.gate.vslot);
+        table_index_fetch_end(ctx.gate.vscan);
+    }
+    if(ctx.gate.heap) table_close(ctx.gate.heap,NoLock);
     relation_close(ctx.store,NoLock);
     *roots=ctx.roots;
     return scanned;
@@ -773,12 +852,18 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     if(!node_identity(BufferGetPage(b),meta,a.blk,RelationGetRelid(vertex)))
         GUARD_ERROR("node identity, format or occupancy mismatch");
     found=decode(BufferGetPage(b),a,meta->flags,&rec,route,gate->projection);
+    if(found && gate->text_root){
+        VertexRoot *dst=gate->text_root;
+        dst->tid=rec.root;
+        dst->label=rec.label;
+        if(route->xd.block)
+            memcpy(dst->tail,(char *)BufferGetPage(b)+a.off+X1_BYTES,48);
+        else s16(dst->tail,0);
+    }
     if(found && gate->inline_prop) copy_hot(BufferGetPage(b),a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
-    if(gate->text_root)
-        *gate->text_root=(VertexRoot){rec.root,rec.label};
-    else
+    if(!gate->text_root)
         visit_vertex(gate,rec.root,vid,rec.label,&gate->current);
     return true;
 }
@@ -849,6 +934,13 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
                 keys[count].root=rec.root;
                 keys[count].label=rec.label;
                 keys[count].pos=base+j-1;
+                if(gate->layer_roots){
+                    VertexRoot *dstrow=&gate->layer_roots[base+j-1];
+                    dstrow->tid=rec.root;
+                    dstrow->label=rec.label;
+                    if(dest->xd.block) memcpy(dstrow->tail,(char *)p+a.off+X1_BYTES,48);
+                    else s16(dstrow->tail,0);
+                }
                 if(gate->inline_prop) copy_hot(p,a,&gate->layer_values[keys[count].pos]);
                 keys[count++].id=id;
             }
@@ -863,11 +955,7 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
             }
             /* Deferred text projection validates every root against the
              * snapshot before exposing the layer, including VM hits. */
-            if(gate->layer_roots){
-                for(j=0;j<count;j++)
-                    gate->layer_roots[keys[j].pos]=(VertexRoot){keys[j].root,keys[j].label};
-                continue;
-            }
+            if(gate->layer_roots) continue;
             for(j=0;j<count;j++){
                 visit_vertex(gate,keys[j].root,keys[j].id,keys[j].label,
                              gate->layer_values ? &gate->layer_values[keys[j].pos] : NULL);
