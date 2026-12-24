@@ -1,0 +1,23 @@
+{
+  "regression_records": {
+    "g5": 18,
+    "g4": 53,
+    "g3": 29,
+    "g2": 28,
+    "f1": 8,
+    "f2": 49,
+    "f3": 22,
+    "vm": 16
+  },
+  "checksum_runs": 14,
+  "rejected": [
+    "wrong raw name digest",
+    "dropped timing",
+    "changed heap count",
+    "wrong page grouping",
+    "unexpected PK",
+    "shared read",
+    "different reference SQL"
+  ],
+  "valid": true
+}

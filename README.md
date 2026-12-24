@@ -1,3 +1,11 @@
+# pgadj 0.8-G5 · 用 NODE 中的根 TID 批量读顶点文本
+
+本阶段沿用三个 Store 和冻结图格式。新增 pgadj.bfs_text，一次返回两列 text 或 varchar。未指定模式时优先按 Heap 页分组，资源不足时直接按根 TID 取行。单次查询不保存跨语句的行指针。使用新安装的实验扩展。旧的查询尚不会自动转换。
+
+- [姓名专项和纯图回归](docs/G5-tid.md) · [测试与复算](tests/g5/README.md)
+- 示例为 `SELECT * FROM pgadj.bfs_text('social',15,2,'BOTH',1,'firstname','lastname');`
+- 新接口验收使用 `bash tests/run.sh g5`。
+
 # pgadj 0.8-G4 · 顶点属性内联与 Heap 访问复用
 
 PostgreSQL 18 静态图实验扩展。点和边保留在 Heap，索引为 NODE、Relationship XD、Dense 三个独立 Store。每个图可在所有顶点标签上指定一个非键、实际存储的 bigint 属性。NODE 不扩宽，C32 与 W64 的每页容量保持 100 与 77。未增加 Node XD。请在独立新实例中安装并重建图。旧版本的安装 SQL 和元数据不能直接替换。
