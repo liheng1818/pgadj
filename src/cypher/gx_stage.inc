@@ -101,6 +101,19 @@ static GGroup *ggroup(GQuery *q,GOutput *o,GV *vals,bool *created)
     MemoryContextSwitchTo(old);
     return g;
 }
+static bool gtop_worse(GQuery *q,GStage *s,GRow *worst)
+{
+    int cmp=gcmp(geval(q,s->leading),worst->order[0])*s->dir[0];
+    if(cmp || !pgadj_frontier_paths) return cmp>0;
+    for(int i=1;i<s->nsort;i++){
+        GExpr *key=s->sort[i];
+        if(key->op!=X_PROP || key->a[0]->op!=X_VAR ||
+           key->a[0]->slot>=s->cols[0].slot) return false;
+        cmp=gcmp(geval(q,key),worst->order[i])*s->dir[i];
+        if(cmp) return cmp>0;
+    }
+    return false;
+}
 static void gaccept(GQuery *q,GOutput *o)
 {
     GStage *s=o->stage;
@@ -110,7 +123,7 @@ static void gaccept(GQuery *q,GOutput *o)
     /* A strictly worse first key cannot enter a full TopK. On a tie
      * we must still evaluate all remaining sort keys. */
     if(s->leading && o->n==s->limit &&
-       gcmp(geval(q,s->leading),o->rows[o->worst]->order[0])*s->dir[0]>0){
+       gtop_worse(q,s,o->rows[o->worst])){
         q->info->pruned++;
         MemoryContextSwitchTo(old);
         MemoryContextReset(q->tmp);
@@ -149,11 +162,14 @@ static void gaccept(GQuery *q,GOutput *o)
     MemoryContextSwitchTo(old);
     MemoryContextReset(q->tmp);
 }
+#include "gx_frontier.inc"
+#include "gx_reduce.inc"
 static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
 {
     MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
     MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
     MemoryContext old=MemoryContextSwitchTo(ctx);
+    bool reduced;
     GOutput *o=gxnew(GOutput,1);
     o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
     if(s->aggregate || s->distinct){
@@ -161,12 +177,16 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
         o->buckets=gxnew(GGroup *,o->nbuckets);
     }
     MemoryContextSwitchTo(arena);
-    for(int i=0;i<(input?input->n:1);i++){
-        if(input) gassign(q,input->stage,input->rows[i]->v);
-        gfeed(q,o,0);
+    reduced=gf_reduce(q,o,input);
+    if(!reduced && !gf_run(q,o,input)){
         MemoryContextReset(arena);
+        for(int i=0;i<(input?input->n:1);i++){
+            if(input) gassign(q,input->stage,input->rows[i]->v);
+            gfeed(q,o,0);
+            MemoryContextReset(arena);
+        }
     }
-    if(s->aggregate){
+    if(s->aggregate && !reduced){
         if(!o->ngroups){
             bool all=true,created;
             for(int i=0;i<s->n;i++) if(!s->cols[i].agg) all=false;

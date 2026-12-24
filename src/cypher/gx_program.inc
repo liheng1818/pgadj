@@ -67,7 +67,7 @@ typedef struct GVertex {
     GLabel *label;
     char **keys;
     GExpr **vals;
-    GExpr *seek[2];
+    GExpr *seek[2],*anchors;
 } GVertex;
 typedef struct GRel {
     int slot,dir,lo,hi,n;

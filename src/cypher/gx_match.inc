@@ -236,15 +236,36 @@ static int64 *gseeds(GQuery *q,GVertex *v,int probe,int *n)
         one=gxnew(int64,1);*one=a.i;*n=1;
         return one;
     }
+    if(v->anchors){
+        GExpr *x=v->anchors;
+        int64 *ids=gxnew(int64,Max(1,x->n));
+        for(int i=0;i<x->n;i++){
+            GV value=geval(q,x->a[i]);
+            int j;
+            if(value.tag!=GNODE) continue;
+            for(j=0;j<*n;j++) if(ids[j]==value.i) break;
+            if(j==*n) ids[(*n)++]=value.i;
+        }
+        q->info->anchor_count+=*n;
+        return ids;
+    }
     gxneed(v->label,"unbound vertex needs a label");
     if(v->seek[probe]){
         a=geval(q,v->seek[probe]);
         if(!a.tag) return NULL;
         gxneed(a.tag==GINT,"expected integer seed key");
-        return gx_seeds(q->db,v->label->key,a.i,0,n);
+        return gx_seeds(q->db,v->label->key,a.i,0,n,0,NULL);
     }
     gxneed(v->label->n==1,"unkeyed composite label scan not supported");
-    return gx_seeds(q->db,0,0,v->label->ids[0],n);
+    /* A label probe already has a visible heap slot. Test an exact
+     * text literal there before routing each candidate through NODE. */
+    if(pgadj_frontier_paths && v->n==1 && v->vals[0]->op==X_CONST &&
+       v->vals[0]->constant.tag==GSTR){
+        GField *field=gfield(q,v->keys[0]);
+        if(field && field->type==TEXTOID && !field->split)
+            return gx_seeds(q->db,0,0,v->label->ids[0],n,field->att,v->vals[0]->constant.s);
+    }
+    return gx_seeds(q->db,0,0,v->label->ids[0],n,0,NULL);
 }
 static void gpattern(GWalk *w,int pi,GUsed *used)
 {

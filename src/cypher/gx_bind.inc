@@ -338,8 +338,30 @@ static GMatch *gbmatch(GQuery *q,List *patterns,Node *where,bool optional)
             }
         }
     }
+    /* A small, already bound endpoint set can replace an unkeyed label
+     * scan. Retain the original IN recheck and both label predicates. */
+    if(pgadj_frontier_paths && m->n==1 && m->where && m->where->op==X_OP &&
+       gxstr(m->where->name,"IN") && !optional){
+        GPath *p=m->p;
+        GExpr *lhs=m->where->a[0],*rhs=m->where->a[1];
+        GVertex *a=p->v;
+        if(p->n==1 && !p->shortest && p->slot<0 && p->r->lo==1 && p->r->hi==1 &&
+           a->fresh && a->label && !a->n && a[1].fresh && !a[1].n &&
+           lhs->op==X_VAR && lhs->slot==a[1].slot && rhs->op==X_LIST && rhs->n<=8){
+            bool safe=true;
+            for(int j=0;j<rhs->n;j++)
+                if(rhs->a[j]->op!=X_VAR || rhs->a[j]->slot>=m->lo) safe=false;
+            if(safe){
+                GVertex tmp=a[0];
+                a[0]=a[1];a[1]=tmp;
+                a[0].anchors=rhs;
+                if(p->r->dir!=2) p->r->dir=1-p->r->dir;
+                gop(q,"BoundSetScan");
+            }
+        }
+    }
     v=m->p[0].v;
-    if(m->where && v->fresh && !v->seek[0]){
+    if(m->where && v->fresh && !v->seek[0] && !v->anchors){
         GExpr *w=m->where;
         if(w->op==X_OR && w->n==2){
             GExpr *a=gprobe(q,v,w->a[0],m->lo),*b=gprobe(q,v,w->a[1],m->lo);
@@ -426,7 +448,8 @@ static GStage *gbstage(GQuery *q,List *clauses,int *at)
         GExpr *first=s->sort[0];
         if(first->op==X_VAR){
             for(int i=0;i<s->n;i++)
-                if(first->slot==s->cols[i].slot && s->cols[i].expr->op==X_PROP)
+                if(first->slot==s->cols[i].slot && (s->cols[i].expr->op==X_PROP ||
+                   (pgadj_frontier_paths && s->cols[i].expr->op==X_VAR)))
                     s->leading=s->cols[i].expr;
         }
     }

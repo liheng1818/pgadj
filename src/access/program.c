@@ -22,6 +22,7 @@
 #include "utils/syscache.h"
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
+bool pgadj_frontier_paths=true,pgadj_trail_batch=true;
 static set_rel_pathlist_hook_type before_program;
 typedef struct {
     CustomScanState css;
@@ -81,6 +82,8 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
     if(es->analyze){
         ExplainPropertyText("Operators",s->ops?s->ops:"",es);
 #define STAT(k,v) ExplainPropertyUInteger(k,NULL,s->v,es)
+        STAT("Seed heap rows",seed_rows);
+        STAT("Seed text rejects",seed_rejects);
         STAT("Vertex index seeks",index_seeds);
         STAT("Vertex heap scans",heap_scans);
         STAT("NODE routes",storage.routes);
@@ -99,6 +102,20 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("BFS reuses",resumes);
         STAT("TopK bypassed projections",pruned);
         STAT("Early predicate rejects",early);
+        STAT("Frontier rows",frontier);
+        STAT("Sampled sources",adjacency_samples);
+        STAT("Estimated forward edges",estimate);
+        STAT("Property range rows",range_rows);
+        STAT("Property heap fetches",property_fetches);
+        STAT("Property matches",range_hits);
+        STAT("Ordered stops",range_stops);
+        STAT("Budget fallbacks",restarts);
+        STAT("Reverse anchors",anchor_count);
+        STAT("Reverse input edges",reverse_rows);
+        STAT("Set probes",probes);
+        STAT("Set matches",hash_hits);
+        STAT("Trail batches",batches);
+        STAT("Reduced groups",reduced);
         STAT("Results",returned);
 #undef STAT
     }
@@ -170,6 +187,12 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
 void
 pgadj_program_init(void)
 {
+    DefineCustomBoolVariable("pgadj.enable_frontier_paths",
+                             "Enable cost-guarded reverse and property scans on bound vertex sets.",
+                             NULL,&pgadj_frontier_paths,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_trail_batch",
+                             "Group disjoint typed path prefixes by vertex before counting.",
+                             NULL,&pgadj_trail_batch,true,PGC_USERSET,0,NULL,NULL,NULL);
     RegisterCustomScanMethods(&scan_methods);
     before_program=set_rel_pathlist_hook;
     set_rel_pathlist_hook=consider;

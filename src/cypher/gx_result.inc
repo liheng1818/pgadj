@@ -59,8 +59,8 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
     while(pos<list_length(clauses)-1)
         stages=lappend(stages,gbstage(q,clauses,&pos));
     gxneed(((GStage *)llast(stages))->n==desc->natts,"result column count mismatch");
-    info->ops=q->ops.data;
     foreach(cell,stages) q->out=grun(q,lfirst(cell),q->out);
+    info->ops=q->ops.data;
     gx_close(q->db);q->db=NULL;
     return q;
 }

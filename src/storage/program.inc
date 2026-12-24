@@ -103,7 +103,7 @@ gx_attr(GDatabase *db,int64 vid,int att,Oid type,bool *null)
 /* Choose only complete, ordinary integer B-tree indexes on a seed attribute.
  * Graph edges never use a relational key search. */
 int64 *
-gx_seeds(GDatabase *db,int att,int64 key,int label,int *count)
+gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const char *expected)
 {
     Relation heap=db->r.vertex,idx=NULL;
     List *indexes=RelationGetIndexList(heap);
@@ -116,6 +116,7 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count)
     IndexScanDesc scan=NULL;
     TupleTableSlot *slot=table_slot_create(heap,NULL);
     Oid type=TupleDescAttr(RelationGetDescr(heap),field-1)->atttypid;
+    size_t expected_bytes=expected?strlen(expected):0;
     *count=0;
     if(type!=INT4OID && type!=INT8OID) GUARD_ERROR("expected an integer seed");
     ScanKeyInit(&sk,field,BTEqualStrategyNumber,type==INT4OID?F_INT4EQ:F_INT8EQ,
@@ -145,6 +146,18 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count)
         bool null;
         Datum d;
         CHECK_FOR_INTERRUPTS();
+        db->info->seed_rows++;
+        if(text_att){
+            Datum raw=slot_getattr(slot,text_att,&null);
+            bool same=false;
+            if(!null){
+                text *s=DatumGetTextPP(raw);
+                same=VARSIZE_ANY_EXHDR(s)==expected_bytes &&
+                     !memcmp(VARDATA_ANY(s),expected,expected_bytes);
+                if((Pointer)s!=DatumGetPointer(raw)) pfree(s);
+            }
+            if(!same){db->info->seed_rejects++;continue;}
+        }
         d=slot_getattr(slot,db->vatt,&null);
         if(null) GUARD_ERROR("invalid seed key");
         if(*count==cap){
@@ -223,4 +236,53 @@ gx_close(GDatabase *db)
     s->leaves+=r->stats.leaves;
     s->edge_heap+=r->stats.checks;
     close_reader(r,"GraphExpandPipeline",NULL);
+}
+#include "range.inc"
+
+/* Pull one endpoint per legal fixed-length trail. Retain the iterators,
+ * not a materialized array of neighbors at every level. */
+struct GTrailCursor {
+    GDatabase *db;
+    int n,depth;
+    int *types,*dirs;
+    Iter *frames;
+};
+
+GTrailCursor *
+gx_trail_open(GDatabase *db,int n,int *types,int *dirs)
+{
+    GTrailCursor *c=palloc0(sizeof(*c));
+    c->db=db;c->n=n;c->types=types;c->dirs=dirs;
+    c->frames=palloc0(sizeof(Iter)*n);
+    db->last=0;
+    db->r.prop=0;
+    return c;
+}
+
+void
+gx_trail_begin(GTrailCursor *c,int64 id)
+{
+    c->depth=0;
+    reset_iter(&c->db->r,c->frames,id,c->types[0],c->dirs[0]);
+}
+
+int64
+gx_trail_next(GTrailCursor *c)
+{
+    while(c->depth>=0){
+        int i,at=c->depth;
+        Iter *frame=c->frames+at;
+        if(!advance(frame)){
+            stream_free(&frame->stream);
+            c->depth--;
+            continue;
+        }
+        c->db->info->storage.arcs++;
+        for(i=0;i<at;i++) if(c->frames[i].item.eid==frame->item.eid) break;
+        if(i<at) continue;
+        if(at+1==c->n) return frame->item.neighbor;
+        c->depth++;
+        reset_iter(&c->db->r,frame+1,frame->item.neighbor,c->types[at+1],c->dirs[at+1]);
+    }
+    return 0;
 }

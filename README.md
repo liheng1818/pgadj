@@ -1,3 +1,9 @@
+# pgadj 0.8-J8 · 图感知选路
+
+在纯 C 执行器中加入有序属性扫描、反向集合展开和分组路径计数。新增 48 项小图验收，完整跑通 SF1 的 21 条静态只读查询。详见 [选路与复现](tests/j8/README.md) 和 [逐项结果](docs/J8.md)。
+
+---
+
 # pgadj 0.8-J7 · 21 条 SNB 只读查询
 
 六参数 `pgadj.cypher_native` 使用 C 解析、绑定和 GraphExpandPipeline 自定义扫描。已在 SF1 上验证全部 105 组输入。当前为静态冻结图上的只读子集，多项复杂查询仍慢于 J4。详见 [运行与复现](tests/j7/README.md) 和 [逐项测试](docs/J7.md)。

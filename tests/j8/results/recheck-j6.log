@@ -1,0 +1,11 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+J6 {'A': 18, 'B': 78, 'C': 28, 'D': 17}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   987
+Blocks scanned:  3048
+Bad checksums:  0
+Data checksum version: 1
