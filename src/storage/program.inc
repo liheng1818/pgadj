@@ -18,8 +18,10 @@ struct GDatabase {
     MemoryContext owner;
     Reader r;
     Iter it;
+    GArcCursor *idle;
     GInfo *info;
     int64 last;
+    BlockNumber prev_block;
     int vatt,latt;
     GRoot roots[4096];
 };
@@ -46,6 +48,12 @@ gx_slot(GDatabase *db,GRoot *v)
         fetch_vertex_slot(g,v->root.tid,v->vid,v->root.label);
         MemoryContextSwitchTo(old);
         db->last=v->vid;
+        {
+            BlockNumber blk=ItemPointerGetBlockNumber(&v->root.tid);
+            if(!db->info->storage.vertex_heap || blk!=db->prev_block)
+                db->info->heap_runs++;
+            db->prev_block=blk;
+        }
         db->info->storage.vertex_heap++;
     }
     return g->vslot;
@@ -70,6 +78,15 @@ gx_root(GDatabase *db,int64 vid)
     v->visible=visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&v->root.tid));
     if(!v->visible) (void)gx_slot(db,v);
     return v;
+}
+
+/* For locality only. Never dereference a sorted TID without gx_attr's
+ * original VID, label, VM and snapshot checks. */
+uint64
+gx_tid(GDatabase *db,int64 vid)
+{
+    ItemPointer tid=&gx_root(db,vid)->root.tid;
+    return ((uint64)ItemPointerGetBlockNumber(tid)<<16) | ItemPointerGetOffsetNumber(tid);
 }
 
 int
@@ -106,7 +123,8 @@ int64 *
 gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const char *expected)
 {
     Relation heap=db->r.vertex,idx=NULL;
-    List *indexes=RelationGetIndexList(heap);
+    bool all=att==0 && label<0;
+    List *indexes=all?NIL:RelationGetIndexList(heap);
     ListCell *lc;
     int field=att?att:db->latt;
     int cap=16;
@@ -138,7 +156,7 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
         index_rescan(scan,&sk,1,NULL,0);
         db->info->index_seeds++;
     }else{
-        seq=table_beginscan(heap,GetActiveSnapshot(),1,&sk);
+        seq=table_beginscan(heap,GetActiveSnapshot(),all?0:1,all?NULL:&sk);
         db->info->heap_scans++;
     }
     while(idx?index_getnext_slot(scan,ForwardScanDirection,slot):
@@ -197,6 +215,87 @@ gx_degree(GDatabase *db,int64 vid,int kind,int dir,int cap)
     return count;
 }
 
+/* A cursor owns the decoded page. No buffer lock or projection state spans
+ * a recursive call to another pattern. Share the visibility checks with
+ * materialized expansion, including fallback for non-covering edge types. */
+static inline bool
+gx_read_one(GDatabase *db,Iter *it,int kind,bool project,bool direct,GEdge *v)
+{
+    Reader *r=&db->r;
+    int dir=it->dir;
+    int64 vid=it->vid;
+    while(stream_next(&it->stream,&it->item)){
+        Adj *a=&it->item;
+        if(dir==2 && (a->td&1) && a->neighbor==vid) continue;
+        if(direct){
+            uint64 before=r->edges.hits;
+            edge_value(it,a,NULL);
+            db->info->storage.edge_inline+=r->edges.hits-before;
+        }else if(project){
+            r->edges.fetches++;
+            edge_fetch(it,a);
+        }else if(!graph_vm_hit(&r->edges,&a->root)) edge_fetch(it,a);
+        v->id=a->eid;
+        v->src=a->td&1?a->neighbor:vid;
+        v->dst=a->td&1?vid:a->neighbor;
+        v->kind=kind;
+        v->value=it->value;
+        v->loaded=project;
+        v->null=!project || it->prop_null;
+        return true;
+    }
+    return false;
+}
+
+struct GArcCursor {
+    GArcCursor *next;
+    GDatabase *db;
+    int kind,attr;
+    bool direct;
+    Iter it;
+};
+
+GArcCursor *
+gx_cursor_open(GDatabase *db,int64 vid,int kind,int dir,int attr,int64 target)
+{
+    GArcCursor *c=db->idle;
+    Reader *r=&db->r;
+    if(c) db->idle=c->next;
+    else c=MemoryContextAllocZero(db->owner,sizeof(*c));
+    c->db=db;c->kind=kind;c->attr=attr;
+    c->direct=attr>0 && attr==(coverage(&r->meta)>>16);
+    db->last=0;
+    r->stats.project=c->direct;
+    reset_iter(r,&c->it,vid,kind,dir);
+    if(target){
+        stream_rewind(&c->it.stream,target);
+        db->info->seeks++;
+    }
+    db->info->streams++;
+    return c;
+}
+bool
+gx_cursor_next(GArcCursor *c,GEdge *edge)
+{
+    Reader *r=&c->db->r;
+    bool ok;
+    if(!(c->db->info->storage.arcs&255)) CHECK_FOR_INTERRUPTS();
+    r->prop=c->attr;
+    r->stats.project=c->direct;
+    r->vertices.projection=c->direct?&r->stats:NULL;
+    ok=gx_read_one(c->db,&c->it,c->kind,c->attr!=0,c->direct,edge);
+    r->vertices.projection=NULL;
+    r->prop=0;
+    if(ok) c->db->info->storage.arcs++;
+    return ok;
+}
+void
+gx_cursor_close(GArcCursor *c)
+{
+    stream_free(&c->it.stream);
+    c->next=c->db->idle;
+    c->db->idle=c;
+}
 GEdge *
 gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
 {
@@ -216,31 +315,15 @@ gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
         MemoryContextSwitchTo(old);
     }
     *n=0;
-    while(stream_next(&it->stream,&it->item)){
-        Adj *a=&it->item;
-        GEdge *v;
-        if(!(*n&255)) CHECK_FOR_INTERRUPTS();
-        if(dir==2 && (a->td&1) && a->neighbor==vid) continue;
-        if(direct){
-            uint64 before=r->edges.hits;
-            edge_value(it,a,NULL);
-            db->info->storage.edge_inline+=r->edges.hits-before;
-        }else if(project){
-            r->edges.fetches++;
-            edge_fetch(it,a);
-        }else if(!graph_vm_hit(&r->edges,&a->root)) edge_fetch(it,a);
+    for(;;){
         if(*n==cap){
             if(cap>MaxAllocSize/(2*sizeof(*edges))) GUARD_ERROR("too many edges");
             cap*=2;
             edges=repalloc(edges,cap*sizeof(*edges));
         }
-        v=edges+(*n)++;
-        v->id=a->eid;
-        v->src=a->td&1?a->neighbor:vid;
-        v->dst=a->td&1?vid:a->neighbor;
-        v->kind=kind;
-        v->value=it->value;
-        v->null=!project || it->prop_null;
+        if(!(*n&255)) CHECK_FOR_INTERRUPTS();
+        if(!gx_read_one(db,it,kind,project,direct,edges+*n)) break;
+        (*n)++;
     }
     stream_free(&it->stream);
     r->vertices.projection=NULL;

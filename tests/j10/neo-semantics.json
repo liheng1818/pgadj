@@ -1,0 +1,45 @@
+{
+ "map_keys": [
+  [
+   false
+  ]
+ ],
+ "map_order": [
+  [
+   true
+  ]
+ ],
+ "map_distinct": [
+  [
+   2
+  ]
+ ],
+ "agg_max": [
+  [
+   40
+  ]
+ ],
+ "skip": [
+  [
+   2
+  ],
+  [
+   3
+  ]
+ ],
+ "path": [
+  [
+   6
+  ]
+ ],
+ "binding": [
+  [
+   "asset1"
+  ]
+ ],
+ "optional": [
+  [
+   0
+  ]
+ ]
+}

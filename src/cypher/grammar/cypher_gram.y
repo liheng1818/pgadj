@@ -424,7 +424,15 @@ cypher_stmt:
     ;
 
 call_stmt:
-    CALL expr_func_norm
+    CALL '{' subquery_stmt_with_return '}'
+        {
+            /* A read-only subquery in clause position. Binding decides
+             * whether the enclosing scope supports correlations. */
+            cypher_sub_query *n = make_ag_node(cypher_sub_query);
+            n->query = $3;
+            $$ = (Node *)n;
+        }
+    | CALL expr_func_norm
         {
             cypher_call *n = make_ag_node(cypher_call);
             n->funccall = castNode (FuncCall, $2);

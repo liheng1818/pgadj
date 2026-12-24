@@ -1,0 +1,133 @@
+{
+  "A": [
+    "typed parameters and property alias",
+    "UTF-8 list",
+    "discriminator",
+    "typed edge",
+    "different physical edge kinds",
+    "arbitrary aliases"
+  ],
+  "B": [
+    "reverse optional expansion",
+    "null extension with predicate",
+    "ordered limit",
+    "parallel and self loop",
+    "EID exclusion",
+    "zero hops"
+  ],
+  "C": [
+    "unwind repetitions",
+    "sum filter",
+    "distinct vertices",
+    "list reduce",
+    "empty aggregate",
+    "map and head",
+    "typed record list"
+  ],
+  "D": [
+    "calendar",
+    "pattern boolean",
+    "nested list",
+    "case null",
+    "bound pattern expression"
+  ],
+  "E": [
+    "equal length alternatives",
+    "same node",
+    "disconnected",
+    "path edges",
+    "two target depths"
+  ],
+  "F": [
+    "original one-arg path",
+    "early VM off",
+    "path VM off"
+  ],
+  "G": [
+    "prepared reuse 0",
+    "prepared reuse 1",
+    "prepared reuse 2",
+    "prepared reuse 3",
+    "prepared reuse 4",
+    "prepared reuse 5",
+    "prepared reuse 6",
+    "native custom plan"
+  ],
+  "H": [
+    "unknown node",
+    "unknown edge",
+    "unknown parameter",
+    "duplicate parameter",
+    "arity",
+    "expired scope",
+    "wrong type",
+    "wrong width",
+    "DML",
+    "wrong isolation",
+    "rollback preserved heap"
+  ],
+  "I": [
+    "unsafe partial index rejected",
+    "secondary ties and repeated sources",
+    "strict cutoff",
+    "discard partial TopK on scan budget",
+    "reversed comparison and scan direction",
+    "short range EOF",
+    "property expansion with VM off"
+  ],
+  "J": [
+    "key pivot multiplicity",
+    "key pivot no match",
+    "EID trail across pivot",
+    "third arm resumes with both used edges",
+    "source dependent key stays forward"
+  ],
+  "K": [
+    "duplicate IN anchors",
+    "empty IN set",
+    "compare after binding source",
+    "dependent IN list stays forward"
+  ],
+  "L": [
+    "reject wrong edge predicate",
+    "directed edge range",
+    "inclusive bound",
+    "empty range",
+    "incoming and SUM",
+    "recheck endpoint label",
+    "undirected stays on adjacency",
+    "null edge value excluded"
+  ],
+  "M": [
+    "two paths to one endpoint",
+    "optional group preserved",
+    "reverse spelling",
+    "three edges",
+    "same EID excluded",
+    "single step",
+    "group cursor heap path",
+    "distinct count stays generic",
+    "count star retains optional row"
+  ],
+  "N": [
+    "parallel edges across batch boundaries",
+    "same counts without batching",
+    "same kind forces trail check",
+    "batch with longer tail"
+  ],
+  "O": [
+    "text literal at heap seed",
+    "keep label discriminator",
+    "null strings do not match",
+    "bound list pivot deduplicated",
+    "bound list filter on both ends",
+    "equal first key and late field"
+  ],
+  "P": [
+    "broad edge range restarts before grouping",
+    "high-degree reverse seed rejected",
+    "tiny frontier stays forward",
+    "empty frontier preserved",
+    "index removed between executions"
+  ]
+}

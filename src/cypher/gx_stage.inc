@@ -3,6 +3,7 @@
 struct GGroup {
     uint32 hash;
     GV *v,*seen;
+    int64 *samples;
     GGroup *next;
 };
 static int growcmp(GRow *a,GRow *b,GStage *s)
@@ -32,6 +33,10 @@ static void gready(GQuery *q,GOutput *o,GV *values)
     MemoryContext old;
     if(!s->limit) return;
     gassign(q,s,values);
+    if(s->n!=s->nout) for(int j=0;j<s->nout;j++){
+        GColumn *c=s->cols+j;
+        if(c->agg==AG_DERIVED) values[j]=q->env[c->slot]=geval(q,c->expr);
+    }
     if(s->where && !gx_true(geval(q,s->where))) return;
     for(int i=0;i<s->nsort;i++) order[i]=geval(q,s->sort[i]);
     if(o->n==s->limit && growcmp(&row,o->rows[o->worst],s)>=0) return;
@@ -80,6 +85,7 @@ static void gready(GQuery *q,GOutput *o,GV *values)
         o->rows[at]=dest;
         o->worst=0;
     }
+    if(o->stream && o->n==s->limit){o->done=true;q->info->stops++;}
     MemoryContextSwitchTo(old);
 }
 static GGroup *ggroup(GQuery *q,GOutput *o,GV *vals,bool *created)
@@ -109,6 +115,7 @@ static GGroup *ggroup(GQuery *q,GOutput *o,GV *vals,bool *created)
         if(!c->agg) g->v[j]=gcopy(vals[j]);
         else{
             if(c->agg==AG_COUNT || c->agg==AG_SUM) g->v[j]=gint(0);
+            if(c->agg==AG_AVG && !g->samples) g->samples=gxnew(int64,s->n);
             if(c->agg==AG_COLLECT) g->v[j]=glist(GLIST,4);
             if(c->expr->distinct) g->seen[j]=glist(GLIST,4);
         }
@@ -148,7 +155,10 @@ static void gaccept(GQuery *q,GOutput *o)
     }
     for(int i=0;i<s->n;i++){
         GColumn *c=s->cols+i;
-        if(!c->agg) v[i]=geval(q,c->expr);
+        if(c->share){v[i]=v[c->share-1];q->info->common++;}
+        else if(c->window) v[i]=c->window[q->offset];
+        else if(c->agg==AG_DERIVED) v[i]=gnull();
+        else if(!c->agg) v[i]=geval(q,c->expr);
         else v[i]=c->expr->star?gint(1):geval(q,c->expr->a[0]);
     }
     if(s->aggregate || s->distinct){
@@ -168,6 +178,12 @@ static void gaccept(GQuery *q,GOutput *o)
                 }
                 switch(c->agg){
                     case AG_COUNT:acc->i++;break;
+                    case AG_AVG:{
+                        double x=gdbl(v[i]);
+                        int64 n=++g->samples[i];
+                        *acc=greal(n==1?x:acc->d+(x-acc->d)/n);
+                        break;
+                    }
                     case AG_SUM:*acc=gbinary("+",*acc,v[i]);break;
                     case AG_MAX:if(!acc->tag || gcmp(*acc,v[i])<0) *acc=gcopy(v[i]);break;
                     case AG_MIN:if(!acc->tag || gcmp(*acc,v[i])>0) *acc=gcopy(v[i]);break;
@@ -182,25 +198,40 @@ static void gaccept(GQuery *q,GOutput *o)
 }
 #include "gx_frontier.inc"
 #include "gx_reduce.inc"
+#include "gx_factor.inc"
 static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
 {
     MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
     MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
     MemoryContext old=MemoryContextSwitchTo(ctx);
-    bool reduced;
+    bool reduced,alternate=false;
+    uint64 arcs=q->info->storage.arcs,visits=q->info->storage.vertex_heap;
+    uint64 estimate=q->info->estimate;
+    int phase=q->info->stages+1;
     GOutput *o=gxnew(GOutput,1);
     q->batch=AllocSetContextCreate(ctx,"pgadj adjacency batch",ALLOCSET_DEFAULT_SIZES);
     q->cache=NULL;
+    o->stream=s->limit>=0 && !s->nsort && !s->aggregate && !s->distinct;
+    o->done=o->stream && !s->limit;
+    o->multi=input && input->n>1;
     o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
     if(s->aggregate || s->distinct){
         o->nbuckets=16384;
         o->buckets=gxnew(GGroup *,o->nbuckets);
     }
     MemoryContextSwitchTo(arena);
-    reduced=gf_reduce(q,o,input);
-    if(!reduced && (q->info->linear || !gf_run(q,o,input))){
+    gf_note(q," [#%d input=%d",phase,input?input->n:1);
+    gb_share(s);
+    reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
+    if(!reduced && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
+    if(!reduced && !alternate){
+        GTidBatch *batch=gb_columns(q,s,input);
         MemoryContextReset(arena);
-        for(int i=0;i<(input?input->n:1);i++){
+        for(int i=0;!o->done && i<(input?input->n:1);i++){
+            if(batch){
+                q->offset=i%batch->step;
+                if(!q->offset) gb_window(q,batch,s,input,i);
+            }
             if(input) gassign(q,input->stage,input->rows[i]->v);
             gfeed(q,o,0);
             MemoryContextReset(arena);
@@ -228,6 +259,17 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
         memmove(o->rows,o->rows+drop,o->n*sizeof(GRow *));
     }
     MemoryContextSwitchTo(old);
+    gf_note(q," route=%s estimate=" UINT64_FORMAT " arcs=" UINT64_FORMAT
+            " vertexHeap=" UINT64_FORMAT " output=%d]",
+            reduced?"reduction":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
+            q->info->estimate-estimate,q->info->storage.arcs-arcs,
+            q->info->storage.vertex_heap-visits,o->n);
+    {
+        Size bytes=MemoryContextMemAllocated(ctx,true)+MemoryContextMemAllocated(arena,true);
+        if(input) bytes+=MemoryContextMemAllocated(input->ctx,true);
+        q->info->peak=Max(q->info->peak,bytes);
+        q->info->materialized+=o->n;
+    }
     MemoryContextDelete(arena);
     MemoryContextDelete(q->batch);q->cache=NULL;
     if(input) MemoryContextDelete(input->ctx);

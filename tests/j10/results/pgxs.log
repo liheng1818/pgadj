@@ -1,0 +1,166 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'A': 6, 'B': 6, 'C': 7, 'D': 5, 'E': 5, 'F': 3, 'G': 8, 'H': 11, 'I': 7, 'J': 5, 'K': 4, 'L': 8, 'M': 9, 'N': 4, 'O': 6, 'P': 5}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   992
+Blocks scanned:  3071
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+order VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+pivot VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseKeyExpand seed rejected 0 1
+pivot VertexScan / Project / GraphExpand / Group / Project / ReverseKeyExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseSetExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseSetExpand seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+seed VertexScan / Project seed rejected 39 1
+seed VertexScan / Project seed rejected 39 1
+limit VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+limit VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+J9 PASS {'A': 15, 'B': 11, 'C': 6, 'D': 4, 'E': 4, 'F': 5, 'G': 5, 'H': 3}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   990
+Blocks scanned:  3043
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+rel_scalar [(101,), (107,), (111,)]
+rel_path_named [(101,), (107,), (111,)]
+rel_path_anon [(101,), (107,), (111,)]
+rel_path_vle [(101,), (107,), (111,)]
+rel_path_reduce [(101,), (107,), (111,)]
+rel_path_where [(2,)]
+null_in_empty [(False,)]
+null_in_one [(None,)]
+map_case [(0,)]
+map_null [(None,)]
+list_case [(0,)]
+null_in_nested [(None,)]
+null_coalesce [(1,)]
+unwind_null [(0,)]
+sum_null [(0,)]
+collect_null [([1],)]
+keys_duplicate [(2,)]
+division [(-2,)]
+int_real [(False,)]
+exists_parallel [(3,)]
+path_zero [(0,)]
+optional_missing [(1, 0)]
+out_of_scope pgadj pipeline: unknown variable a
+distinct_scope pgadj pipeline: unprojected ORDER BY variable after aggregation or DISTINCT
+aggregate_scope pgadj pipeline: unprojected ORDER BY variable after aggregation or DISTINCT
+optional_where [(2,)]
+empty_bad_agg [(1,)]
+nonempty_agg [(4,)]
+empty_property []
+missing_property [(None,)]
+type_fn [('ROUTES',)]
+size_fn [(3,)]
+avg_fn [(1.5,)]
+element [(20,)]
+starts_with [(11,)]
+union [(1,), (2,)]
+subquery [(1,)]
+wild_type [(3,)]
+wild_label [(40,)]
+rel_map [(1,)]
+bound_into [(2,)]
+unordered_limit [(1,)]
+unneeded_rel [(3,)]
+unneeded_anon [(3,)]
+needed_endpoint [(3,)]
+reordered_projection [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+reverse_key [(14,)]
+reverse_where [(14,)]
+reverse_and [(14,)]
+reverse_named [(14,)]
+edge_filter [(10,)]
+edge_unneeded [(10,)]
+edge_alias [(10,)]
+edge_less [(10,)]
+edge_or [(10,)]
+fold_base [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_comma [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_dead [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_and [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+bound_base [(11,), (13,), (13,), (15,)]
+bound_extra [(11,), (13,), (13,), (15,)]
+schedule_before [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+schedule_after [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+schedule_where [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+J10 A-D 64 equivalent 0 unsupported
+J10 extra checks PASS 21
+J10 through G PASS 30
+J10 through H PASS 37
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   991
+Blocks scanned:  3050
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+into_10001 0.2956 1 2 0 0 2 0 1 - -
+seek_10001 0.7158 - - - - - - - 1 1
+into_10002 0.3776 0 0 0 0 2 0 1 - -
+seek_10002 0.7263 - - - - - - - 0 1
+anon 1.7183 45 20000 0 0 1 0 1 - -
+named 1.9192 45 20000 0 0 1 0 1 - -
+endpoint 2.7345 45 20000 0 0 1 0 1 - -
+projected 6.8547 45 20000 20000 0 1 0 1 - -
+limit_one 0.2397 1 1 0 0 1 0 1 - -
+all_rows 8.1971 45 20000 0 0 1 0 20000 - -
+unused_with 4.3926 45 20000 0 0 1 0 1 - -
+plain_with 4.4626 45 20000 0 0 1 0 1 - -
+v_attr 6.9451 45 20000 0 0 10001 0 1 - -
+v_tail_code 6.2807 45 20000 0 0 10001 0 1 - -
+v_hot 4.2787 45 20000 0 0 1 20000 1 - -
+dead_expr 4.8036 45 20000 0 0 1 0 1 - -
+live_only 4.5318 45 20000 0 0 1 0 1 - -
+named_limit 0.3551 1 1 0 0 1 0 1 - -
+v_limit 0.3111 1 1 0 0 2 0 1 - -
+two_bound_unnamed 0.338 1 1 0 0 2 0 1 - -
+has_edge 0.8546 - - - - - - - 1 1
+J10 B/C high-degree checks PASS
+TID scatter PASS [(1880, 27.217198), (9071, 25.276243)]
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   990
+Blocks scanned:  3598
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+openCypher TCK subset PASS 36
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   990
+Blocks scanned:  3043
+Bad checksums:  0
+Data checksum version: 1

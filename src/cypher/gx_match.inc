@@ -14,6 +14,7 @@ typedef struct GWalk {
     GExpr *sub;
     GV result;
 } GWalk;
+static bool gstopped(GWalk *w){return w->stop || (w->out && w->out->done);}
 static void gpattern(GWalk *,int,GUsed *);
 static void gaccept(GQuery *,GOutput *);
 
@@ -97,14 +98,23 @@ static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GU
             gpattern(w,pi+1,used);
         }
     }
-    if(w->stop || depth>=r->hi) return;
-    for(int j=0;j<r->n && !w->stop;j++){
+    if(gstopped(w) || depth>=r->hi) return;
+    for(int j=0;j<r->n && !gstopped(w);j++){
         int n;
         GType *t=r->types[j];
-        bool owned;
-        GEdge *edges=gb_read(q,from,t->kind,r->dir,r->slot>=0?t->att:0,&n,&owned);
-        for(int i=0;i<n && !w->stop;i++){
-            GEdge *e=&edges[i];
+        bool owned=false;
+        GVertex *end=p->v+seg+1;
+        bool into=!end->fresh && r->lo==1 && r->hi==1;
+        bool stream=into || (w->out && w->out->stream) || (w->sub && w->sub->op==X_EXISTS);
+        GArcCursor *cursor=NULL;
+        GEdge edge,*edges=NULL;
+        int att=r->payload?t->att:0;
+        if(into && q->env[end->slot].tag!=GNODE) continue;
+        if(stream)
+            cursor=gx_cursor_open(q->db,from,t->kind,r->dir,att,into?q->env[end->slot].i:0);
+        else edges=gb_read(q,from,t->kind,r->dir,att,&n,&owned);
+        for(int i=0;!gstopped(w) && (stream?gx_cursor_next(cursor,&edge):i<n);i++){
+            GEdge *e=stream?&edge:&edges[i];
             GUsed u={e,other_end(e,from),used};
             GUsed *prev;
             for(prev=used;prev && prev->edge->id!=e->id;prev=prev->prev);
@@ -113,6 +123,7 @@ static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GU
             if(r->slot>=0) q->env[r->slot]=(GV){.tag=GREL,.e=e};
             gsegment(w,pi,seg,depth+1,u.dst,&u,base);
         }
+        if(cursor) gx_cursor_close(cursor);
         if(owned) pfree(edges);
     }
 }
@@ -139,7 +150,7 @@ static void gemitpaths(GWalk *w,int pi,GBNode *cur,GUsed *base,GUsed *trail,int 
         q->info->paths++;
         gpattern(w,pi+1,length?trail+length-1:base);
     }else{
-        for(GPred *edge=cur->pred;edge && !w->stop;edge=edge->next){
+        for(GPred *edge=cur->pred;edge && !gstopped(w);edge=edge->next){
             int j=cur->depth-1;
             trail[j]=(GUsed){&edge->edge,cur->id,j?&trail[j-1]:base};
             gemitpaths(w,pi,edge->source,base,trail,length);
@@ -154,6 +165,8 @@ typedef struct GSearch {
     GBNode *head,*tail;
 } GSearch;
 
+#include "gx_bidirectional.inc"
+
 /* One lazy BFS per source and path descriptor. Finish the predecessor
  * layer before emitting an answer, even if the target was already seen. */
 static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
@@ -166,6 +179,11 @@ static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
     MemoryContext old;
     bool reuse=!base && w->out;
     gxneed(r->lo<=1,"shortest path lower bound must be zero or one");
+    if(pgadj_bidirectional && reuse && start!=target && !w->out->multi &&
+       (!p->v[0].fresh || p->v[0].seek[0]) && (!p->v[1].fresh || p->v[1].seek[0])){
+        gb_pair(w,pi,start,target);
+        return;
+    }
     if(!reuse || !cache || cache->origin!=start){
         HASHCTL ctl={.keysize=sizeof(int64),.entrysize=sizeof(GBNode)};
         MemoryContext bfs;
@@ -192,7 +210,7 @@ static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
         q->info->visited++;
         for(int k=0;k<r->n;k++){
             int n;
-            GEdge *edges=gx_expand(q->db,u->id,r->types[k]->kind,r->dir,r->types[k]->att,&n);
+            GEdge *edges=gx_expand(q->db,u->id,r->types[k]->kind,r->dir,r->payload?r->types[k]->att:0,&n);
             for(int i=0;i<n;i++){
                 int64 id=other_end(edges+i,u->id);
                 bool found;
@@ -250,7 +268,7 @@ static int64 *gseeds(GQuery *q,GVertex *v,int probe,int *n)
         q->info->anchor_count+=*n;
         return ids;
     }
-    gxneed(v->label,"unbound vertex needs a label");
+    if(!v->label) return gx_seeds(q->db,0,0,-1,n,0,NULL);
     if(v->seek[probe]){
         a=geval(q,v->seek[probe]);
         if(!a.tag) return NULL;
@@ -301,11 +319,11 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
         else gsegment(w,pi,0,0,from.i,used,used);
         return;
     }
-    for(int k=0;k<(v->fresh && v->seek[1]?2:1) && !w->stop;k++){
+    for(int k=0;k<(v->fresh && v->seek[1]?2:1) && !gstopped(w);k++){
         int n;
         int64 *seeds=gseeds(q,v,k,&n);
         if(!k){first=seeds;nfirst=n;}
-        for(int i=0;i<n && !w->stop;i++){
+        for(int i=0;i<n && !gstopped(w);i++){
             int64 id=seeds[i];
             gcheck(q);
             if(k){
@@ -318,7 +336,7 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
             else if(p->shortest){
                 int count;
                 int64 *ends=gseeds(q,v+1,0,&count);
-                for(int j=0;j<count && !w->stop;j++)
+                for(int j=0;j<count && !gstopped(w);j++)
                     if(gvertex(q,v+1,ends[j])) gshortest(w,pi,id,ends[j],used);
                 if(ends) pfree(ends);
             }else gsegment(w,pi,0,0,id,used,used);
@@ -400,7 +418,7 @@ static void gfeed(GQuery *q,GOutput *o,int mi)
         GV a=geval(q,m->unwind);
         if(!a.tag) return;
         gxneed(a.tag==GLIST,"UNWIND expects list");
-        for(int i=0;i<a.l->n;i++){
+        for(int i=0;i<a.l->n && !o->done;i++){
             q->env[m->lo]=a.l->v[i];
             gfeed(q,o,mi+1);
         }

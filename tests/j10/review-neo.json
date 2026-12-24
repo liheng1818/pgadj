@@ -1,0 +1,1175 @@
+{
+ "rel_scalar": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN r.cost AS c ORDER BY c",
+  "rows": [
+   [
+    101
+   ],
+   [
+    107
+   ],
+   [
+    111
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "rel_path_named": {
+  "query": "MATCH p=(s:Asset {code:1})-[r:ROUTES]->(d) RETURN head(relationships(p)).cost AS c ORDER BY c",
+  "rows": [
+   [
+    101
+   ],
+   [
+    107
+   ],
+   [
+    111
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "rel_path_anon": {
+  "query": "MATCH p=(s:Asset {code:1})-[:ROUTES]->(d) RETURN head(relationships(p)).cost AS c ORDER BY c",
+  "rows": [
+   [
+    101
+   ],
+   [
+    107
+   ],
+   [
+    111
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "rel_path_vle": {
+  "query": "MATCH p=(s:Asset {code:1})-[:ROUTES*1..1]->(d) RETURN head(relationships(p)).cost AS c ORDER BY c",
+  "rows": [
+   [
+    101
+   ],
+   [
+    107
+   ],
+   [
+    111
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "VarLengthExpand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "rel_path_reduce": {
+  "query": "MATCH p=(s:Asset {code:1})-[:ROUTES*1..1]->(d) RETURN reduce(w=0,r IN relationships(p) | w+r.cost) AS c ORDER BY c",
+  "rows": [
+   [
+    101
+   ],
+   [
+    107
+   ],
+   [
+    111
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "VarLengthExpand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "rel_path_where": {
+  "query": "MATCH p=(s:Asset {code:1})-[:ROUTES]->(d) WHERE head(relationships(p)).cost > 105 RETURN count(*)",
+  "rows": [
+   [
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "null_in_empty": {
+  "query": "RETURN null IN [] AS x",
+  "rows": [
+   [
+    false
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "null_in_one": {
+  "query": "RETURN null IN [1] AS x",
+  "rows": [
+   [
+    null
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "map_case": {
+  "query": "RETURN CASE {a:null} WHEN {a:null} THEN 1 ELSE 0 END AS x",
+  "rows": [
+   [
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "map_null": {
+  "query": "RETURN {a:null}={a:null} AS x",
+  "rows": [
+   [
+    null
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "list_case": {
+  "query": "RETURN CASE [null] WHEN [null] THEN 1 ELSE 0 END AS x",
+  "rows": [
+   [
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "null_in_nested": {
+  "query": "RETURN [null] IN [[null]] AS x",
+  "rows": [
+   [
+    null
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "null_coalesce": {
+  "query": "RETURN coalesce(null, 1) AS x",
+  "rows": [
+   [
+    1
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "unwind_null": {
+  "query": "UNWIND null AS x RETURN count(*)",
+  "rows": [
+   [
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Unwind"
+  ]
+ },
+ "sum_null": {
+  "query": "UNWIND [null] AS x RETURN sum(x)",
+  "rows": [
+   [
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Unwind"
+  ]
+ },
+ "collect_null": {
+  "query": "UNWIND [null,1] AS x RETURN collect(x)",
+  "rows": [
+   [
+    [
+     1
+    ]
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Unwind"
+  ]
+ },
+ "keys_duplicate": {
+  "query": "RETURN {k:1,k:2}.k AS x",
+  "rows": [
+   [
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "division": {
+  "query": "RETURN -5 / 2 AS x",
+  "rows": [
+   [
+    -2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "int_real": {
+  "query": "RETURN 9007199254740993 = 9007199254740992.0 AS x",
+  "rows": [
+   [
+    false
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "exists_parallel": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) WHERE (d)<-[:ROUTES]-(s) RETURN count(*)",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "SemiApply",
+   "Expand(All)",
+   "NodeUniqueIndexSeek",
+   "Expand(Into)",
+   "Argument"
+  ]
+ },
+ "path_zero": {
+  "query": "MATCH p=(s:Asset {code:40})-[:ROUTES*0..2]->(d) RETURN length(p)",
+  "rows": [
+   [
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "VarLengthExpand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "optional_missing": {
+  "query": "MATCH (s:Asset {code:40}) OPTIONAL MATCH (s)-[:ROUTES]->(d) WHERE d.code=1 RETURN count(*),count(d)",
+  "rows": [
+   [
+    1,
+    0
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "OptionalExpand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "out_of_scope": {
+  "query": "MATCH (a:Asset) WITH a.code AS x RETURN a.code",
+  "error": "Variable `a` not defined (line 1, column 49 (offset: 48))\n\"PROFILE MATCH (a:Asset) WITH a.code AS x RETURN a.code\"\n                                                 ^",
+  "code": "Neo.ClientError.Statement.SyntaxError"
+ },
+ "distinct_scope": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN DISTINCT d.code AS dcode ORDER BY r.cost",
+  "error": "In a WITH/RETURN with DISTINCT or an aggregation, it is not possible to access variables declared before the WITH/RETURN: r (line 1, column 91 (offset: 90))\n\"PROFILE MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN DISTINCT d.code AS dcode ORDER BY r.cost\"\n                                                                                           ^",
+  "code": "Neo.ClientError.Statement.SyntaxError"
+ },
+ "aggregate_scope": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN count(*) AS n ORDER BY r.cost",
+  "error": "In a WITH/RETURN with DISTINCT or an aggregation, it is not possible to access variables declared before the WITH/RETURN: r (line 1, column 80 (offset: 79))\n\"PROFILE MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN count(*) AS n ORDER BY r.cost\"\n                                                                                ^",
+  "code": "Neo.ClientError.Statement.SyntaxError"
+ },
+ "optional_where": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) WITH s AS start WHERE d.code=11 RETURN count(*)",
+  "rows": [
+   [
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Projection",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "empty_bad_agg": {
+  "query": "MATCH (s:Asset {code:99}) RETURN count(s)+1 AS n",
+  "rows": [
+   [
+    1
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "EagerAggregation",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "nonempty_agg": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN count(r)+1 AS n",
+  "rows": [
+   [
+    4
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "EagerAggregation",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "empty_property": {
+  "query": "MATCH (s:Asset {code:99}) RETURN s.nonexistent AS prop",
+  "rows": [],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "missing_property": {
+  "query": "MATCH (s:Asset {code:1}) RETURN s.nonexistent AS prop",
+  "rows": [
+   [
+    null
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "type_fn": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN DISTINCT type(r) AS kind",
+  "rows": [
+   [
+    "ROUTES"
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Distinct",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "size_fn": {
+  "query": "RETURN size(\"abc\") AS n",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "avg_fn": {
+  "query": "UNWIND [1,2] AS n RETURN avg(n) AS x",
+  "rows": [
+   [
+    1.5
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Unwind"
+  ]
+ },
+ "element": {
+  "query": "RETURN [10,20][1] AS x",
+  "rows": [
+   [
+    20
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "starts_with": {
+  "query": "MATCH (s:Asset) WHERE s.title STARTS WITH 'asset1' RETURN count(*)",
+  "rows": [
+   [
+    11
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "NodeByLabelScan"
+  ]
+ },
+ "union": {
+  "query": "RETURN 1 AS n UNION ALL RETURN 2 AS n",
+  "rows": [
+   [
+    1
+   ],
+   [
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Union",
+   "Projection",
+   "Projection",
+   "Projection",
+   "Projection"
+  ]
+ },
+ "subquery": {
+  "query": "CALL { RETURN 1 AS n } RETURN n",
+  "rows": [
+   [
+    1
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection"
+  ]
+ },
+ "wild_type": {
+  "query": "MATCH (s:Asset {code:1})-->(m) RETURN count(*)",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "wild_label": {
+  "query": "MATCH (s) RETURN count(*)",
+  "rows": [
+   [
+    40
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "NodeCountFromCountStore"
+  ]
+ },
+ "rel_map": {
+  "query": "MATCH (s:Asset {code:1})-[:ROUTES {cost:101}]->(m) RETURN count(*)",
+  "rows": [
+   [
+    1
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "bound_into": {
+  "query": "MATCH (s:Asset {code:1}),(d:Asset {code:11}) MATCH (s)-[:ROUTES]->(d) RETURN count(*)",
+  "rows": [
+   [
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "unordered_limit": {
+  "query": "MATCH (s:Asset) RETURN 1 AS k LIMIT 1",
+  "rows": [
+   [
+    1
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "Limit",
+   "NodeByLabelScan"
+  ]
+ },
+ "unneeded_rel": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN count(*)",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "unneeded_anon": {
+  "query": "MATCH (s:Asset {code:1})-[:ROUTES]->(d) RETURN count(*)",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "needed_endpoint": {
+  "query": "MATCH (s:Asset {code:1})-[r:ROUTES]->(d) RETURN count(startNode(r))",
+  "rows": [
+   [
+    3
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "reordered_projection": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+  "rows": [
+   [
+    150,
+    15,
+    4
+   ],
+   [
+    150,
+    15,
+    5
+   ],
+   [
+    140,
+    14,
+    3
+   ],
+   [
+    140,
+    14,
+    4
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Top",
+   "Projection",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "reverse_key": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d:Asset {code:21}) RETURN count(*) AS n",
+  "rows": [
+   [
+    14
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "reverse_where": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d:Asset) WHERE d.code=21 RETURN count(*) AS n",
+  "rows": [
+   [
+    14
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "reverse_and": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d:Asset) WHERE d.code=21 AND true RETURN count(*) AS n",
+  "rows": [
+   [
+    14
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "reverse_named": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH path=(s)-[:ROUTES]->(m), (m)-[:USES]->(d:Asset {code:21}) RETURN count(*) AS n",
+  "rows": [
+   [
+    14
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "NodeUniqueIndexSeek"
+  ]
+ },
+ "edge_filter": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 RETURN count(m) AS n",
+  "rows": [
+   [
+    10
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "edge_unneeded": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s,s.code AS spare MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 RETURN count(m) AS n",
+  "rows": [
+   [
+    10
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Projection",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "edge_alias": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s AS t MATCH (t)-[r:ROUTES]->(m) WHERE r.cost>108 RETURN count(m) AS n",
+  "rows": [
+   [
+    10
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "Projection",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "edge_less": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>=109 RETURN count(m) AS n",
+  "rows": [
+   [
+    10
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "edge_or": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 OR r.cost>109 RETURN count(m) AS n",
+  "rows": [
+   [
+    10
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "EagerAggregation",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "fold_base": {
+  "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+  "rows": [
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    3,
+    2
+   ],
+   [
+    4,
+    1
+   ],
+   [
+    5,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    7,
+    1
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    9,
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "EagerAggregation",
+   "Apply",
+   "EagerAggregation",
+   "CartesianProduct",
+   "NodeUniqueIndexSeek",
+   "NodeUniqueIndexSeekByRange",
+   "Optional",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "Argument"
+  ]
+ },
+ "fold_comma": {
+  "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+  "rows": [
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    3,
+    2
+   ],
+   [
+    4,
+    1
+   ],
+   [
+    5,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    7,
+    1
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    9,
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "EagerAggregation",
+   "Apply",
+   "EagerAggregation",
+   "CartesianProduct",
+   "NodeUniqueIndexSeek",
+   "NodeUniqueIndexSeekByRange",
+   "Optional",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "Argument"
+  ]
+ },
+ "fold_dead": {
+  "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,s.code AS spare,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+  "rows": [
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    3,
+    2
+   ],
+   [
+    4,
+    1
+   ],
+   [
+    5,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    7,
+    1
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    9,
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "EagerAggregation",
+   "Apply",
+   "OrderedAggregation",
+   "CartesianProduct",
+   "NodeUniqueIndexSeek",
+   "NodeUniqueIndexSeekByRange",
+   "Optional",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "Argument"
+  ]
+ },
+ "fold_and": {
+  "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed AND s.code<10 WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+  "rows": [
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    3,
+    2
+   ],
+   [
+    4,
+    1
+   ],
+   [
+    5,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    7,
+    1
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    9,
+    2
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Sort",
+   "Projection",
+   "EagerAggregation",
+   "Apply",
+   "EagerAggregation",
+   "CartesianProduct",
+   "NodeUniqueIndexSeek",
+   "NodeUniqueIndexSeekByRange",
+   "Optional",
+   "Filter",
+   "Expand(All)",
+   "Expand(All)",
+   "Filter",
+   "Argument"
+  ]
+ },
+ "bound_base": {
+  "query": "MATCH (end1:Asset {code:21}) WITH end1 MATCH (mid:Asset)-[:USES]->(d) WHERE d IN [end1] RETURN mid.code AS k ORDER BY k",
+  "rows": [
+   [
+    11
+   ],
+   [
+    13
+   ],
+   [
+    13
+   ],
+   [
+    15
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Apply",
+   "NodeUniqueIndexSeek",
+   "Sort",
+   "Projection",
+   "Filter",
+   "DirectedRelationshipTypeScan"
+  ]
+ },
+ "bound_extra": {
+  "query": "MATCH (end1:Asset {code:21}) WITH end1 MATCH (mid:Asset)-[:USES]->(d) WHERE d IN [end1] AND mid.code>0 RETURN mid.code AS k ORDER BY k",
+  "rows": [
+   [
+    11
+   ],
+   [
+    13
+   ],
+   [
+    13
+   ],
+   [
+    15
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Projection",
+   "Filter",
+   "CartesianProduct",
+   "NodeUniqueIndexSeek",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "schedule_before": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+  "rows": [
+   [
+    150,
+    15,
+    4
+   ],
+   [
+    150,
+    15,
+    5
+   ],
+   [
+    140,
+    14,
+    3
+   ],
+   [
+    140,
+    14,
+    4
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Top",
+   "Projection",
+   "Filter",
+   "Expand(All)",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "schedule_after": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s,s.code AS spare MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+  "rows": [
+   [
+    150,
+    15,
+    4
+   ],
+   [
+    150,
+    15,
+    5
+   ],
+   [
+    140,
+    14,
+    3
+   ],
+   [
+    140,
+    14,
+    4
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Top",
+   "Projection",
+   "Filter",
+   "Expand(All)",
+   "Projection",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ },
+ "schedule_where": {
+  "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 AND m.code > 0 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+  "rows": [
+   [
+    150,
+    15,
+    4
+   ],
+   [
+    150,
+    15,
+    5
+   ],
+   [
+    140,
+    14,
+    3
+   ],
+   [
+    140,
+    14,
+    4
+   ]
+  ],
+  "ops": [
+   "ProduceResults",
+   "Top",
+   "Projection",
+   "Filter",
+   "Expand(All)",
+   "Filter",
+   "NodeUniqueIndexSeekByRange"
+  ]
+ }
+}

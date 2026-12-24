@@ -111,7 +111,7 @@ gf_load(GFront *f,GOutput *input)
         if(target->label)
             for(int j=0;j<target->label->n;j++)
                 labels+=gx_population(q->db,false,target->label->ids[j]);
-        if(rel->slot>=0 && t->att && !gx_hot_field(q->db,true,t->att))
+        if(rel->payload && t->att && !gx_hot_field(q->db,true,t->att))
             f->forward+=f->estimate*0.75;
         if(field && !gx_hot_field(q->db,false,field->att)) f->forward+=f->estimate*0.75;
         gf_note(q," types=%.0f labels=%.0f",types,labels);
@@ -191,7 +191,7 @@ gf_ordered(GFront *f,GRange *scan)
         for(int j=0;j<r->n;j++){
             int n;
             GType *t=r->types[j];
-            GEdge *edges=gx_expand(q->db,id,t->kind,r->dir==2?2:1-r->dir,r->slot>=0?t->att:0,&n);
+            GEdge *edges=gx_expand(q->db,id,t->kind,r->dir==2?2:1-r->dir,r->payload?t->att:0,&n);
             for(int i=0;i<n;i++){
                 GMember *mem=gf_lookup(f,other_end(edges+i,id));
                 if(!mem) continue;
@@ -273,7 +273,7 @@ gf_pivot(GFront *f)
     if(m->n<2 || !gf_step(m->p+1)) return false;
     b=m->p+1;end=b->v+1;second=b->r;
     if(b->v->slot!=mid->slot || b->v->fresh || b->v->label || b->v->n || !end->fresh) return false;
-    keyed=end->n==1 && end->seek[0] && gf_stable(f,end->seek[0]);
+    keyed=end->n<=1 && end->seek[0] && gf_stable(f,end->seek[0]);
     if(keyed){
         ids=gseeds(q,end,0,&count);
         if(count>GX_MAX) return false;
@@ -301,7 +301,7 @@ gf_pivot(GFront *f)
             GArm *a=arms+narms++;
             a->id=ids[j];
             a->e=gx_expand(q->db,a->id,t->kind,second->dir==2?2:1-second->dir,
-                           second->slot>=0?t->att:0,&a->n);
+                           second->payload?t->att:0,&a->n);
             total+=a->n;
             q->info->reverse_rows+=a->n;
             if(total>Max((int64)32,f->estimate/2) ||
@@ -340,7 +340,7 @@ gf_pivot(GFront *f)
                 GType *type=first->types[t];
                 int n;
                 GEdge *edges=gx_expand(q->db,id,type->kind,first->dir==2?2:1-first->dir,
-                                       first->slot>=0?type->att:0,&n);
+                                       first->payload?type->att:0,&n);
                 for(int u=0;u<n;u++){
                     GMember *entry;
                     if(edges[u].id==outer->id) continue;
@@ -409,19 +409,25 @@ gf_run(GQuery *q,GOutput *o,GOutput *input)
     GMatch *m;
     GVertex *src;
     int mi=s->nm-1;
-    if(!pgadj_frontier_paths || !input || mi<0 || mi>1 || (mi && !s->m[0]->unwind)) return false;
+    if(!pgadj_frontier_paths || !input || mi<0 || mi>1 || (mi && !s->m[0]->unwind)){
+        gf_note(q," frontier=skip(%s)",!pgadj_frontier_paths?"disabled":!input?"no-input":mi<0?"projection":"match-count");
+        return false;
+    }
     m=s->m[mi];
-    if(m->unwind || m->optional || !gf_step(m->p)) return false;
+    if(m->unwind || m->optional || !gf_step(m->p)){
+        gf_note(q," frontier=skip(%s)",m->unwind?"unwind":m->optional?"optional":"path");
+        return false;
+    }
     if(m->n==1 && (!s->leading || s->leading->op!=X_PROP) &&
-       m->p->r->slot<0) return false;
+       m->p->r->slot<0){gf_note(q," frontier=skip(no-range)");return false;}
     src=m->p->v;
-    if(src->fresh || src->n || src->label || !src[1].fresh || src[1].n) return false;
+    if(src->fresh || src->n || src->label || !src[1].fresh || src[1].n){gf_note(q," frontier=skip(bindings)");return false;}
     f.source=src->slot;
     f.walk=(GWalk){.q=q,.out=o,.mi=mi,.match=m};
-    if(!gf_load(&f,input)) return false;
+    if(!gf_load(&f,input)){gf_note(q," frontier=skip(input-guard)");return false;}
     if(m->n>1){
         bool ok=gf_pivot(&f);
-        if(!ok) gf_note(q," resume=forward");
+        if(!ok) gf_note(q," resume=forward(pivot-guard-or-cost)");
         return ok;
     }else{
         GOption options[2]={{0}};

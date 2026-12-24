@@ -85,7 +85,8 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
     GStage *s=o->stage,*prior;
     GMatch *m;
     GPath *p;
-    GExpr *test;
+    GExpr *test,*residual=NULL;
+    GPath chain={0};
     GTrailCursor *cursor;
     int64 *counts;
     int types[GX_MAX],dirs[GX_MAX];
@@ -96,10 +97,28 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
     prior=in->stage;
     if(!prior->aggregate) return false;
     m=s->m[0];
-    if(!m->optional || m->n!=1 || !m->where) return false;
+    if(!m->optional || !m->where) return false;
     p=m->p;
+    if(m->n>1){
+        chain.n=m->n;chain.slot=-1;
+        chain.v=gxnew(GVertex,chain.n+1);chain.r=gxnew(GRel,chain.n);
+        chain.v[0]=*p->v;
+        for(int i=0;i<chain.n;i++){
+            GPath *part=m->p+i;
+            if(!gf_step(part) || part->v->slot!=chain.v[i].slot ||
+               part->v->fresh || part->v->n || part->v->label) return false;
+            chain.v[i+1]=part->v[1];chain.r[i]=*part->r;
+        }
+        p=&chain;
+    }
     if(!p->n || p->shortest || p->slot>=0 || p->v->fresh) return false;
     test=m->where;
+    if(test->op==X_AND && test->n==2){
+        int j=gexternal(test->a[0],m->lo)?0:1;
+        residual=test->a[j];
+        if(!gexternal(residual,m->lo)) return false;
+        test=test->a[1-j];
+    }
     if(test->op!=X_OP || !gxstr(test->name,"IN") || test->a[0]->op!=X_VAR ||
        test->a[0]->slot!=p->v[p->n].slot || test->a[1]->op!=X_VAR) return false;
     for(int i=0;i<prior->n;i++){
@@ -107,7 +126,16 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
         if(c->agg==AG_COLLECT && c->slot==test->a[1]->slot) list=i;
         if(!c->agg){
             if(c->slot==p->v->slot) group=i;
-            else if(c->expr->op!=X_CONST) return false;
+            else if(c->expr->op!=X_CONST){
+                bool dependent=false;
+                for(int j=0;j<prior->n;j++){
+                    GColumn *keycol=prior->cols+j;
+                    if(keycol->slot==p->v->slot && keycol->expr->op==X_VAR &&
+                       c->expr->op==X_PROP && c->expr->a[0]->op==X_VAR &&
+                       c->expr->a[0]->slot==keycol->expr->slot) dependent=true;
+                }
+                if(!dependent) return false;
+            }
         }
     }
     if(group<0 || list<0) return false;
@@ -161,6 +189,7 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
             }
         }
         gassign(q,prior,row);
+        if(residual && n && !gfilter(q,residual)) n=0;
         for(int k=0;k<s->n;k++)
             output[k]=s->cols[k].agg?gint(n):geval(q,s->cols[k].expr);
         q->info->groups++;

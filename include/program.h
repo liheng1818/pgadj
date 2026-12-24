@@ -7,7 +7,7 @@ typedef struct GDatabase GDatabase;
 typedef struct GEdge {
     int64 id,src,dst,value;
     int kind;
-    bool null;
+    bool null,loaded;
 } GEdge;
 typedef struct GInfo {
     ExpandStats storage;
@@ -17,6 +17,10 @@ typedef struct GInfo {
     uint64 ir_edges,ir_matches,semi_hits,semi_builds,exact_edges,verified;
     bool linear;
     uint64 alternatives,denied,sample_min,sample_max,sample_capped,cache_hits,cache_misses,heap_updates;
+    uint64 pairs,distance_only;
+    uint64 syntax_hits,plan_hits,invalidations,candidates,reorders,budget_skips;
+    uint64 tid_windows,tid_keys,tid_bytes,heap_runs,common,factored,products,materialized,peak;
+    uint64 pruned_cols,skipped_payloads,seeks,streams,stops;
     char *ops,*choices;
 } GInfo;
 typedef struct GEstimate {
@@ -29,9 +33,14 @@ extern void pgadj_program_init(void);
 extern GDatabase *gx_open(ExpandSpec *,GInfo *);
 extern void gx_close(GDatabase *);
 extern int gx_label(GDatabase *,int64);
+extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
 extern GEdge *gx_expand(GDatabase *,int64,int,int,int,int *);
+typedef struct GArcCursor GArcCursor;
+extern GArcCursor *gx_cursor_open(GDatabase *,int64,int,int,int,int64);
+extern bool gx_cursor_next(GArcCursor *,GEdge *);
+extern void gx_cursor_close(GArcCursor *);
 typedef struct GTrailCursor GTrailCursor;
 extern GTrailCursor *gx_trail_open(GDatabase *,int,int *,int *);
 extern void gx_trail_begin(GTrailCursor *,int64);
@@ -45,6 +54,8 @@ extern bool pgadj_verify_estimates;
 extern double gx_range_estimate(GRange *,int,int64,double *);
 extern int gx_degree(GDatabase *,int64,int,int,int);
 extern void gx_range_close(GRange *);
+extern bool pgadj_pattern_search,pgadj_plan_cache;
+extern bool pgadj_bidirectional,pgadj_factor,pgadj_batch_tid;
 extern bool pgadj_frontier_paths,pgadj_trail_batch,pgadj_graph_costs;
 extern GQuery *gx_execute(Datum *,TupleDesc,GInfo *);
 extern bool gx_next(GQuery *,TupleTableSlot *);

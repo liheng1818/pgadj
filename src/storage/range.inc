@@ -111,7 +111,7 @@ gx_range_next(GRange *r,int64 *id,int64 *value,GEdge *edge)
             edge->src=gx_column(r->slot,a[0]);
             edge->dst=gx_column(r->slot,a[1]);
             edge->id=gx_column(r->slot,a[2]);
-            edge->kind=kind;edge->value=*value;edge->null=false;
+            edge->loaded=true;edge->kind=kind;edge->value=*value;edge->null=false;
             *id=edge->src;
         }else *id=gx_column(r->slot,db->vatt);
     }

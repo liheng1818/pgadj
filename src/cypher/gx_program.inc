@@ -12,6 +12,7 @@
 #include "catalog/pg_type.h"
 #include "utils/syscache.h"
 #include <math.h>
+#include "mb/pg_wchar.h"
 #define GX_SLOTS 256
 #define GX_MAX 64
 #define GX_DEPTH 128
@@ -27,7 +28,7 @@ typedef struct GRow GRow;
 typedef struct GOutput GOutput;
 typedef struct GPath GPath;
 typedef struct GGroup GGroup;
-enum {GNUL,GINT,GREAL,GBOOL,GSTR,GNODE,GREL,GLIST,GMAP,GPATH,GDATE};
+enum {GNUL,GINT,GREAL,GBOOL,GSTR,GNODE,GREL,GLIST,GMAP,GPATH,GDATE,GDIST};
 struct GV {
     int tag;
     union { int64 i; double d; char *s; GList *l; GEdge *e; };
@@ -74,6 +75,8 @@ typedef struct GVertex {
 } GVertex;
 typedef struct GRel {
     int slot,dir,lo,hi,n;
+    bool payload;
+    GExpr *predicate;
     GType **types;
 } GRel;
 struct GPath {
@@ -83,7 +86,7 @@ struct GPath {
     GVertex *v;
     GRel *r;
     int n,slot;
-    bool shortest,all,reverse;
+    bool shortest,all,reverse,length_only;
 };
 struct GMatch {
     int n,lo,hi;
@@ -94,12 +97,13 @@ struct GMatch {
 };
 typedef struct GColumn {
     char *name;
-    int slot,agg;
+    int slot,agg,share;
+    GV *window;
     GExpr *expr;
 } GColumn;
 struct GStage {
     GExpr *leading;
-    int nm,n,nsort,limit,skip;
+    int nm,n,nout,nsort,limit,skip;
     bool distinct,aggregate;
     GMatch **m;
     GExpr *where,**sort;
@@ -115,6 +119,7 @@ struct GRow {
 struct GOutput {
     GStage *stage;
     int n,cap,nbuckets,worst,ngroups;
+    bool done,stream,multi;
     uint64 seq;
     GRow **rows;
     GGroup **buckets;
@@ -122,8 +127,12 @@ struct GOutput {
 };
 struct GQuery {
     GDatabase *db;
+    ExpandSpec graph;
+    struct GPLine *line;
+    int orders;
     GInfo *info;
-    int nv,ns,np,nlabels,ntypes,nfields,at; uint64 work;
+    int nv,ns,np,nlabels,ntypes,nfields,at,offset; uint64 work;
+    unsigned need[GX_SLOTS];
     GV env[GX_SLOTS],param[GX_SLOTS];
     GSymbol scope[GX_SLOTS];
     char *params[GX_SLOTS];
@@ -174,11 +183,23 @@ static GV gcopy(GV v)
     }
     return v;
 }
+/* Convert only the integral part of a finite in-range float. Converting the
+ * integer first silently aliases adjacent keys above 2^53. */
+static int gxintfloat(int64 i,double d)
+{
+    int64 whole;
+    if(isnan(d) || d>=0x1p63) return -1;
+    if(d< -0x1p63) return 1;
+    whole=(int64)d;
+    if(i!=whole) return i>whole?1:-1;
+    return ((double)whole>d)-((double)whole<d);
+}
 static int gcmp(GV a,GV b)
 {
     if(!a.tag || !b.tag) return (!a.tag)-(!b.tag);
     if(a.tag!=b.tag){
-        if(gnum(a) && gnum(b)) return (gdbl(a)>gdbl(b))-(gdbl(a)<gdbl(b));
+        if(gnum(a) && gnum(b))
+            return a.tag==GINT?gxintfloat(a.i,b.d):-gxintfloat(b.i,a.d);
         return a.tag-b.tag;
     }
     if(a.tag==GSTR) return strcmp(a.s,b.s);
@@ -231,9 +252,12 @@ static void gcheck(GQuery *q)
 static GV geval(GQuery *,GExpr *);
 static GV gsubquery(GQuery *,GExpr *);
 static void gfeed(GQuery *,GOutput *,int);
+#include "gx_cache.inc"
 #include "gx_estimate.inc"
 #include "gx_catalog.inc"
 #include "gx_bind.inc"
+#include "gx_search.inc"
+#include "gx_demand.inc"
 #include "gx_eval.inc"
 #include "gx_batch.inc"
 #include "gx_match.inc"

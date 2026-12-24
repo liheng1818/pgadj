@@ -38,28 +38,96 @@ static Datum gout(GV v,Oid type,bool *null)
     invalid("pgadj: result type mismatch, expected %s, value kind %d",format_type_be(type),v.tag);
     return (Datum)0;
 }
+/* An initial independent CALL is a scope barrier. Never import outer
+ * symbols into an uncorrelated subquery or mutate the cached parser tree. */
+static List *
+gb_call(GQuery *q,List *outer)
+{
+    cypher_sub_query *sub=linitial(outer);
+    cypher_return *ret;
+    cypher_with *w;
+    List *clauses;
+    gxneed(sub->query && is_ag_node(llast(sub->query),cypher_return),"CALL requires RETURN");
+    ret=llast(sub->query);
+    gxneed(ret->op==SETOP_NONE,"set operation inside CALL is not supported");
+    w=make_ag_node(cypher_with);
+    w->items=ret->items;w->distinct=ret->distinct;w->order_by=ret->order_by;
+    w->skip=ret->skip;w->limit=ret->limit;
+    clauses=list_copy_head(sub->query,list_length(sub->query)-1);
+    clauses=lappend(clauses,w);
+    gop(q,"IndependentCall");
+    return list_concat(clauses,list_copy_tail(outer,1));
+}
+static GOutput *
+gb_branch(GQuery *q,List *clauses)
+{
+    int pos=0;
+    List *stages=NIL;
+    ListCell *cell;
+    GOutput *out=NULL;
+    check_stack_depth();
+    q->ns=0;
+    if(list_length(clauses)>1 && is_ag_node(linitial(clauses),cypher_sub_query))
+        clauses=gb_call(q,clauses);
+    gxneed(list_length(clauses)>=2 && list_length(clauses)<=GX_MAX && !llast(clauses) &&
+           is_ag_node(list_nth(clauses,list_length(clauses)-2),cypher_return),"expected read query");
+    if(list_length(clauses)==2 && ((cypher_return *)linitial(clauses))->op==SETOP_UNION){
+        cypher_return *op=linitial(clauses);
+        GOutput *inputs[2];
+        GStage *s=gxnew(GStage,1);
+        MemoryContext old;
+        inputs[0]=gb_branch(q,lappend(list_copy(op->larg),NULL));
+        inputs[1]=gb_branch(q,lappend(list_copy(op->rarg),NULL));
+        s->n=s->nout=q->desc->natts;s->limit=-1;
+        s->distinct=!op->all_or_distinct;
+        s->cols=gxnew(GColumn,s->n);
+        for(int j=0;j<s->n;j++){
+            char *name=inputs[0]->stage->cols[j].name;
+            gxneed(gxstr(name,inputs[1]->stage->cols[j].name),"UNION column mismatch");
+            s->cols[j].slot=j;s->cols[j].name=name;
+        }
+        out=gxnew(GOutput,1);
+        out->ctx=AllocSetContextCreate(q->root,"pgadj union",ALLOCSET_DEFAULT_SIZES);
+        old=MemoryContextSwitchTo(out->ctx);
+        out->cap=32;out->rows=gxnew(GRow *,32);out->stage=s;
+        if(s->distinct){
+            out->nbuckets=1024;out->buckets=gxnew(GGroup *,out->nbuckets);
+        }
+        for(int i=0;i<2;i++){
+            for(int k=0;k<inputs[i]->n;k++){
+                bool fresh=true;
+                GV *v=inputs[i]->rows[k]->v;
+                gcheck(q);
+                if(s->distinct) ggroup(q,out,v,&fresh);
+                if(fresh) gready(q,out,v);
+            }
+            MemoryContextDelete(inputs[i]->ctx);
+        }
+        MemoryContextSwitchTo(old);
+        gop(q,s->distinct?"UnionDistinct":"UnionAll");
+        return out;
+    }
+    while(pos<list_length(clauses)-1)
+        stages=lappend(stages,gbstage(q,clauses,&pos));
+    gxneed(((GStage *)llast(stages))->nout==q->desc->natts,"result column count mismatch");
+    gd_plan(q,stages);
+    foreach(cell,stages) out=grun(q,lfirst(cell),out);
+    return out;
+}
 GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
 {
     GQuery *q=gxnew(GQuery,1);
     List *clauses;
-    int pos=0;
-    List *stages=NIL;
-    ListCell *cell;
     admin_only();
     q->root=CurrentMemoryContext;
     q->tmp=AllocSetContextCreate(q->root,"pgadj row",ALLOCSET_DEFAULT_SIZES);
     q->info=info;q->desc=desc;
     initStringInfo(&q->ops);initStringInfo(&q->choices);
     gxneed(VARSIZE_ANY_EXHDR(DatumGetTextPP(a[1]))<=65536,"Cypher too large");
-    clauses=parse_cypher(TextDatumGetCString(a[1]));
-    gxneed(list_length(clauses)>=2 && list_length(clauses)<=GX_MAX && !llast(clauses) &&
-           is_ag_node(list_nth(clauses,list_length(clauses)-2),cypher_return),"expected read query");
+    clauses=gp_parse(TextDatumGetCString(a[1]),q);
     gparams(q,a[2],a[3],INT8OID);gparams(q,a[4],a[5],TEXTOID);
     gmodel(q,a[0]);
-    while(pos<list_length(clauses)-1)
-        stages=lappend(stages,gbstage(q,clauses,&pos));
-    gxneed(((GStage *)llast(stages))->n==desc->natts,"result column count mismatch");
-    foreach(cell,stages) q->out=grun(q,lfirst(cell),q->out);
+    q->out=gb_branch(q,clauses);
     info->ops=q->ops.data;info->choices=q->choices.data;
     gx_close(q->db);q->db=NULL;
     return q;

@@ -24,6 +24,8 @@
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
 bool pgadj_verify_estimates=false;
+bool pgadj_pattern_search=true,pgadj_plan_cache=true;
+bool pgadj_bidirectional=true,pgadj_factor=true,pgadj_batch_tid=true;
 bool pgadj_frontier_paths=true,pgadj_trail_batch=true,pgadj_graph_costs=true;
 static set_rel_pathlist_hook_type before_program;
 typedef struct {
@@ -120,6 +122,8 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Shortest paths",paths);
         STAT("BFS vertices",visited);
         STAT("BFS starts",searches);
+        STAT("Bidirectional searches",pairs);
+        STAT("Distance answers",distance_only);
         STAT("BFS reuses",resumes);
         STAT("TopK bypassed projections",pruned);
         STAT("Early predicate rejects",early);
@@ -137,6 +141,26 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Set matches",hash_hits);
         STAT("Trail batches",batches);
         STAT("Reduced groups",reduced);
+        STAT("Pruned columns",pruned_cols);
+        STAT("Unused edge payloads",skipped_payloads);
+        STAT("Target seeks",seeks);
+        STAT("Streaming cursors",streams);
+        STAT("Limit stops",stops);
+        STAT("TID windows",tid_windows);
+        STAT("TID keys",tid_keys);
+        STAT("TID window bytes",tid_bytes);
+        STAT("Vertex heap block runs",heap_runs);
+        STAT("Shared expressions",common);
+        STAT("Factorized inputs",factored);
+        STAT("Logical products",products);
+        STAT("Rows materialized",materialized);
+        STAT("Stage bytes sampled",peak);
+        STAT("Syntax hits",syntax_hits);
+        STAT("Pattern plan hits",plan_hits);
+        STAT("Stale orders",invalidations);
+        STAT("Orders costed",candidates);
+        STAT("Patterns reordered",reorders);
+        STAT("Pattern budget skips",budget_skips);
         STAT("Results",returned);
 #undef STAT
     }
@@ -239,6 +263,16 @@ pgadj_program_init(void)
     DefineCustomBoolVariable("pgadj.enable_frontier_paths",
                              "Enable cost-guarded reverse and property scans on bound vertex sets.",
                              NULL,&pgadj_frontier_paths,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_pattern_search","Cost connected patterns with at most eight arms.",
+                             NULL,&pgadj_pattern_search,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_plan_cache","Cache immutable syntax and guarded arm orders.",
+                             NULL,&pgadj_plan_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_batch_tid","Order property reads by vertex heap TID.",
+                             NULL,&pgadj_batch_tid,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_factor","Count independent branches by multiplicity.",
+                             NULL,&pgadj_factor,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_bidirectional","Expand the smaller breadth layer of a bound pair.",
+                             NULL,&pgadj_bidirectional,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_trail_batch",
                              "Reuse repeated vertex expansions and group disjoint typed prefixes.",
                              NULL,&pgadj_trail_batch,true,PGC_USERSET,0,NULL,NULL,NULL);

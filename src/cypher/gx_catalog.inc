@@ -49,6 +49,7 @@ static void gmodel(GQuery *q,Datum graph)
                 spec.edges=DatumGetObjectId(FIELD("e",OIDOID));
                 spec.generation=DatumGetInt64(FIELD("generation",INT8OID));
                 q->db=gx_open(&spec,q->info);
+                q->graph=spec;
             }else if(k==1){
                 ArrayType *a=DatumGetArrayTypeP(FIELD("label_ids",INT4ARRAYOID));
                 int n,m,nlists=0;

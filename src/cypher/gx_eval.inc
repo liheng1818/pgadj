@@ -49,17 +49,19 @@ static GV gprop(GQuery *q,GV v,char *key)
     if(v.tag==GREL){
         for(int i=0;i<q->ntypes;i++){
             GType *t=q->types+i;
-            if(t->kind==v.e->kind && gxstr(t->field,key) && t->att)
+            if(t->kind==v.e->kind && gxstr(t->field,key) && t->att){
+                gxneed(v.e->loaded,"edge projection missing");
                 return v.e->null?gnull():gint(v.e->value);
+            }
         }
-        invalid("pgadj: unregistered relationship property %s",key);
+        return gnull();
     }
     if(v.tag==GNODE){
         GField *f=gfield(q,key);
         bool z;
         Datum data;
         char *s;
-        gxneed(f,"unregistered property %s",key);
+        if(!f) return gnull();
         data=gx_attr(q->db,v.i,f->att,f->type,&z);
         if(z) return gnull();
         if(f->type==INT8OID) return gint(DatumGetInt64(data));
@@ -100,7 +102,9 @@ static GV gequal(GV a,GV b)
 static GV gbinary(char *op,GV a,GV b)
 {
     int cmp;
+    if(b.tag==GLIST && !b.l->n && gxstr(op,"IN")) return gbool(false);
     if(!a.tag || !b.tag) return gnull();
+    if(gxstr(op,"XOR")) return gbool(gx_true(a)!=gx_true(b));
     if(gxstr(op,"IN")){
         gxneed(b.tag==GLIST,"IN requires a list");
         if(a.tag==GMAP || a.tag==GLIST){
@@ -174,7 +178,13 @@ static GV gcall(GQuery *q,GExpr *e)
         gxneed(v.tag==GINT,"expected epochMillis");v.tag=GDATE;return v;
     }
     if(v.tag==GLIST && gxstr(fn,"head")) return v.l->n?v.l->v[0]:gnull();
+    if(v.tag==GSTR && gxstr(fn,"size")) return gint(pg_mbstrlen(v.s));
+    if(v.tag==GREL && gxstr(fn,"type")){
+        for(int i=0;i<q->ntypes;i++) if(q->types[i].kind==v.e->kind) return gtext(q->types[i].name);
+        invalid("pgadj: unmapped relationship type");
+    }
     if(v.tag==GLIST && gxstr(fn,"size")) return gint(v.l->n);
+    if(v.tag==GDIST && gxstr(fn,"length")) return gint(v.i);
     if(v.tag==GPATH){
         if(gxstr(fn,"nodes")) return v.l->v[0];
         if(gxstr(fn,"relationships")) return v.l->v[1];
@@ -195,6 +205,24 @@ static GV geval(GQuery *q,GExpr *e)
     switch(e->op){
         case X_CONST:return e->constant;
         case X_VAR:return q->env[e->slot];
+        case X_ELEMENT:{
+            int64 k;
+            a=geval(q,e->a[0]);b=geval(q,e->a[1]);
+            if(!a.tag || !b.tag) return gnull();
+            if(b.tag==GSTR) return gprop(q,a,b.s);
+            gxneed(a.tag==GLIST && b.tag==GINT,"expected integer list subscript");
+            k=b.i<0?b.i+a.l->n:b.i;
+            return k<0 || k>=a.l->n?gnull():a.l->v[k];
+        }
+        case X_STRING:{
+            Size n,m;
+            a=geval(q,e->a[0]);b=geval(q,e->a[1]);
+            if(a.tag!=GSTR || b.tag!=GSTR) return gnull();
+            n=strlen(a.s);m=strlen(b.s);
+            if(n<m) return gbool(false);
+            if(e->slot==CSMO_CONTAINS) return gbool(strstr(a.s,b.s)!=NULL);
+            return gbool(!memcmp(a.s+(e->slot==CSMO_ENDS_WITH?n-m:0),b.s,m));
+        }
         case X_PROP:return gprop(q,geval(q,e->a[0]),e->name);
         case X_CALL:return gcall(q,e);
         case X_OP:
@@ -214,7 +242,7 @@ static GV geval(GQuery *q,GExpr *e)
             a=geval(q,e->a[0]);
             for(int i=1;i<e->n-1;i+=2){
                 b=geval(q,e->a[i]);
-                if(e->a[0]?(a.tag && b.tag && !gcmp(a,b)):gx_true(b)) return geval(q,e->a[i+1]);
+                if(e->a[0]?gx_true(gequal(a,b)):gx_true(b)) return geval(q,e->a[i+1]);
             }
             return geval(q,e->a[e->n-1]);
         case X_LIST:case X_MAP:

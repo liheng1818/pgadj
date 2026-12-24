@@ -11,7 +11,7 @@ ge_aggregate(Node *a)
     if(list_length(f->funcname)!=1 || !IsA(linitial(f->funcname),String)) return false;
     n=strVal(linitial(f->funcname));
     return !pg_strcasecmp(n,"count") || !pg_strcasecmp(n,"collect") ||
-           !pg_strcasecmp(n,"min") || !pg_strcasecmp(n,"max") || !pg_strcasecmp(n,"sum");
+           !pg_strcasecmp(n,"min") || !pg_strcasecmp(n,"max") || !pg_strcasecmp(n,"sum") || !pg_strcasecmp(n,"avg");
 }
 GEstimate
 gx_estimate(Datum textarg)
@@ -23,7 +23,7 @@ gx_estimate(Datum textarg)
     ListCell *cell;
     bool barrier=false;
     gxneed(VARSIZE_ANY_EXHDR(DatumGetTextPP(textarg))<=65536,"Cypher too large");
-    clauses=parse_cypher(TextDatumGetCString(textarg));
+    clauses=gp_parse(TextDatumGetCString(textarg),NULL);
     foreach(cell,clauses){
         Node *a=lfirst(cell),*limit=NULL;
         List *items=NIL,*order=NIL;
