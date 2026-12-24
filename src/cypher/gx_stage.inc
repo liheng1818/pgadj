@@ -28,6 +28,7 @@ static void gready(GQuery *q,GOutput *o,GV *values)
     GRow row={.v=values,.order=order,.seq=o->seq++};
     GRow *dest;
     int at;
+    bool replace=o->n==s->limit;
     MemoryContext old;
     if(!s->limit) return;
     gassign(q,s,values);
@@ -58,10 +59,26 @@ static void gready(GQuery *q,GOutput *o,GV *values)
         dest->order=gxnew(GV,s->nsort);
         for(int i=0;i<s->nsort;i++) dest->order[i]=gcopy(order[i]);
     }
-    if(o->n==s->limit){
+    if(s->limit>0 && s->nsort){
+        /* Worst-first binary heap. Sequence number is the stable tie-break.
+         * Moving pointers never invalidates row-local memory contexts. */
+        if(replace){
+            q->info->heap_updates++;
+            while(at<o->n/2){
+                int child=2*at+1;
+                if(child+1<o->n && growcmp(o->rows[child],o->rows[child+1],s)<0) child++;
+                if(growcmp(dest,o->rows[child],s)>=0) break;
+                o->rows[at]=o->rows[child];at=child;
+            }
+        }else{
+            while(at>0){
+                int parent=(at-1)/2;
+                if(growcmp(dest,o->rows[parent],s)<=0) break;
+                o->rows[at]=o->rows[parent];at=parent;
+            }
+        }
+        o->rows[at]=dest;
         o->worst=0;
-        for(int i=1;i<o->n;i++)
-            if(growcmp(o->rows[i],o->rows[o->worst],s)>0) o->worst=i;
     }
     MemoryContextSwitchTo(old);
 }
@@ -152,6 +169,7 @@ static void gaccept(GQuery *q,GOutput *o)
                 switch(c->agg){
                     case AG_COUNT:acc->i++;break;
                     case AG_SUM:*acc=gbinary("+",*acc,v[i]);break;
+                    case AG_MAX:if(!acc->tag || gcmp(*acc,v[i])<0) *acc=gcopy(v[i]);break;
                     case AG_MIN:if(!acc->tag || gcmp(*acc,v[i])>0) *acc=gcopy(v[i]);break;
                     case AG_HEAD:if(!acc->tag) *acc=gcopy(v[i]);break;
                     case AG_COLLECT:gappend(acc->l,gcopy(v[i]));break;
@@ -171,6 +189,8 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     MemoryContext old=MemoryContextSwitchTo(ctx);
     bool reduced;
     GOutput *o=gxnew(GOutput,1);
+    q->batch=AllocSetContextCreate(ctx,"pgadj adjacency batch",ALLOCSET_DEFAULT_SIZES);
+    q->cache=NULL;
     o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
     if(s->aggregate || s->distinct){
         o->nbuckets=16384;
@@ -178,7 +198,7 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     }
     MemoryContextSwitchTo(arena);
     reduced=gf_reduce(q,o,input);
-    if(!reduced && !gf_run(q,o,input)){
+    if(!reduced && (q->info->linear || !gf_run(q,o,input))){
         MemoryContextReset(arena);
         for(int i=0;i<(input?input->n:1);i++){
             if(input) gassign(q,input->stage,input->rows[i]->v);
@@ -202,8 +222,14 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     }
     if(s->nsort && o->n>1)
         qsort_arg(o->rows,o->n,sizeof(GRow *),gsortcmp,s);
+    if(s->skip){
+        int drop=Min(o->n,s->skip);
+        o->n-=drop;
+        memmove(o->rows,o->rows+drop,o->n*sizeof(GRow *));
+    }
     MemoryContextSwitchTo(old);
     MemoryContextDelete(arena);
+    MemoryContextDelete(q->batch);q->cache=NULL;
     if(input) MemoryContextDelete(input->ctx);
     q->info->stages++;
     return o;

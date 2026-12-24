@@ -173,6 +173,30 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
     return result;
 }
 
+/* Cost probes have the same visibility rules as expansion. Do not allocate
+ * an array proportional to a hub just to sample its degree. */
+int
+gx_degree(GDatabase *db,int64 vid,int kind,int dir,int cap)
+{
+    Reader *r=&db->r;
+    Iter *it=&db->it;
+    int count=0;
+    MemoryContext old=MemoryContextSwitchTo(db->owner);
+    db->last=0;r->stats.project=false;r->prop=0;
+    reset_iter(r,it,vid,kind,dir);
+    MemoryContextSwitchTo(old);
+    while(count<cap && stream_next(&it->stream,&it->item)){
+        Adj *a=&it->item;
+        if(dir==2 && (a->td&1) && a->neighbor==vid) continue;
+        if(!graph_vm_hit(&r->edges,&a->root)) edge_fetch(it,a);
+        count++;
+        if(!(count&255)) CHECK_FOR_INTERRUPTS();
+    }
+    stream_free(&it->stream);
+    db->info->storage.arcs+=count;
+    return count;
+}
+
 GEdge *
 gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
 {

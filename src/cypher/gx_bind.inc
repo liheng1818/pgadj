@@ -2,7 +2,7 @@
  * ORDER BY can also see the input expressions from the current projection. */
 enum { X_CONST,X_VAR,X_PROP,X_CALL,X_OP,X_NOT,X_OR,X_AND,X_NULL,X_CASE,X_LIST,
        X_MAP,X_COMP,X_REDUCE,X_EXISTS,X_PATTERN };
-enum { AG_NONE,AG_COUNT,AG_COLLECT,AG_SUM,AG_MIN,AG_HEAD };
+enum { AG_NONE,AG_COUNT,AG_COLLECT,AG_SUM,AG_MIN,AG_MAX,AG_HEAD };
 static GExpr *gbind(GQuery *,Node *);
 static GMatch *gbmatch(GQuery *,List *,Node *,bool);
 static int gslot(GQuery *q,const char *name)
@@ -33,13 +33,14 @@ static GExpr *gexpr(int op,int n)
     if(n) x->a=gxnew(GExpr *,n);
     return x;
 }
+#include "gx_normalize.inc"
 static GExpr *gargs(GQuery *q,int op,List *l)
 {
     GExpr *e=gexpr(op,list_length(l));
     ListCell *c;
     int j=0;
     foreach(c,l) e->a[j++]=gbind(q,lfirst(c));
-    return e;
+    return gn_bool(e);
 }
 static GExpr *gbop(GQuery *q,A_Expr_Kind kind,List *name,Node *left,Node *right)
 {
@@ -122,6 +123,18 @@ static GExpr *gbind(GQuery *q,Node *n)
         e->name=pstrdup(strVal(linitial(f->funcname)));
         for(char *x=e->name;*x;x++) *x=pg_ascii_tolower((unsigned char)*x);
         e->distinct=f->agg_distinct; e->star=f->agg_star;
+        {
+            static const char *const functions[]={
+                "count","collect","min","max","sum","head","size","nodes","relationships",
+                "length","startnode","endnode","tointeger","tofloat","floor","datetime","coalesce"
+            };
+            unsigned j=0;
+            while(j<lengthof(functions) && !gxstr(functions[j],e->name)) j++;
+            gxneed(j<lengthof(functions),"unsupported function %s",e->name);
+            gxneed(!e->distinct || (j<5 && !e->star),"invalid DISTINCT");
+            gxneed(e->star?(j==0 && !e->n):(gxstr(e->name,"coalesce")?e->n>0:e->n==1),
+                   "invalid arguments to %s",e->name);
+        }
         return e;
     }
     if(IsA(n,CoalesceExpr)){
@@ -148,8 +161,15 @@ static GExpr *gbind(GQuery *q,Node *n)
         e=gexpr(X_MAP,list_length(a)/2);
         e->keys=gxnew(char *,e->n+1);
         for(int i=0;i<e->n;i++){
-            e->keys[i]=strVal(list_nth(a,i*2));
-            e->a[i]=gbind(q,list_nth(a,i*2+1));
+            /* Canonical key order is shared by equality, hashing and DISTINCT. */
+            char *name=strVal(list_nth(a,i*2));
+            int j=i;
+            while(j && strcmp(name,e->keys[j-1])<0){
+                e->keys[j]=e->keys[j-1];e->a[j]=e->a[j-1];j--;
+            }
+            gxneed(!j || !gxstr(e->keys[j-1],name),"duplicate map key %s",name);
+            e->keys[j]=name;
+            e->a[j]=gbind(q,list_nth(a,i*2+1));
         }
         return e;
     }
@@ -318,7 +338,8 @@ static GMatch *gbmatch(GQuery *q,List *patterns,Node *where,bool optional)
         m->p[i].bound=q->nv;
     }
     m->hi=q->nv;
-    m->where=gbind(q,where);
+    m->where=gn_membership(gbind(q,where),m->lo);
+    gn_pattern(q,m);
     /* Push only independent conjuncts across an inner pattern boundary.
      * Keeping the original predicate preserves three-valued semantics. */
     if(m->n>1 && m->where && m->where->op==X_AND){
@@ -368,6 +389,7 @@ static GMatch *gbmatch(GQuery *q,List *patterns,Node *where,bool optional)
             if(a && b){v->seek[0]=a;v->seek[1]=b;gop(q,"UnionSeek");}
         }else v->seek[0]=gprobe(q,v,w,m->lo);
     }
+    gn_text(q,v,m->where);
     return m;
 }
 static int gaggregate(GExpr *x)
@@ -377,13 +399,14 @@ static int gaggregate(GExpr *x)
     if(gxstr(x->name,"collect")) return AG_COLLECT;
     if(gxstr(x->name,"sum")) return AG_SUM;
     if(gxstr(x->name,"min")) return AG_MIN;
+    if(gxstr(x->name,"max")) return AG_MAX;
     if(gxstr(x->name,"head") && x->n==1 && gaggregate(x->a[0])==AG_COLLECT) return AG_HEAD;
     return AG_NONE;
 }
 static GStage *gbstage(GQuery *q,List *clauses,int *at)
 {
     GStage *s=gxnew(GStage,1);
-    Node *a=NULL,*limit=NULL,*filter=NULL;
+    Node *a=NULL,*skip=NULL,*limit=NULL,*filter=NULL;
     List *items=NIL,*order=NIL;
     int old;
     s->m=gxnew(GMatch *,list_length(clauses));
@@ -399,13 +422,14 @@ static GStage *gbstage(GQuery *q,List *clauses,int *at)
             s->m[s->nm++]=m;gop(q,"Unwind");
         }else if(is_ag_node(a,cypher_with)){
             cypher_with *w=(cypher_with *)a;
-            gxneed(!w->skip,"unsupported SKIP");
+            skip=w->skip;
             items=w->items;order=w->order_by;limit=w->limit;filter=w->where;
             s->distinct=w->distinct;
             break;
         }else if(is_ag_node(a,cypher_return)){
             cypher_return *r=(cypher_return *)a;
-            gxneed(!r->skip && r->op==SETOP_NONE && *at==list_length(clauses)-1,"invalid RETURN");
+            skip=r->skip;
+            gxneed(r->op==SETOP_NONE && *at==list_length(clauses)-1,"invalid RETURN");
             items=r->items;order=r->order_by;limit=r->limit;s->distinct=r->distinct;
             break;
         }else invalid("pgadj: read clauses only");
@@ -438,14 +462,23 @@ static GStage *gbstage(GQuery *q,List *clauses,int *at)
     q->ns=s->n;
     s->where=gbind(q,filter);
     s->limit=-1;
+    if(skip){
+        GExpr *x=gbind(q,skip);
+        gxneed(x->op==X_CONST && x->constant.tag==GINT && x->constant.i>=0 &&
+               x->constant.i<INT_MAX,"invalid SKIP");
+        s->skip=x->constant.i;
+        gop(q,"Skip");
+    }
     if(limit){
         GExpr *x=gbind(q,limit);
         gxneed(x->op==X_CONST && x->constant.tag==GINT && x->constant.i>=0 &&
-               x->constant.i<INT_MAX,"invalid LIMIT");
-        s->limit=x->constant.i;
+               x->constant.i<INT_MAX-s->skip,"invalid LIMIT");
+        s->limit=x->constant.i?x->constant.i+s->skip:0;
     }
     if(!s->aggregate && !s->distinct && !s->where && s->limit>0 && s->nsort){
         GExpr *first=s->sort[0];
+        if(pgadj_frontier_paths && first->op==X_PROP && gexternal(first,s->cols[0].slot))
+            s->leading=first;
         if(first->op==X_VAR){
             for(int i=0;i<s->n;i++)
                 if(first->slot==s->cols[i].slot && (s->cols[i].expr->op==X_PROP ||

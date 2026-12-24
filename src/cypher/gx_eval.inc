@@ -79,14 +79,48 @@ static GV gprop(GQuery *q,GV v,char *key)
     invalid("pgadj: invalid property access %s",key);
     return gnull();
 }
+/* Grouping treats nulls as equal. Predicate equality propagates unknown
+ * unless a different key, length or element proves inequality. */
+static GV gequal(GV a,GV b)
+{
+    bool unknown=false;
+    check_stack_depth();
+    if(!a.tag || !b.tag) return gnull();
+    if(a.tag!=b.tag || (a.tag!=GMAP && a.tag!=GLIST)) return gbool(!gcmp(a,b));
+    if(a.l->n!=b.l->n) return gbool(false);
+    for(int i=0;i<a.l->n;i++){
+        GV v;
+        if(a.tag==GMAP && !gxstr(a.l->names[i],b.l->names[i])) return gbool(false);
+        v=gequal(a.l->v[i],b.l->v[i]);
+        if(!v.tag) unknown=true;
+        else if(!v.i) return gbool(false);
+    }
+    return unknown?gnull():gbool(true);
+}
 static GV gbinary(char *op,GV a,GV b)
 {
     int cmp;
     if(!a.tag || !b.tag) return gnull();
     if(gxstr(op,"IN")){
         gxneed(b.tag==GLIST,"IN requires a list");
+        if(a.tag==GMAP || a.tag==GLIST){
+            bool unknown=false;
+            for(int i=0;i<b.l->n;i++){
+                GV v=gequal(a,b.l->v[i]);
+                if(!v.tag) unknown=true;
+                else if(v.i) return v;
+            }
+            return unknown?gnull():gbool(false);
+        }
         if(gcontains(b.l,a)) return gbool(true);
         return gcontains(b.l,gnull())?gnull():gbool(false);
+    }
+    if(a.tag==GMAP || a.tag==GLIST){
+        if(gxstr(op,"=")) return gequal(a,b);
+        if(gxstr(op,"<>")){
+            GV v=gequal(a,b);
+            return v.tag?gbool(!v.i):v;
+        }
     }
     cmp=gcmp(a,b);
     if(gxstr(op,"=")) return gbool(cmp==0);

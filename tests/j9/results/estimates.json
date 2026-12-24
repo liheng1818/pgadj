@@ -1,0 +1,202 @@
+{
+ "IC9-0": {
+  "Verified forward edges": 1122778,
+  "Estimated forward edges": 971029,
+  "Sampled sources": 12,
+  "Verified sources": 2365,
+  "Minimum sample degree": 27,
+  "Maximum sample degree": 1504,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=3052758 stage=2 input=2365 first-type=2 dir=1 sample=12 forward(edges=971029 cost=1218516.2) ordered(pop=3055774 range=1722617.7 visits=62.9 cost=145.6) choose=ordered actual=48"
+ },
+ "IC9-1": {
+  "Verified forward edges": 1141852,
+  "Estimated forward edges": 1480430,
+  "Sampled sources": 12,
+  "Verified sources": 2551,
+  "Minimum sample degree": 48,
+  "Maximum sample degree": 1820,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=3052758 stage=2 input=2551 first-type=2 dir=1 sample=12 forward(edges=1480430 cost=1855639.5) ordered(pop=3055774 range=1992244.8 visits=41.3 cost=96.9) choose=ordered actual=68"
+ },
+ "IC9-2": {
+  "Verified forward edges": 1159432,
+  "Estimated forward edges": 1738618,
+  "Sampled sources": 12,
+  "Verified sources": 2624,
+  "Minimum sample degree": 3,
+  "Maximum sample degree": 2816,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=3052758 stage=2 input=2624 first-type=2 dir=1 sample=12 forward(edges=1738618 cost=2178520.5) ordered(pop=3055774 range=2171996.2 visits=35.2 cost=83.1) choose=ordered actual=34"
+ },
+ "IC9-3": {
+  "Verified forward edges": 1141669,
+  "Estimated forward edges": 1259340,
+  "Sampled sources": 12,
+  "Verified sources": 2416,
+  "Minimum sample degree": 106,
+  "Maximum sample degree": 1212,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=3052758 stage=2 input=2416 first-type=2 dir=1 sample=12 forward(edges=1259340 cost=1579007.0) ordered(pop=3055774 range=1692659.1 visits=48.5 cost=113.2) choose=ordered actual=78"
+ },
+ "IC9-4": {
+  "Verified forward edges": 1135845,
+  "Estimated forward edges": 1245860,
+  "Sampled sources": 12,
+  "Verified sources": 2427,
+  "Minimum sample degree": 7,
+  "Maximum sample degree": 4096,
+  "Capped samples": 1,
+  "Graph decisions": " types=3033611 labels=3052758 stage=2 input=2427 first-type=2 dir=1 sample=12 forward(edges=1245860 cost=1562179.0) ordered(pop=3055774 range=1992244.8 visits=49.1 cost=114.4) choose=ordered actual=64"
+ },
+ "IC6-0": {
+  "Verified forward edges": 1223993,
+  "Estimated forward edges": 930416,
+  "Sampled sources": 12,
+  "Verified sources": 2750,
+  "Minimum sample degree": 64,
+  "Maximum sample degree": 918,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=990789 stage=3 input=2750 first-type=2 dir=1 sample=12 forward(edges=930416 cost=1168520.0) reverse(anchors=2 rows=1686 cost=5062.0) choose=reverse"
+ },
+ "IC6-1": {
+  "Verified forward edges": 1231743,
+  "Estimated forward edges": 1231580,
+  "Sampled sources": 12,
+  "Verified sources": 2660,
+  "Minimum sample degree": 5,
+  "Maximum sample degree": 2229,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=990789 stage=3 input=2660 first-type=2 dir=1 sample=12 forward(edges=1231580 cost=1544795.0) reverse(anchors=2 rows=1982 cost=5950.0) choose=reverse"
+ },
+ "IC6-2": {
+  "Verified forward edges": 1150704,
+  "Estimated forward edges": 1423580,
+  "Sampled sources": 12,
+  "Verified sources": 2544,
+  "Minimum sample degree": 33,
+  "Maximum sample degree": 1504,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=990789 stage=3 input=2544 first-type=2 dir=1 sample=12 forward(edges=1423580 cost=1784563.0) reverse(anchors=2 rows=2020 cost=6064.0) choose=reverse"
+ },
+ "IC6-3": {
+  "Verified forward edges": 1096521,
+  "Estimated forward edges": 1249437,
+  "Sampled sources": 12,
+  "Verified sources": 2421,
+  "Minimum sample degree": 0,
+  "Maximum sample degree": 2493,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=990789 stage=3 input=2421 first-type=2 dir=1 sample=12 forward(edges=1249437 cost=1566638.2) reverse(anchors=3 rows=1848 cost=5550.0) choose=reverse"
+ },
+ "IC6-4": {
+  "Verified forward edges": 1200923,
+  "Estimated forward edges": 1008616,
+  "Sampled sources": 12,
+  "Verified sources": 2604,
+  "Minimum sample degree": 7,
+  "Maximum sample degree": 2544,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=990789 stage=3 input=2604 first-type=2 dir=1 sample=12 forward(edges=1008616 cost=1265978.0) reverse(anchors=1 rows=1673 cost=5021.0) choose=reverse"
+ },
+ "IC5-0": {
+  "Verified forward edges": 666303,
+  "Estimated forward edges": 666947,
+  "Sampled sources": 12,
+  "Verified sources": 2206,
+  "Minimum sample degree": 14,
+  "Maximum sample degree": 1782,
+  "Capped samples": 0,
+  "Graph decisions": " types=1622643 labels=0 stage=2 input=2206 first-type=7 dir=1 sample=12 forward(edges=666947 cost=838095.8) edge(pop=1611869 range=7862.2 visits=7862.2 cost=9831.7) choose=edge actual=0"
+ },
+ "IC5-1": {
+  "Verified forward edges": 681237,
+  "Estimated forward edges": 831434,
+  "Sampled sources": 12,
+  "Verified sources": 2443,
+  "Minimum sample degree": 16,
+  "Maximum sample degree": 1046,
+  "Capped samples": 0,
+  "Graph decisions": " types=1622643 labels=0 stage=2 input=2443 first-type=7 dir=1 sample=12 forward(edges=831434 cost=1044178.5) edge(pop=1611869 range=55035.3 visits=55035.3 cost=68798.2) choose=edge actual=44250"
+ },
+ "IC5-2": {
+  "Verified forward edges": 559767,
+  "Estimated forward edges": 1340475,
+  "Sampled sources": 12,
+  "Verified sources": 2196,
+  "Minimum sample degree": 20,
+  "Maximum sample degree": 2970,
+  "Capped samples": 0,
+  "Graph decisions": " types=1622643 labels=0 stage=2 input=2196 first-type=7 dir=1 sample=12 forward(edges=1340475 cost=1679985.8) edge(pop=1611869 range=196554.8 visits=196554.8 cost=245697.5) choose=edge actual=261886"
+ },
+ "IC5-3": {
+  "Verified forward edges": 633313,
+  "Estimated forward edges": 441408,
+  "Sampled sources": 12,
+  "Verified sources": 2112,
+  "Minimum sample degree": 4,
+  "Maximum sample degree": 1027,
+  "Capped samples": 0,
+  "Graph decisions": " types=1622643 labels=0 stage=2 input=2112 first-type=7 dir=1 sample=12 forward(edges=441408 cost=555984.0) edge(pop=1611869 range=55035.3 visits=55035.3 cost=68798.2) choose=edge actual=52429"
+ },
+ "IC5-4": {
+  "Verified forward edges": 676367,
+  "Estimated forward edges": 730049,
+  "Sampled sources": 12,
+  "Verified sources": 2443,
+  "Minimum sample degree": 15,
+  "Maximum sample degree": 775,
+  "Capped samples": 0,
+  "Graph decisions": " types=1622643 labels=0 stage=2 input=2443 first-type=7 dir=1 sample=12 forward(edges=730049 cost=917447.2) edge(pop=1611869 range=102208.5 visits=102208.5 cost=127764.6) choose=edge actual=100241"
+ },
+ "IC3-0": {
+  "Verified forward edges": 1088275,
+  "Estimated forward edges": 703124,
+  "Sampled sources": 12,
+  "Verified sources": 2203,
+  "Minimum sample degree": 83,
+  "Maximum sample degree": 711,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=0 stage=4 input=2203 first-type=2 dir=1 sample=12 forward(edges=703124 cost=883311.0) reverse(anchors=2 rows=5900 cost=17704.0) choose=reverse"
+ },
+ "IC3-1": {
+  "Verified forward edges": 1119392,
+  "Estimated forward edges": 1087308,
+  "Sampled sources": 12,
+  "Verified sources": 2437,
+  "Minimum sample degree": 47,
+  "Maximum sample degree": 896,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=0 stage=4 input=2437 first-type=2 dir=1 sample=12 forward(edges=1087308 cost=1364009.0) reverse(anchors=2 rows=5827 cost=17485.0) choose=reverse"
+ },
+ "IC3-2": {
+  "Verified forward edges": 945395,
+  "Estimated forward edges": 1537841,
+  "Sampled sources": 12,
+  "Verified sources": 2193,
+  "Minimum sample degree": 0,
+  "Maximum sample degree": 3565,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=0 stage=4 input=2193 first-type=2 dir=1 sample=12 forward(edges=1537841 cost=1926687.2) reverse(anchors=2 rows=5540 cost=16624.0) choose=reverse"
+ },
+ "IC3-3": {
+  "Verified forward edges": 1017890,
+  "Estimated forward edges": 1078769,
+  "Sampled sources": 12,
+  "Verified sources": 2108,
+  "Minimum sample degree": 2,
+  "Maximum sample degree": 2364,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=0 stage=4 input=2108 first-type=2 dir=1 sample=12 forward(edges=1078769 cost=1352677.2) reverse(anchors=2 rows=5662 cost=16990.0) choose=reverse"
+ },
+ "IC3-4": {
+  "Verified forward edges": 1095378,
+  "Estimated forward edges": 1101050,
+  "Sampled sources": 12,
+  "Verified sources": 2440,
+  "Minimum sample degree": 3,
+  "Maximum sample degree": 1789,
+  "Capped samples": 0,
+  "Graph decisions": " types=3033611 labels=0 stage=4 input=2440 first-type=2 dir=1 sample=12 forward(edges=1101050 cost=1381192.5) reverse(anchors=2 rows=5760 cost=17284.0) choose=reverse"
+ }
+}

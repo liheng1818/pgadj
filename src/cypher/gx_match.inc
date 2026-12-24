@@ -101,7 +101,8 @@ static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GU
     for(int j=0;j<r->n && !w->stop;j++){
         int n;
         GType *t=r->types[j];
-        GEdge *edges=gx_expand(q->db,from,t->kind,r->dir,r->slot>=0?t->att:0,&n);
+        bool owned;
+        GEdge *edges=gb_read(q,from,t->kind,r->dir,r->slot>=0?t->att:0,&n,&owned);
         for(int i=0;i<n && !w->stop;i++){
             GEdge *e=&edges[i];
             GUsed u={e,other_end(e,from),used};
@@ -112,7 +113,7 @@ static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GU
             if(r->slot>=0) q->env[r->slot]=(GV){.tag=GREL,.e=e};
             gsegment(w,pi,seg,depth+1,u.dst,&u,base);
         }
-        pfree(edges);
+        if(owned) pfree(edges);
     }
 }
 typedef struct GBNode GBNode;
@@ -259,6 +260,8 @@ static int64 *gseeds(GQuery *q,GVertex *v,int probe,int *n)
     gxneed(v->label->n==1,"unkeyed composite label scan not supported");
     /* A label probe already has a visible heap slot. Test an exact
      * text literal there before routing each candidate through NODE. */
+    if(pgadj_frontier_paths && v->text)
+        return gx_seeds(q->db,0,0,v->label->ids[0],n,v->textatt,v->text);
     if(pgadj_frontier_paths && v->n==1 && v->vals[0]->op==X_CONST &&
        v->vals[0]->constant.tag==GSTR){
         GField *field=gfield(q,v->keys[0]);
@@ -290,6 +293,14 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
         return;
     }
     p=m->p+pi;v=p->v;
+    if(!v->fresh && !v->label && !v->n && !p->shortest){
+        GV from=q->env[v->slot];
+        if(!from.tag) return;
+        gxneed(from.tag==GNODE,"pattern expects a vertex");
+        if(!p->n) gpattern(w,pi+1,used);
+        else gsegment(w,pi,0,0,from.i,used,used);
+        return;
+    }
     for(int k=0;k<(v->fresh && v->seek[1]?2:1) && !w->stop;k++){
         int n;
         int64 *seeds=gseeds(q,v,k,&n);
@@ -316,9 +327,64 @@ static void gpattern(GWalk *w,int pi,GUsed *used)
     }
     if(first) pfree(first);
 }
+/* A bound one-edge existence test is a semi-join. A repeated endpoint
+ * can build a snapshot-local set once in either direction. This is never
+ * applied to row-producing paths, where parallel edges must survive. */
+typedef struct GProbe {
+    int64 last[2];
+    GList *set;
+    int side;
+    bool bypass;
+} GProbe;
+
+static bool
+gb_exists(GQuery *q,GExpr *x,GV *result)
+{
+    GMatch *m=x->sub;
+    GPath *p=m->p;
+    GRel *r=p->r;
+    GProbe *b=x->probe;
+    GV v[2];
+    int side;
+    if(m->n!=1 || m->where || p->n!=1 || p->slot>=0 || p->shortest ||
+       r->lo!=1 || r->hi!=1 || r->n!=1 || r->slot>=0) return false;
+    for(int i=0;i<2;i++){
+        GVertex *a=p->v+i;
+        if(a->fresh || a->label || a->n) return false;
+        v[i]=q->env[a->slot];
+        if(v[i].tag!=GNODE) return false;
+    }
+    if(!b) b=x->probe=MemoryContextAllocZero(q->batch,sizeof(*b));
+    if(b->bypass) return false;
+    if(!b->set){
+        int n,dir=r->dir,kind=r->types[0]->kind;
+        GEdge *edges;
+        MemoryContext old;
+        side=(b->last[1]==v[1].i)?1:(b->last[0]==v[0].i?0:-1);
+        b->last[0]=v[0].i;b->last[1]=v[1].i;
+        if(side<0) return false;
+        if(side && dir!=2) dir=1-dir;
+        if(gx_degree(q->db,v[side].i,kind,dir,4096)>=4096){
+            b->bypass=true;return false;
+        }
+        edges=gx_expand(q->db,v[side].i,kind,dir,0,&n);
+        old=MemoryContextSwitchTo(q->batch);
+        b->side=side;b->set=glist(GLIST,n).l;
+        for(int i=0;i<n;i++) gappend(b->set,gnode(other_end(edges+i,v[side].i)));
+        MemoryContextSwitchTo(old);
+        pfree(edges);
+        q->info->semi_builds++;
+    }
+    if(b->last[b->side]!=v[b->side].i) return false;
+    q->info->semi_hits++;
+    *result=gbool(gcontains(b->set,v[1-b->side]));
+    return true;
+}
 static GV gsubquery(GQuery *q,GExpr *x)
 {
     GWalk w={.q=q,.match=x->sub,.sub=x};
+    if(x->op==X_EXISTS && pgadj_trail_batch && work_mem>=512 && gb_exists(q,x,&w.result))
+        return w.result;
     if(x->op==X_PATTERN) w.result=glist(GLIST,8);
     gpattern(&w,0,NULL);
     return x->op==X_EXISTS?gbool(w.found):w.result;

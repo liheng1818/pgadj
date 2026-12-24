@@ -10,6 +10,7 @@ typedef struct GFront {
     HTAB *members;
     int source,n;
     int64 estimate;
+    double forward;
 } GFront;
 
 static bool
@@ -26,6 +27,8 @@ gf_lookup(GFront *f,int64 id)
     if(entry) f->q->info->hash_hits++;
     return entry;
 }
+
+static void gf_note(GQuery *,const char *,...) pg_attribute_printf(2,3);
 
 static bool
 gf_load(GFront *f,GOutput *input)
@@ -51,7 +54,10 @@ gf_load(GFront *f,GOutput *input)
         for(int j=0;j<prev->n;j++) if(prev->cols[j].slot==f->source) pos=j;
         if(pos<0) return false;
     }
-    if(n<8 || (uint64)n*64>(uint64)work_mem*1024) return false;
+    if(n<8 || (uint64)n*64>(uint64)work_mem*1024){
+        gf_note(q," stage=%d forward-only(%s n=%d)",(int)q->info->stages+1,n<8?"tiny":"memory",n);
+        return false;
+    }
     f->members=hash_create("pgadj bound source bag",n,&h,HASH_ELEM|HASH_BLOBS|HASH_CONTEXT);
     for(int i=0;i<n;i++){
         GV a=list?list->v[i]:input->rows[i]->v[pos];
@@ -68,21 +74,51 @@ gf_load(GFront *f,GOutput *input)
         entry=hash_search(f->members,&a.i,HASH_ENTER,&found);
         if(!found) entry->mult=0;
         entry->mult++;
+        /* Verification is an independent measurement, never a planner input. */
+        if(pgadj_verify_estimates){
+            GRel *rel=m->p->r;
+            for(int t=0;t<rel->n;t++)
+                q->info->exact_edges+=gx_degree(q->db,a.i,rel->types[t]->kind,rel->dir,INT_MAX);
+            q->info->verified++;
+        }
         /* A bounded, regularly spaced sample uses the same snapshot and
          * adjacency reader. Include this planning work in execution counters. */
-        if(i%(1+(n-1)/8)==0){
+        if(i==(int)((int64)sampled*(n-1)/(Min(n,12)-1))){
             GRel *rel=m->p->r;
-            for(int t=0;t<rel->n;t++){
-                int count;
-                GEdge *e=gx_expand(q->db,a.i,rel->types[t]->kind,rel->dir,0,&count);
-                total+=count;
-                pfree(e);
-            }
+            int degree=0;
+            for(int t=0;t<rel->n && degree<4096;t++)
+                degree+=gx_degree(q->db,a.i,rel->types[t]->kind,rel->dir,4096-degree);
+            if(degree==4096) q->info->sample_capped++;
+            if(!sampled && !q->info->adjacency_samples) q->info->sample_min=degree;
+            q->info->sample_min=Min(q->info->sample_min,(uint64)degree);
+            q->info->sample_max=Max(q->info->sample_max,(uint64)degree);
+            total+=degree;
             sampled++;
         }
     }
     f->n=n;
     f->estimate=(total*n)/sampled;
+    f->forward=2.*n+1.25*f->estimate;
+    {
+        GRel *rel=m->p->r;
+        GType *t=rel->types[0];
+        GVertex *target=m->p->v+1;
+        GExpr *lead=f->walk.out->stage->leading;
+        GField *field=(lead && lead->op==X_PROP && lead->a[0]->op==X_VAR &&
+                       lead->a[0]->slot==target->slot)?gfield(q,lead->name):NULL;
+        double labels=0,types=0;
+        for(int j=0;j<rel->n;j++) types+=gx_population(q->db,true,rel->types[j]->kind);
+        if(target->label)
+            for(int j=0;j<target->label->n;j++)
+                labels+=gx_population(q->db,false,target->label->ids[j]);
+        if(rel->slot>=0 && t->att && !gx_hot_field(q->db,true,t->att))
+            f->forward+=f->estimate*0.75;
+        if(field && !gx_hot_field(q->db,false,field->att)) f->forward+=f->estimate*0.75;
+        gf_note(q," types=%.0f labels=%.0f",types,labels);
+    }
+    q->info->alternatives++;
+    gf_note(q," stage=%d input=%d first-type=%d dir=%d sample=%d forward(edges=" INT64_FORMAT " cost=%.1f)",
+            (int)q->info->stages+1,n,m->p->r->types[0]->kind,m->p->r->dir,sampled,f->estimate,f->forward);
     q->info->frontier+=n;
     q->info->adjacency_samples+=sampled;
     q->info->estimate+=f->estimate;
@@ -105,6 +141,12 @@ gf_emit(GFront *f,GMember *member,GEdge *edge,GUsed *rest,int next)
 static int
 gf_bound(GExpr *x,int slot,const char *name,int64 *value)
 {
+    if(x && x->op==X_AND){
+        for(int j=0;j<x->n;j++){
+            int op=gf_bound(x->a[j],slot,name,value);
+            if(op) return op;
+        }
+    }
     if(!x || x->op!=X_OP) return 0;
     for(int i=0;i<2;i++){
         GExpr *a=x->a[i],*v=x->a[1-i];
@@ -121,8 +163,10 @@ gf_bound(GExpr *x,int slot,const char *name,int64 *value)
     return 0;
 }
 
+#include "gx_cost.inc"
+
 static bool
-gf_ordered(GFront *f)
+gf_ordered(GFront *f,GRange *scan)
 {
     GQuery *q=f->q;
     GOutput *o=f->walk.out;
@@ -130,19 +174,9 @@ gf_ordered(GFront *f)
     GMatch *m=f->walk.match;
     GVertex *v=m->p->v+1;
     GRel *r=m->p->r;
-    GExpr *key=s->leading;
-    GField *field;
-    GRange *scan;
-    int64 cutoff=0,id,stamp;
-    int strategy,seen=0,budget;
+    int64 id,stamp;
+    int seen=0,budget;
     bool done=true;
-    if(m->n!=1 || !key || key->op!=X_PROP || key->a[0]->op!=X_VAR || key->a[0]->slot!=v->slot ||
-       !v->label || s->limit>4096 || f->estimate<s->limit) return false;
-    field=gfield(q,key->name);
-    strategy=gf_bound(m->where,v->slot,key->name,&cutoff);
-    if(!strategy || !field || field->type!=INT8OID) return false;
-    scan=gx_range_open(q->db,false,field->att,strategy,cutoff,v->label->ids,v->label->n,s->dir[0]<0);
-    if(!scan) return false;
     budget=Min((int64)16384,Max((int64)128,f->estimate/4));
     while(gx_range_next(scan,&id,&stamp,NULL)){
         gcheck(q);
@@ -273,11 +307,23 @@ gf_pivot(GFront *f)
             if(total>Max((int64)32,f->estimate/2) ||
                total*sizeof(GEdge)>(uint64)work_mem*512){
                 q->info->restarts++;
+                gf_note(q," reverse(rows=" INT64_FORMAT ") choose=forward(reason=budget)",total);
                 gop(q,"ReverseBudgetFallback");
                 return false;
             }
         }
     }
+    {
+        double cost=2.*count+3.*total;
+        q->info->alternatives++;
+        gf_note(q," reverse(anchors=%d rows=" INT64_FORMAT " cost=%.1f)",count,total,cost);
+        if(pgadj_graph_costs && cost>=f->forward){
+            q->info->denied++;
+            gf_note(q," choose=forward(reason=cost)");
+            return false;
+        }
+    }
+    gf_note(q," choose=reverse");
     gop(q,keyed?"ReverseKeyExpand":"ReverseSetExpand");
     for(int j=0;j<narms;j++){
         GArm *a=arms+j;
@@ -313,25 +359,15 @@ gf_pivot(GFront *f)
  * than visiting every incident edge of a large frontier. Buffer qualifying
  * edges only. Do not update any group until EOF proves completeness. */
 static bool
-gf_relationship(GFront *f)
+gf_relationship(GFront *f,GRange *scan)
 {
     GQuery *q=f->q;
     GMatch *m=f->walk.match;
     GRel *r=m->p->r;
-    GType *type;
     GEdge *matches,edge;
-    int strategy,seen=0,n=0,cap=32,budget;
-    int64 cutoff=0,id,stamp;
-    GRange *scan;
+    int seen=0,n=0,cap=32,budget;
+    int64 id,stamp;
     bool done=true;
-    if(m->n!=1 || r->n!=1 || r->slot<0 || r->dir==2 ||
-       !f->walk.out->stage->aggregate || !f->estimate) return false;
-    type=r->types[0];
-    if(!type->att) return false;
-    strategy=gf_bound(m->where,r->slot,type->field,&cutoff);
-    if(!strategy) return false;
-    scan=gx_range_open(q->db,true,type->att,strategy,cutoff,&type->kind,1,false);
-    if(!scan) return false;
     budget=Min((int64)524288,Max((int64)128,f->estimate*3/4));
     matches=gxnew(GEdge,cap);
     while(gx_range_next(scan,&id,&stamp,&edge)){
@@ -377,12 +413,40 @@ gf_run(GQuery *q,GOutput *o,GOutput *input)
     m=s->m[mi];
     if(m->unwind || m->optional || !gf_step(m->p)) return false;
     if(m->n==1 && (!s->leading || s->leading->op!=X_PROP) &&
-       !(s->aggregate && m->p->r->slot>=0)) return false;
+       m->p->r->slot<0) return false;
     src=m->p->v;
     if(src->fresh || src->n || src->label || !src[1].fresh || src[1].n) return false;
     f.source=src->slot;
     f.walk=(GWalk){.q=q,.out=o,.mi=mi,.match=m};
     if(!gf_load(&f,input)) return false;
-    if(gf_ordered(&f) || gf_pivot(&f) || gf_relationship(&f)) return true;
-    return false;
+    if(m->n>1){
+        bool ok=gf_pivot(&f);
+        if(!ok) gf_note(q," resume=forward");
+        return ok;
+    }else{
+        GOption options[2]={{0}};
+        int n=0,best=-1;
+        uint64 start=q->info->range_rows;
+        bool ok;
+        if(gf_range_option(&f,options,false)) n++;
+        if(gf_range_option(&f,options+n,true)) n++;
+        for(int i=0;i<n;i++){
+            if(pgadj_graph_costs && options[i].cost>=f.forward) continue;
+            if(best<0 || (pgadj_graph_costs && options[i].cost<options[best].cost)) best=i;
+        }
+        for(int i=0;i<n;i++) if(i!=best){
+            gx_range_close(options[i].scan);
+            q->info->denied++;
+        }
+        if(best<0){
+            gf_note(q," choose=forward(reason=%s)",n?"cost":"ineligible");
+            return false;
+        }
+        gf_note(q," choose=%s",options[best].edge?"edge":"ordered");
+        ok=options[best].edge?gf_relationship(&f,options[best].scan):
+                              gf_ordered(&f,options[best].scan);
+        gf_note(q," actual=" UINT64_FORMAT "%s",q->info->range_rows-start,
+                ok?"":" resume=forward(reason=budget)");
+        return ok;
+    }
 }

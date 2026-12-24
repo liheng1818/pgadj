@@ -1,0 +1,2134 @@
+{
+ "order": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 7,
+    "XD routes": 3,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 16,
+    "Vertex inline": 24,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 3,
+    "Property heap fetches": 3,
+    "Property matches": 5,
+    "Ordered stops": 1,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 5,
+    "Set matches": 5,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 117,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY m.tick DESC,mid,depot LIMIT 4",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 9,
+    "XD routes": 1,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 19,
+    "Vertex inline": 81,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 118,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "order_and": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 7,
+    "XD routes": 3,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 16,
+    "Vertex inline": 24,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 3,
+    "Property heap fetches": 3,
+    "Property matches": 5,
+    "Ordered stops": 1,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 5,
+    "Set matches": 5,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 117,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 AND true RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 14,
+    "XD routes": 2,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 30,
+    "Vertex inline": 65,
+    "Vertex heap": 37,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 6,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 121,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "pivot": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d:Asset {code:21}) RETURN count(*) AS n",
+   "answer": [
+    [
+     14
+    ]
+   ],
+   "control": [
+    [
+     14
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseKeyExpand",
+    "Seed heap rows": 41,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 1,
+    "Vertex heap scans": 1,
+    "NODE routes": 10,
+    "XD routes": 6,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 29,
+    "Vertex inline": 9,
+    "Vertex heap": 32,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 1,
+    "Reverse input edges": 4,
+    "Set probes": 14,
+    "Set matches": 14,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 118,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m)-[:USES]->(d:Asset {code:21}) RETURN count(*) AS n",
+   "answer": [
+    [
+     14
+    ]
+   ],
+   "control": [
+    [
+     14
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Group / Project",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 28,
+    "XD routes": 20,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 44,
+    "Vertex inline": 22,
+    "Vertex heap": 43,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 159,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "in": [
+  {
+   "query": "MATCH (a:Asset {code:21}),(b:Asset {code:22}),(s:Asset) WHERE s.code < 10 WITH s,a,b MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d) WHERE d IN [a,b] RETURN count(*) AS n",
+   "answer": [
+    [
+     23
+    ]
+   ],
+   "control": [
+    [
+     23
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseSetExpand",
+    "Seed heap rows": 42,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 2,
+    "Vertex heap scans": 1,
+    "NODE routes": 14,
+    "XD routes": 9,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 41,
+    "Vertex inline": 9,
+    "Vertex heap": 33,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 2,
+    "Reverse input edges": 7,
+    "Set probes": 23,
+    "Set matches": 23,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 128,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (a:Asset {code:21}),(b:Asset {code:22}),(s:Asset) WHERE s.code < 10 WITH s,a,b MATCH (s)-[:ROUTES]->(m), (m)-[:USES]->(d) WHERE (d=a OR d=b) RETURN count(*) AS n",
+   "answer": [
+    [
+     23
+    ]
+   ],
+   "control": [
+    [
+     23
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project",
+    "Seed heap rows": 42,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 2,
+    "Vertex heap scans": 1,
+    "NODE routes": 33,
+    "XD routes": 21,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 55,
+    "Vertex inline": 9,
+    "Vertex heap": 33,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 159,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "range": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 RETURN count(m) AS n",
+   "answer": [
+    [
+     10
+    ]
+   ],
+   "control": [
+    [
+     10
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 5,
+    "XD routes": 1,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 11,
+    "Vertex inline": 8,
+    "Vertex heap": 32,
+    "Edge inline": 0,
+    "Edge heap": 10,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 10,
+    "Property heap fetches": 10,
+    "Property matches": 10,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 10,
+    "Set matches": 10,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 108,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE 108<r.cost RETURN count(m) AS n",
+   "answer": [
+    [
+     10
+    ]
+   ],
+   "control": [
+    [
+     10
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 5,
+    "XD routes": 1,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 11,
+    "Vertex inline": 8,
+    "Vertex heap": 32,
+    "Edge inline": 0,
+    "Edge heap": 10,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 10,
+    "Property heap fetches": 10,
+    "Property matches": 10,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 10,
+    "Set matches": 10,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 108,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "range_and": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 RETURN count(m) AS n",
+   "answer": [
+    [
+     10
+    ]
+   ],
+   "control": [
+    [
+     10
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 5,
+    "XD routes": 1,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 11,
+    "Vertex inline": 8,
+    "Vertex heap": 32,
+    "Edge inline": 0,
+    "Edge heap": 10,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 10,
+    "Property heap fetches": 10,
+    "Property matches": 10,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 10,
+    "Set matches": 10,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 108,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[r:ROUTES]->(m) WHERE r.cost>108 AND true RETURN count(m) AS n",
+   "answer": [
+    [
+     10
+    ]
+   ],
+   "control": [
+    [
+     10
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Group / Project",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 14,
+    "XD routes": 2,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 30,
+    "Vertex inline": 8,
+    "Vertex heap": 32,
+    "Edge inline": 19,
+    "Edge heap": 0,
+    "Groups": 1,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 116,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "fold": [
+  {
+   "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+   "answer": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "control": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 16,
+    "Actual Rows": 9.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount",
+    "Seed heap rows": 80,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 40,
+    "Vertex heap scans": 1,
+    "NODE routes": 15,
+    "XD routes": 7,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 27,
+    "Vertex inline": 49,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 18,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 25,
+    "Set matches": 14,
+    "Trail batches": 1,
+    "Reduced groups": 9,
+    "Results": 9,
+    "Shared Hit Blocks": 210,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed AND true WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+   "answer": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "control": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 16,
+    "Actual Rows": 9.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort",
+    "Seed heap rows": 80,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 40,
+    "Vertex heap scans": 1,
+    "NODE routes": 28,
+    "XD routes": 20,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 44,
+    "Vertex inline": 49,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 18,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 9,
+    "Shared Hit Blocks": 236,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "fold_copy": [
+  {
+   "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n RETURN s.code AS depot,n ORDER BY depot",
+   "answer": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "control": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 16,
+    "Actual Rows": 9.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount",
+    "Seed heap rows": 80,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 40,
+    "Vertex heap scans": 1,
+    "NODE routes": 15,
+    "XD routes": 7,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 27,
+    "Vertex inline": 49,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 18,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 25,
+    "Set matches": 14,
+    "Trail batches": 1,
+    "Reduced groups": 9,
+    "Results": 9,
+    "Shared Hit Blocks": 210,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset),(goal:Asset {code:21}) WHERE s.code < 10 WITH s,collect(goal) AS allowed OPTIONAL MATCH (s)-[:ROUTES]->(m)-[:USES]->(d) WHERE d IN allowed WITH s,count(m) AS n,count(m) AS copyN RETURN s.code AS depot,n ORDER BY depot",
+   "answer": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "control": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 16,
+    "Actual Rows": 9.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort",
+    "Seed heap rows": 80,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 40,
+    "Vertex heap scans": 1,
+    "NODE routes": 28,
+    "XD routes": 20,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 44,
+    "Vertex inline": 49,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 18,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 9,
+    "Shared Hit Blocks": 236,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "bound": [
+  {
+   "query": "MATCH (end1:Asset {code:21}) WITH end1 MATCH (mid:Asset)-[:USES]->(d) WHERE d IN [end1] RETURN mid.code AS k ORDER BY k",
+   "answer": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     13
+    ],
+    [
+     15
+    ]
+   ],
+   "control": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     13
+    ],
+    [
+     15
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / BoundSetScan / Sort",
+    "Seed heap rows": 1,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 1,
+    "Vertex heap scans": 0,
+    "NODE routes": 1,
+    "XD routes": 1,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 4,
+    "Vertex inline": 5,
+    "Vertex heap": 0,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 1,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 35,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (end1:Asset {code:21}) WITH end1 MATCH (mid:Asset)-[:USES]->(d) WHERE d=end1 RETURN mid.code AS k ORDER BY k",
+   "answer": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     13
+    ],
+    [
+     15
+    ]
+   ],
+   "control": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     13
+    ],
+    [
+     15
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / Sort",
+    "Seed heap rows": 41,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 1,
+    "Vertex heap scans": 1,
+    "NODE routes": 40,
+    "XD routes": 8,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 8,
+    "Vertex inline": 5,
+    "Vertex heap": 0,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 118,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "seed": [
+  {
+   "query": "MATCH (d:Asset {title:'asset12'}) RETURN d.code AS k",
+   "answer": [
+    [
+     12
+    ]
+   ],
+   "control": [
+    [
+     12
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project",
+    "Seed heap rows": 40,
+    "Seed text rejects": 39,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 0,
+    "XD routes": 0,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 0,
+    "Vertex inline": 2,
+    "Vertex heap": 0,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 28,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (d:Asset) WHERE d.title='asset12' RETURN d.code AS k",
+   "answer": [
+    [
+     12
+    ]
+   ],
+   "control": [
+    [
+     12
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 8,
+    "Actual Rows": 1.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 0,
+    "XD routes": 0,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 0,
+    "Vertex inline": 9,
+    "Vertex heap": 32,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 0,
+    "Sampled sources": 0,
+    "Estimated forward edges": 0,
+    "Property range rows": 0,
+    "Property heap fetches": 0,
+    "Property matches": 0,
+    "Ordered stops": 0,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 0,
+    "Set matches": 0,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 1,
+    "Shared Hit Blocks": 99,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ],
+ "limit": [
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT 4",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 7,
+    "XD routes": 3,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 16,
+    "Vertex inline": 24,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 3,
+    "Property heap fetches": 3,
+    "Property matches": 5,
+    "Ordered stops": 1,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 5,
+    "Set matches": 5,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 117,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  },
+  {
+   "query": "MATCH (s:Asset) WHERE s.code < 10 WITH s MATCH (s)-[:ROUTES]->(m:Asset) WHERE m.tick <= 150 RETURN m.tick AS clock,m.code AS mid,s.code AS depot ORDER BY clock DESC,mid,depot LIMIT $k",
+   "answer": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "control": [
+    [
+     150,
+     15,
+     4
+    ],
+    [
+     150,
+     15,
+     5
+    ],
+    [
+     140,
+     14,
+     3
+    ],
+    [
+     140,
+     14,
+     4
+    ]
+   ],
+   "plan": {
+    "Node Type": "Custom Scan",
+    "Custom Plan Provider": "GraphExpandPipeline",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 0.0,
+    "Total Cost": 10.0,
+    "Plan Rows": 1000,
+    "Plan Width": 24,
+    "Actual Rows": 4.0,
+    "Actual Loops": 1,
+    "Disabled": false,
+    "Execution": "C / typed slots / GraphExpand",
+    "Operators": "VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand",
+    "Seed heap rows": 40,
+    "Seed text rejects": 0,
+    "Vertex index seeks": 0,
+    "Vertex heap scans": 1,
+    "NODE routes": 7,
+    "XD routes": 3,
+    "Dense routes": 0,
+    "Dense leaves": 0,
+    "Edges examined": 16,
+    "Vertex inline": 24,
+    "Vertex heap": 40,
+    "Edge inline": 0,
+    "Edge heap": 0,
+    "Groups": 0,
+    "Shortest paths": 0,
+    "BFS vertices": 0,
+    "BFS starts": 0,
+    "BFS reuses": 0,
+    "TopK bypassed projections": 0,
+    "Early predicate rejects": 0,
+    "Frontier rows": 9,
+    "Sampled sources": 5,
+    "Estimated forward edges": 19,
+    "Property range rows": 3,
+    "Property heap fetches": 3,
+    "Property matches": 5,
+    "Ordered stops": 1,
+    "Budget fallbacks": 0,
+    "Reverse anchors": 0,
+    "Reverse input edges": 0,
+    "Set probes": 5,
+    "Set matches": 5,
+    "Trail batches": 0,
+    "Reduced groups": 0,
+    "Results": 4,
+    "Shared Hit Blocks": 117,
+    "Shared Read Blocks": 0,
+    "Shared Dirtied Blocks": 0,
+    "Shared Written Blocks": 0,
+    "Local Hit Blocks": 0,
+    "Local Read Blocks": 0,
+    "Local Dirtied Blocks": 0,
+    "Local Written Blocks": 0,
+    "Temp Read Blocks": 0,
+    "Temp Written Blocks": 0
+   }
+  }
+ ]
+}

@@ -49,7 +49,7 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
     q->root=CurrentMemoryContext;
     q->tmp=AllocSetContextCreate(q->root,"pgadj row",ALLOCSET_DEFAULT_SIZES);
     q->info=info;q->desc=desc;
-    initStringInfo(&q->ops);
+    initStringInfo(&q->ops);initStringInfo(&q->choices);
     gxneed(VARSIZE_ANY_EXHDR(DatumGetTextPP(a[1]))<=65536,"Cypher too large");
     clauses=parse_cypher(TextDatumGetCString(a[1]));
     gxneed(list_length(clauses)>=2 && list_length(clauses)<=GX_MAX && !llast(clauses) &&
@@ -60,7 +60,7 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
         stages=lappend(stages,gbstage(q,clauses,&pos));
     gxneed(((GStage *)llast(stages))->n==desc->natts,"result column count mismatch");
     foreach(cell,stages) q->out=grun(q,lfirst(cell),q->out);
-    info->ops=q->ops.data;
+    info->ops=q->ops.data;info->choices=q->choices.data;
     gx_close(q->db);q->db=NULL;
     return q;
 }

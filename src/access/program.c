@@ -10,6 +10,7 @@
 #include "nodes/extensible.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/cost.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
@@ -22,7 +23,8 @@
 #include "utils/syscache.h"
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
-bool pgadj_frontier_paths=true,pgadj_trail_batch=true;
+bool pgadj_verify_estimates=false;
+bool pgadj_frontier_paths=true,pgadj_trail_batch=true,pgadj_graph_costs=true;
 static set_rel_pathlist_hook_type before_program;
 typedef struct {
     CustomScanState css;
@@ -58,6 +60,7 @@ pull(ScanState *scan)
             a[i]=ExecEvalExpr(s->args[i],scan->ps.ps_ExprContext,&z);
             if(z) ereport(ERROR,(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),errmsg("pgadj: null pipeline input")));
         }
+        s->info.linear=!intVal(linitial(((CustomScan *)scan->ps.plan)->custom_private));
         s->q=gx_execute(a,out->tts_tupleDescriptor,&s->info);
     }
     s->done=!gx_next(s->q,out);
@@ -71,17 +74,35 @@ static void finish(CustomScanState *node){
     ExecClearTuple(node->ss.ss_ScanTupleSlot);
     if(s->q) gx_end(s->q);
     s->q=NULL;
-    s->info.ops=NULL;
+    s->info.ops=s->info.choices=NULL;
     s->done=false;
     MemoryContextReset(s->ctx);
 }
 static void rescan(CustomScanState *node){finish(node);ExecScanReScan(&node->ss);}
 static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
     GInfo *s=&((ProgramState *)node)->info;
+    List *meta=((CustomScan *)node->ss.ps.plan)->custom_private;
+    ExplainPropertyText("Graph path",intVal(linitial(meta))?"Adaptive":"Forward",es);
+    ExplainPropertyText("Graph planner",strVal(lsecond(meta)),es);
     ExplainPropertyText("Execution","C / typed slots / GraphExpand",es);
     if(es->analyze){
         ExplainPropertyText("Operators",s->ops?s->ops:"",es);
+        ExplainPropertyText("Graph decisions",s->choices?s->choices:"",es);
 #define STAT(k,v) ExplainPropertyUInteger(k,NULL,s->v,es)
+        STAT("MATCH scopes",ir_matches);
+        STAT("Pattern edges",ir_edges);
+        STAT("Frontier alternatives",alternatives);
+        STAT("Cost rejections",denied);
+        STAT("Verified sources",verified);
+        STAT("Verified forward edges",exact_edges);
+        STAT("Minimum sample degree",sample_min);
+        STAT("Maximum sample degree",sample_max);
+        STAT("Capped samples",sample_capped);
+        STAT("Batch reuse hits",cache_hits);
+        STAT("Batch fills",cache_misses);
+        STAT("Existence set builds",semi_builds);
+        STAT("Existence probes",semi_hits);
+        STAT("TopK replacements",heap_updates);
         STAT("Seed heap rows",seed_rows);
         STAT("Seed text rejects",seed_rejects);
         STAT("Vertex index seeks",index_seeds);
@@ -142,6 +163,7 @@ plan_pipeline(PlannerInfo *root,RelOptInfo *r,CustomPath *path,List *tl,List *cl
     c->custom_exprs=copyObject(fn->args);
     c->custom_scan_tlist=build_physical_tlist(root,r);
     c->custom_relids=bms_copy(r->relids);
+    c->custom_private=copyObject(path->custom_private);
     c->flags=path->flags;
     c->methods=&scan_methods;
     return &c->scan.plan;
@@ -169,29 +191,56 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
     ext=get_extension_oid("pgadj",true);
     if(!OidIsValid(ext) || getExtensionOfObject(ProcedureRelationId,f->funcid)!=ext) return;
     base=linitial(r->pathlist);
-    p=makeNode(CustomPath);
-    p->path.pathtype=T_CustomScan;
-    p->path.parent=r;
-    p->path.pathtarget=r->reltarget;
-    p->path.param_info=base->param_info;
-    p->path.rows=base->rows;
-    p->path.disabled_nodes=base->disabled_nodes;
-    p->path.startup_cost=base->startup_cost;
-    p->path.total_cost=base->total_cost;
-    p->flags=CUSTOMPATH_SUPPORT_PROJECTION;
-    p->methods=&methods;
-    r->pathlist=r->partial_pathlist=NIL;
-    add_path(r,&p->path);
+    {
+        Node *cy=list_nth(f->args,1);
+        GEstimate est={.rows=base->rows,.work=base->rows,.adaptive=true};
+        Cost forward,adaptive;
+        char *detail;
+        if(superuser() && IsA(cy,Const) && !((Const *)cy)->constisnull &&
+           ((Const *)cy)->consttype==TEXTOID)
+            est=gx_estimate(((Const *)cy)->constvalue);
+        r->rows=clamp_row_est(est.rows);
+        /* Stages finish before the first pull. The second path pays for
+         * sampling and can switch to a cheaper access at a WITH barrier.
+         * Discount is a prior, not a substituted execution measurement. */
+        forward=cpu_operator_cost*est.work;
+        adaptive=cpu_operator_cost*(8+0.80*est.work);
+        detail=psprintf("%s work=%.1f forward=%.4f %s",
+                       est.known?"AST":"runtime text",est.work,forward,
+                       est.adaptive?psprintf("adaptive=%.4f",adaptive):"no frontier");
+        r->pathlist=r->partial_pathlist=NIL;
+        for(int mode=0;mode<=(est.adaptive?1:0);mode++){
+            p=makeNode(CustomPath);
+            p->path.pathtype=T_CustomScan;
+            p->path.parent=r;
+            p->path.pathtarget=r->reltarget;
+            p->path.param_info=base->param_info;
+            p->path.rows=r->rows;
+            p->path.disabled_nodes=base->disabled_nodes;
+            p->path.startup_cost=base->startup_cost+(mode?adaptive:forward);
+            p->path.total_cost=p->path.startup_cost+cpu_tuple_cost*r->rows;
+            p->flags=CUSTOMPATH_SUPPORT_PROJECTION;
+            p->methods=&methods;
+            p->custom_private=list_make2(makeInteger(mode),makeString(detail));
+            add_path(r,&p->path);
+        }
+    }
 }
 
 void
 pgadj_program_init(void)
 {
+    DefineCustomBoolVariable("pgadj.verify_frontier_estimates",
+                             "Count the full first hop separately for diagnostic plans only.",
+                             NULL,&pgadj_verify_estimates,false,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_graph_costs",
+                             "Rank legal frontier alternatives by cost before guarded execution.",
+                             NULL,&pgadj_graph_costs,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_frontier_paths",
                              "Enable cost-guarded reverse and property scans on bound vertex sets.",
                              NULL,&pgadj_frontier_paths,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_trail_batch",
-                             "Group disjoint typed path prefixes by vertex before counting.",
+                             "Reuse repeated vertex expansions and group disjoint typed prefixes.",
                              NULL,&pgadj_trail_batch,true,PGC_USERSET,0,NULL,NULL,NULL);
     RegisterCustomScanMethods(&scan_methods);
     before_program=set_rel_pathlist_hook;

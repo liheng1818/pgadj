@@ -60,6 +60,7 @@ struct GExpr {
     GV constant;
     GExpr **a;
     GMatch *sub;
+    struct GProbe *probe;
 };
 typedef struct GVertex {
     int slot,n;
@@ -68,6 +69,8 @@ typedef struct GVertex {
     char **keys;
     GExpr **vals;
     GExpr *seek[2],*anchors;
+    char *text;
+    int textatt;
 } GVertex;
 typedef struct GRel {
     int slot,dir,lo,hi,n;
@@ -96,7 +99,7 @@ typedef struct GColumn {
 } GColumn;
 struct GStage {
     GExpr *leading;
-    int nm,n,nsort,limit;
+    int nm,n,nsort,limit,skip;
     bool distinct,aggregate;
     GMatch **m;
     GExpr *where,**sort;
@@ -127,8 +130,10 @@ struct GQuery {
     GField fields[GX_SLOTS];
     GLabel labels[GX_SLOTS];
     GType types[GX_SLOTS];
-    StringInfoData ops;
-    MemoryContext root,tmp;
+    StringInfoData ops,choices;
+    MemoryContext root,tmp,batch;
+    struct GBatchEntry *cache;
+    Size space;
     GOutput *out;
     TupleDesc desc;
 };
@@ -181,7 +186,8 @@ static int gcmp(GV a,GV b)
     if(a.tag==GREL) return (a.e->id>b.e->id)-(a.e->id<b.e->id);
     if(a.tag==GLIST || a.tag==GMAP || a.tag==GPATH){
         for(int i=0;i<Min(a.l->n,b.l->n);i++){
-            int d=gcmp(a.l->v[i],b.l->v[i]);
+            int d=a.tag==GMAP?strcmp(a.l->names[i],b.l->names[i]):0;
+            if(!d) d=gcmp(a.l->v[i],b.l->v[i]);
             if(d) return d;
         }
         return a.l->n-b.l->n;
@@ -192,7 +198,15 @@ static uint32 ghash(GV v)
 {
     if(v.tag==GSTR) return hash_bytes((unsigned char *)v.s,strlen(v.s));
     if(v.tag==GREL) return hash_bytes_uint32((uint32)v.e->id);
-    if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH) return hash_bytes_uint32(v.l->n);
+    if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH){
+        uint32 h=hash_bytes_uint32(v.l->n);
+        check_stack_depth();
+        for(int i=0;i<v.l->n;i++){
+            if(v.tag==GMAP) h=hash_combine(h,ghash(gtext(v.l->names[i])));
+            h=hash_combine(h,ghash(v.l->v[i]));
+        }
+        return h;
+    }
     if(gnum(v)){
         double d=gdbl(v);
         if(d==0) d=0;
@@ -217,9 +231,11 @@ static void gcheck(GQuery *q)
 static GV geval(GQuery *,GExpr *);
 static GV gsubquery(GQuery *,GExpr *);
 static void gfeed(GQuery *,GOutput *,int);
+#include "gx_estimate.inc"
 #include "gx_catalog.inc"
 #include "gx_bind.inc"
 #include "gx_eval.inc"
+#include "gx_batch.inc"
 #include "gx_match.inc"
 #include "gx_stage.inc"
 #include "gx_result.inc"

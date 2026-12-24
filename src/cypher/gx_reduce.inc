@@ -85,42 +85,59 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
     GStage *s=o->stage,*prior;
     GMatch *m;
     GPath *p;
-    GExpr *test,*count,*key;
+    GExpr *test;
     GTrailCursor *cursor;
     int64 *counts;
     int types[GX_MAX],dirs[GX_MAX];
-    int group,list,agg,k;
-    bool counted=false;
+    int group=-1,list=-1;
+    bool key=false;
     if(!pgadj_frontier_paths || !in || !s->aggregate || s->distinct ||
-       s->nsort || s->where || s->nm!=1 || s->n!=2) return false;
+       s->nsort || s->where || s->nm!=1 || s->n<2) return false;
     prior=in->stage;
-    if(!prior->aggregate || prior->n!=2) return false;
+    if(!prior->aggregate) return false;
     m=s->m[0];
     if(!m->optional || m->n!=1 || !m->where) return false;
     p=m->p;
     if(!p->n || p->shortest || p->slot>=0 || p->v->fresh) return false;
-    list=prior->cols[0].agg?0:1;group=1-list;
-    agg=s->cols[0].agg?0:1;k=1-agg;
-    if(prior->cols[list].agg!=AG_COLLECT || prior->cols[group].agg ||
-       p->v->slot!=prior->cols[group].slot || s->cols[k].agg ||
-       s->cols[agg].agg!=AG_COUNT) return false;
-    key=s->cols[k].expr;count=s->cols[agg].expr;test=m->where;
-    if(key->op!=X_VAR || key->slot!=p->v->slot ||
-       count->star || count->distinct || count->a[0]->op!=X_VAR ||
-       test->op!=X_OP || !gxstr(test->name,"IN") || test->a[0]->op!=X_VAR ||
-       test->a[0]->slot!=p->v[p->n].slot || test->a[1]->op!=X_VAR ||
-       test->a[1]->slot!=prior->cols[list].slot) return false;
+    test=m->where;
+    if(test->op!=X_OP || !gxstr(test->name,"IN") || test->a[0]->op!=X_VAR ||
+       test->a[0]->slot!=p->v[p->n].slot || test->a[1]->op!=X_VAR) return false;
+    for(int i=0;i<prior->n;i++){
+        GColumn *c=prior->cols+i;
+        if(c->agg==AG_COLLECT && c->slot==test->a[1]->slot) list=i;
+        if(!c->agg){
+            if(c->slot==p->v->slot) group=i;
+            else if(c->expr->op!=X_CONST) return false;
+        }
+    }
+    if(group<0 || list<0) return false;
+    /* A fresh vertex is non-null on every successful trail. Multiple
+     * counts on such vertices can share one accumulator per input key. */
+    for(int i=0;i<s->n;i++){
+        GColumn *c=s->cols+i;
+        GExpr *x=c->expr;
+        if(!c->agg){
+            if(x->op==X_VAR && x->slot==p->v->slot) key=true;
+            else if(x->op!=X_CONST && !(x->op==X_PROP && x->a[0]->op==X_VAR &&
+                    x->a[0]->slot==p->v->slot)) return false;
+        }else{
+            bool counted=false;
+            if(c->agg!=AG_COUNT || x->star || x->distinct || x->a[0]->op!=X_VAR) return false;
+            for(int j=1;j<=p->n;j++) if(p->v[j].slot==x->a[0]->slot) counted=true;
+            if(!counted) return false;
+        }
+    }
+    if(!key) return false;
     for(int j=0;j<=p->n;j++){
         GVertex *v=p->v+j;
         if(v->label || v->n || (j && !v->fresh)) return false;
-        if(j && count->a[0]->slot==v->slot) counted=true;
+
         if(j<p->n){
             GRel *r=p->r+j;
             if(r->n!=1 || r->lo!=1 || r->hi!=1 || r->slot>=0) return false;
             types[j]=r->types[0]->kind;dirs[j]=r->dir;
         }
     }
-    if(!counted) return false;
     for(int j=0;j<in->n;j++) if(in->rows[j]->v[group].tag!=GNODE) return false;
     counts=gf_batch_count(q,in,group,list,p->n,types,dirs);
     if(counts) gop(q,"BatchByVertex");
@@ -129,7 +146,7 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
     for(int j=0;j<in->n;j++){
         GV *row=in->rows[j]->v;
         GList *set=row[list].l;
-        GV output[2];
+        GV output[GX_MAX];
         int64 n=counts?counts[j]:0,id;
         gcheck(q);
         if(!counts && set->n){
@@ -144,7 +161,8 @@ gf_reduce(GQuery *q,GOutput *o,GOutput *in)
             }
         }
         gassign(q,prior,row);
-        output[k]=row[group];output[agg]=gint(n);
+        for(int k=0;k<s->n;k++)
+            output[k]=s->cols[k].agg?gint(n):geval(q,s->cols[k].expr);
         q->info->groups++;
         q->info->reduced++;
         gready(q,o,output);

@@ -1,0 +1,44 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'A': 6, 'B': 6, 'C': 7, 'D': 5, 'E': 5, 'F': 3, 'G': 8, 'H': 11, 'I': 7, 'J': 5, 'K': 4, 'L': 8, 'M': 9, 'N': 4, 'O': 6, 'P': 5}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   992
+Blocks scanned:  3071
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+order VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+pivot VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseKeyExpand seed rejected 0 1
+pivot VertexScan / Project / GraphExpand / Group / Project / ReverseKeyExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseSetExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / ReverseSetExpand seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / EdgePropertyFilter seed rejected 0 1
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / BatchByVertex / GroupedTrailCount seed rejected 0 9
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+seed VertexScan / Project seed rejected 39 1
+seed VertexScan / Project seed rejected 39 1
+limit VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+limit VertexScan / Project / GraphExpand / TopK / OrderedPropertyExpand seed rejected 0 4
+J9 PASS {'A': 15, 'B': 11, 'C': 6, 'D': 4, 'E': 4, 'F': 5, 'G': 5, 'H': 3}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   990
+Blocks scanned:  3043
+Bad checksums:  0
+Data checksum version: 1
