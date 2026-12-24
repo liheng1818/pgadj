@@ -32,9 +32,11 @@ valid_layout(Page p,const GraphHeader *h)
     GraphLayout expected;
     uint32 cover=coverage(h);
     if(h->flags>W64 || !valid_cover(cover) || (!h->flags && cover) ||
-       h->stage!=page_tag(h->flags,cover)) return false;
+       h->vertex_attr>MaxHeapAttributeNumber || (!h->flags && h->vertex_attr) ||
+       h->stage!=page_tag(h->flags,cover,h->vertex_attr)) return false;
     expected=layouts[h->flags];
     expected.coverage_hash=cover;
+    expected.vertex_column=h->vertex_attr;
     return !memcmp((char *)p+GRAPH_HEADER_BYTES,&expected,sizeof(expected));
 }
 
@@ -55,16 +57,17 @@ write_page(Relation r, BlockNumber blk, const GraphHeader *h)
     if(h->kind==META_PAGE){
         GraphLayout desc=layouts[h->flags];
         desc.coverage_hash=coverage(h);
+        desc.vertex_column=h->vertex_attr;
         memcpy((char *)p+GRAPH_HEADER_BYTES,&desc,sizeof(desc));
     }
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
 }
 void
-graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover)
+graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover, uint32 vertex_attr)
 {
     GraphHeader h = {0};
-    if (!valid_cover(cover) || (!layout && cover) || layout<CONTROL || layout>W64 || maxvid<0 || graph<=0 || gen<=0 || role<NODE || role>EDGE_BIND ||
+    if (vertex_attr>MaxHeapAttributeNumber || !valid_cover(cover) || (!layout && (cover || vertex_attr)) || layout<CONTROL || layout>W64 || maxvid<0 || graph<=0 || gen<=0 || role<NODE || role>EDGE_BIND ||
         r->rd_rel->relpersistence!=RELPERSISTENCE_PERMANENT || RelationGetNumberOfBlocks(r)!=0)
         GUARD_ERROR("invalid storage initialization");
 #ifndef PGADJ_TEST
@@ -85,7 +88,8 @@ graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 
     h.space=r->rd_locator.spcOid;
     h.fileno=r->rd_locator.relNumber;
     h.flags=layout;
-    h.stage=page_tag(layout,cover);
+    h.vertex_attr=vertex_attr;
+    h.stage=page_tag(layout,cover,vertex_attr);
     h.marker=maxvid;
     h.pagesize=BLCKSZ;
     write_page(r,P_NEW,&h);
@@ -138,7 +142,7 @@ pgadj_initialize(PG_FUNCTION_ARGS)
     admin_only();
     if(role<NODE || role>DENSE) GUARD_ERROR("invalid internal store");
     r=open_part(PG_GETARG_OID(0),role,AccessExclusiveLock);
-    graph_meta_init(r,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,InvalidOid,role==NODE ? PG_GETARG_OID(6) : 0,PG_GETARG_INT32(4),PG_GETARG_INT64(5),PG_GETARG_INT32(7));
+    graph_meta_init(r,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,InvalidOid,role==NODE ? PG_GETARG_OID(6) : 0,PG_GETARG_INT32(4),PG_GETARG_INT64(5),PG_GETARG_INT32(7),PG_GETARG_INT32(8));
     relation_close(r,NoLock);
 #ifdef PGADJ_TEST
     if(role==NODE) {
@@ -158,17 +162,19 @@ pgadj_validate(PG_FUNCTION_ARGS)
     Relation r;
     GraphHeader h;
     uint32 cov=PG_GETARG_INT32(7);
-    bool inc=role==EDGE_BIND && cov;
+    uint32 vattr=PG_GETARG_INT32(8);
+    int nkeys=role==VERTEX_BIND ? 2 : 4;
+    uint32 inc=role==VERTEX_BIND ? vattr : cov>>16;
     admin_only();
     r=open_part(PG_GETARG_OID(0),role,AccessShareLock);
     if(role>=VERTEX_BIND && (!r->rd_index || !r->rd_index->indisvalid ||
         !r->rd_index->indisready || !r->rd_index->indislive ||
-        r->rd_index->indrelid!=owner || r->rd_index->indnatts!=(role==VERTEX_BIND?2:4+inc) ||
-        r->rd_index->indnkeyatts!=(role==VERTEX_BIND?2:4) ||
-        (inc && r->rd_index->indkey.values[4]!=(cov>>16))))
+        r->rd_index->indrelid!=owner || r->rd_index->indnatts!=nkeys+(inc!=0) ||
+        r->rd_index->indnkeyatts!=nkeys ||
+        (inc && r->rd_index->indkey.values[nkeys]!=inc)))
         GUARD_ERROR("invalid heap binding");
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
-    if(coverage(&h)!=cov || h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
+    if(h.vertex_attr!=vattr || coverage(&h)!=cov || h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
        (h.flags && RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) :
            (role==RXD || role==DENSE ? h.count : 0))))
         GUARD_ERROR("layout, high water mark or relation length mismatch");

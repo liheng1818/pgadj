@@ -116,7 +116,7 @@ static void
 open_reader(Reader *r,Datum name,bool topology)
 {
     Oid arg=TEXTOID;
-    Datum cols[10];
+    Datum cols[11];
     const char *keys[]={"src","dst","eid","type_id"};
     int i;
     Snapshot snap=GetActiveSnapshot();
@@ -127,10 +127,10 @@ open_reader(Reader *r,Datum name,bool topology)
         ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                        errmsg("pgadj: frozen traversal requires a primary, non-serializable MVCC snapshot")));
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot enter SPI");
-    if(SPI_execute_with_args("SELECT node,graph_id,generation,v,e,layout,maxvid,rxd,dense,cover "
+    if(SPI_execute_with_args("SELECT node,graph_id,generation,v,e,layout,maxvid,rxd,dense,cover,vertex_attr "
                              "FROM pgadj._bound($1)",1,&arg,&name,NULL,false,1)!=SPI_OK_SELECT ||
        SPI_processed!=1) GUARD_ERROR("graph not found");
-    for(i=0;i<10;i++){
+    for(i=0;i<11;i++){
         bool null;
         cols[i]=SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,i+1,&null);
         if(null) GUARD_ERROR("incomplete graph binding");
@@ -151,7 +151,7 @@ open_reader(Reader *r,Datum name,bool topology)
     SPI_finish();
     r->node=open_part(DatumGetObjectId(cols[0]),NODE,AccessShareLock);
     r->meta=check_page(r->node,0,DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),NODE,InvalidOid);
-    if(!r->meta.flags || coverage(&r->meta)!=DatumGetInt32(cols[9]) || r->meta.flags!=DatumGetInt32(cols[5]) ||
+    if(!r->meta.flags || r->meta.vertex_attr!=DatumGetInt32(cols[10]) || coverage(&r->meta)!=DatumGetInt32(cols[9]) || r->meta.flags!=DatumGetInt32(cols[5]) ||
        r->meta.nentries!=DatumGetObjectId(cols[3]) || r->meta.marker!=DatumGetInt64(cols[6]) ||
        RelationGetNumberOfBlocks(r->node)-1!=node_last(r->meta.flags,r->meta.marker))
         GUARD_ERROR("invalid or incomplete Node Store");

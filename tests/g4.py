@@ -45,4 +45,43 @@ for fmt in ('C32','W64'):
     note('G4-A3',fmt=fmt,vm=a['vertex_vm'],fallback=a['vertex_heap'])
     drop()
     vacuum()
+
+def physical(fmt):
+    rows('checkpoint')
+    path=val('select pg_relation_filepath(node) from pgadj.registry')
+    raw=(data/path).read_bytes()
+    width,slots=(80,100) if fmt=='C32' else (104,77)
+    assert len(raw)==(1200//slots+2)*8192
+    for u,stamp in rows('select vid,stamp from v'):
+        page=(1+u//slots)*8192
+        slot=u%slots
+        assert struct.unpack_from('=I',raw,page+116)[0]>>28==13
+        assert struct.unpack_from('=Q',raw,page+120)[0]==3
+        assert bool(raw[page+8160+slot//8] & (1<<(slot%8)))==(stamp is None)
+        assert struct.unpack_from('=q',raw,page+128+slot*width+8)[0]==(stamp or 0)
+    return len(raw)
+for fmt in ('C32','W64'):
+    info=build(fmt,", 'stamp'")
+    assert info['vertex_column']=='stamp' and info['cover_column']=='ts'
+    assert 'INCLUDE (stamp)' in val('select pg_get_indexdef(vi) from pgadj.registry')
+    assert bfs(1)==expected
+    size=physical(fmt)
+    note('G4-B1',fmt=fmt,rows=1200,bytes=size,extremes=True)
+    rows("begin;select pgadj.rebuild_graph('g');rollback")
+    assert val("select pgadj.graph_status('g')")['generation']==info['generation']
+    assert val("select pgadj.rebuild_graph('g')")['vertex_column']=='stamp'
+    assert physical(fmt)==size
+    assert val("select sum(edge_value) from pgadj.walk_property('g',1,'OUT')")==sum(2*u for u in range(2,1101))
+    note('G4-B2',fmt=fmt,rollback=True,rebuild=True,edge_value=True)
+    drop()
+for col in ('vid','label_id','n','missing',''):
+    reject('G4-B3',f"select pgadj.create_graph_index('g','v','e','C32','{col}')",{'22023'})
+    assert not val("select count(*) from pgadj.registry")
+rows('checkpoint')
+assert val("select pgadj.create_graph_index('g','v','e','C32','stamp')")['vertex_coverage']
+cluster('immediate')
+assert bfs(1)==expected
+assert not val("select pgadj.graph_status('g')")['coverage']
+note('G4-B4',recovered=True,vertex_only=True,bytes=physical('C32'))
+drop()
 (root/'build/g4.json').write_text(json.dumps(events,indent=1))

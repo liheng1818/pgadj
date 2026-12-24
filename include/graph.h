@@ -42,14 +42,17 @@ typedef struct GraphHeader {
     uint32 space;
     uint32 fileno;
     uint32 stage;
-    uint8 reserved[8];
+    union {
+        uint8 reserved[8];    /* RXD and Dense data pages */
+        uint64 vertex_attr;   /* all metapages and NODE pages */
+    };
 } GraphHeader;
 StaticAssertDecl(SizeOfPageHeaderData == 24, "PG header");
 StaticAssertDecl(sizeof(GraphHeader) == 104, "graph header");
 StaticAssertDecl(offsetof(GraphHeader, generation)==8 && offsetof(GraphHeader, flags)==24, "header offsets");
 typedef struct GraphLayout {
     uint16 layout_id, node_width, edge_width, key_width;
-    uint32 block_bytes, sparse_budget, coverage_hash, free_hint;
+    uint32 block_bytes, sparse_budget, coverage_hash, vertex_column;
 } GraphLayout;
 StaticAssertDecl(sizeof(GraphLayout)==24, "layout descriptor");
 static inline GraphHeader *header(Page p) {
@@ -61,16 +64,19 @@ extern const GraphLayout layouts[3];
 /* Coverage word: the high half is the edge heap attnum and the low half
  * is the (undirected) relationship type. Zero keeps the F3 byte format.
  * Persist it both in the layout descriptor and the versioned page tag. */
+#define G4_TAG 0xd0000000U
 #define G3_TAG 0xc0000000U
 #define COVER_MASK 0x0fffffffU
 static inline bool valid_cover(uint32 c) {
     return !c || ((c>>16)>0 && (c>>16)<=1600 && (c&65535)>0 && (c&65535)<=32767);
 }
-static inline uint32 page_tag(int layout,uint32 cover) {
+static inline uint32 page_tag(int layout,uint32 cover,uint32 vertex_attr) {
+    if(vertex_attr) return G4_TAG|cover;
     return cover ? (G3_TAG|cover) : (layout ? 0x080d0001U : 0x080a0001U);
 }
 static inline uint32 coverage(const GraphHeader *h) {
-    return (h->stage & ~COVER_MASK)==G3_TAG ? h->stage & COVER_MASK : 0;
+    uint32 tag=h->stage & ~COVER_MASK;
+    return tag==G3_TAG || tag==G4_TAG ? h->stage & COVER_MASK : 0;
 }
 static inline bool covered(const GraphHeader *h,unsigned td) {
     return (td>>1)!=0 && (td>>1)==(coverage(h)&65535);
@@ -78,7 +84,7 @@ static inline bool covered(const GraphHeader *h,unsigned td) {
 static inline unsigned edge_stride(const GraphHeader *h,unsigned td) {
     return layouts[h->flags].edge_width+(covered(h,td) ? 8 : 0);
 }
-extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover);
+extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover, uint32 vertex_attr);
 extern void write_page(Relation r,BlockNumber blk,const GraphHeader *h);
 extern GraphHeader check_page(Relation r,BlockNumber blk,int64 graph,int64 gen,int role,Oid owner);
 extern Relation open_part(Oid id,int role,LOCKMODE mode);

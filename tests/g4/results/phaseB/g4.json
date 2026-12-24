@@ -1,0 +1,102 @@
+{
+ "G4-A1": [
+  {
+   "fmt": "C32",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  },
+  {
+   "fmt": "W64",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  }
+ ],
+ "G4-A2": [
+  {
+   "fmt": "C32",
+   "lazy": true,
+   "absent": true
+  },
+  {
+   "fmt": "W64",
+   "lazy": true,
+   "absent": true
+  }
+ ],
+ "G4-A3": [
+  {
+   "fmt": "C32",
+   "vm": 1059,
+   "fallback": 41
+  },
+  {
+   "fmt": "W64",
+   "vm": 1059,
+   "fallback": 41
+  }
+ ],
+ "G4-B1": [
+  {
+   "fmt": "C32",
+   "rows": 1200,
+   "bytes": 114688,
+   "extremes": true
+  },
+  {
+   "fmt": "W64",
+   "rows": 1200,
+   "bytes": 139264,
+   "extremes": true
+  }
+ ],
+ "G4-B2": [
+  {
+   "fmt": "C32",
+   "rollback": true,
+   "rebuild": true,
+   "edge_value": true
+  },
+  {
+   "fmt": "W64",
+   "rollback": true,
+   "rebuild": true,
+   "edge_value": true
+  }
+ ],
+ "G4-B3": [
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','vid')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','label_id')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','n')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','missing')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32','')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected one stored non-key bigint vertex property"
+  }
+ ],
+ "G4-B4": [
+  {
+   "recovered": true,
+   "vertex_only": true,
+   "bytes": 114688
+  }
+ ]
+}

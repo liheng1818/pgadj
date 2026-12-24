@@ -24,9 +24,10 @@
 #define X1_BYTES 32
 #define BITMAP_BYTES 16
 #define MAP_POS (BLCKSZ-BITMAP_BYTES)
+#define NULL_POS (MAP_POS-BITMAP_BYTES)
 #define SLOTS(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[l].node_width)
 StaticAssertDecl(sizeof(ItemPointerData)==6, "TID encoding");
-StaticAssertDecl(GRAPH_HEADER_BYTES+100*80<=MAP_POS && GRAPH_HEADER_BYTES+77*104<=MAP_POS,"bitmap overlaps slots");
+StaticAssertDecl(GRAPH_HEADER_BYTES+100*80<=NULL_POS && GRAPH_HEADER_BYTES+77*104<=NULL_POS,"bitmap overlaps slots");
 StaticAssertDecl(X1_BYTES+3*16==80 && X1_BYTES+3*24==104,"record widths");
 
 typedef struct Address { BlockNumber blk; unsigned slot,off; } Address;
@@ -63,7 +64,7 @@ address(int layout,int64 vid)
     a.blk=(BlockNumber)blk;
     a.slot=vid%SLOTS(layout);
     a.off=GRAPH_HEADER_BYTES+a.slot*layouts[layout].node_width;
-    if(a.off+layouts[layout].node_width>MAP_POS) GUARD_ERROR("bad slot offset");
+    if(a.off+layouts[layout].node_width>NULL_POS) GUARD_ERROR("bad slot offset");
     return a;
 }
 
@@ -93,7 +94,7 @@ Datum pgadj_address(PG_FUNCTION_ARGS)
     return as_json(&s);
 }
 
-/* Bytes 0..5 TID, 6..7 label, 8..31 reserved references. Page tail has
+/* Bytes 0..5 TID, 6..7 label, 8..15 optional int8, 16..31 route references. Page tail has
  * one occupancy bit per slot, independent of the TID and of the count. */
 static uint64
 get_id(const char *p,unsigned k)
@@ -141,7 +142,7 @@ node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
        meta->marker>PG_INT64_MAX || (uint64)(blk-1)*SLOTS(meta->flags)>meta->marker ||
        PageIsNew(p) || PageGetPageSize(p)!=BLCKSZ || PageGetPageLayoutVersion(p)!=PG_PAGE_LAYOUT_VERSION ||
        ph->pd_lower!=BLCKSZ || ph->pd_upper!=BLCKSZ || ph->pd_special!=BLCKSZ ||
-       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT || h->stage!=meta->stage ||
+       h->magic!=GRAPH_MAGIC || h->version!=GRAPH_FORMAT || h->stage!=meta->stage || h->vertex_attr!=meta->vertex_attr ||
        h->role!=NODE || h->kind!=NODE_PAGE || h->flags!=meta->flags || h->block!=blk ||
        h->pagesize!=BLCKSZ || h->generation!=meta->generation || h->graph!=meta->graph ||
        h->owner!=heap || meta->nentries!=heap || h->self!=meta->self || h->marker!=meta->marker ||
@@ -275,7 +276,7 @@ decode(Page p,Address a,int layout,Record *rec,Stats *project)
     memcpy(&rec->root,r,6);
     check_tid(&rec->root);
     memcpy(&rec->label,r+6,2);
-    if(!rec->label || memcmp(r+8,zero,8)) GUARD_ERROR("invalid label or version reference");
+    if(!rec->label || (!header(p)->vertex_attr && memcmp(r+8,zero,8))) GUARD_ERROR("invalid label or version reference");
     memset(&rec->route,0,sizeof(Route));
     rec->route.xd=get_ref(r+16);
     rec->route.dense=get_ref(r+24);
@@ -311,7 +312,7 @@ decode(Page p,Address a,int layout,Record *rec,Stats *project)
 }
 
 static void
-write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry)
+write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry,Datum prop,bool prop_null)
 {
     int layout=ctx->meta.flags;
     Address a=address(layout,vid);
@@ -338,6 +339,16 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry)
     if(!entry){
         memcpy(r,root,6);
         memcpy(r+6,&label,2);
+        if(ctx->meta.vertex_attr){
+            /* The NULL bitmap lives in unused page padding. All 64-bit
+             * values including INT64_MIN remain available as payload. */
+            if(prop_null)
+                ((uint8 *)p)[NULL_POS+a.slot/8]|=1u<<(a.slot%8);
+            else {
+                int64 value=DatumGetInt64(prop);
+                memcpy(r+8,&value,sizeof(value));
+            }
+        }
         ((unsigned char *)p)[MAP_POS+a.slot/8]|=1u<<(a.slot%8);
         header(p)->count++;
     }else{
@@ -362,7 +373,7 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry)
 static void
 publish_route(void *ctx,uint64 vid,Route *route)
 {
-    write_slot(ctx,vid,NULL,0,route);
+    write_slot(ctx,vid,NULL,0,route,0,false);
 }
 
 /* Build exclusively in a fresh, unpublished relation. PostgreSQL abort
@@ -379,7 +390,9 @@ visit_root(Relation index,ItemPointer tid,Datum *v,bool *nulls,bool live,void *a
     if(ctx->role==VERTEX_BIND){
         int label=DatumGetInt32(v[1]);
         if(label<1 || label>65535) GUARD_ERROR("label_id must be 1..65535");
-        write_slot(ctx,DatumGetInt64(v[0]),tid,label,NULL);
+        write_slot(ctx,DatumGetInt64(v[0]),tid,label,NULL,
+                   ctx->meta.vertex_attr && !nulls[2] ? v[2] : 0,
+                   ctx->meta.vertex_attr && nulls[2]);
     }else{
         int64 src=DatumGetInt64(v[0]),dst=DatumGetInt64(v[1]);
         int64 eid=DatumGetInt64(v[2]);
@@ -450,6 +463,9 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
     if(ctx.store->rd_createSubid==InvalidSubTransactionId || ctx.meta.flags!=layout ||
        ctx.meta.nentries!=vertex || (role==VERTEX_BIND && RelationGetRelid(t)!=vertex))
         GUARD_ERROR("expected a fresh Node Store bound to this vertex heap");
+    if(role==VERTEX_BIND && (info->ii_NumIndexAttrs!=2+(ctx.meta.vertex_attr!=0) ||
+       (ctx.meta.vertex_attr && info->ii_IndexAttrNumbers[2]!=ctx.meta.vertex_attr)))
+        GUARD_ERROR("vertex include does not match node layout");
     if(role==EDGE_BIND && (info->ii_NumIndexAttrs!=4+(coverage(&ctx.meta)!=0) ||
        (coverage(&ctx.meta) && info->ii_IndexAttrNumbers[4]!=(coverage(&ctx.meta)>>16))))
         GUARD_ERROR("edge include does not match node layout");

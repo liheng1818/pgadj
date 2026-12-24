@@ -26,7 +26,7 @@ pool_open(Pool *pool,Oid oid,int role,GraphHeader *node,bool writing)
     memset(pool,0,sizeof(*pool));
     pool->r=open_part(oid,role,writing ? AccessExclusiveLock : AccessShareLock);
     pool->meta=check_page(pool->r,0,node->graph,node->generation,role,InvalidOid);
-    if(pool->meta.stage!=node->stage || pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
+    if(pool->meta.vertex_attr!=node->vertex_attr || pool->meta.stage!=node->stage || pool->meta.flags!=node->flags || pool->meta.marker!=node->marker ||
        pool->meta.creator_xid!=node->creator_xid ||
        pool->meta.count!=RelationGetNumberOfBlocks(pool->r)-1 ||
        (writing && (pool->r->rd_createSubid==InvalidSubTransactionId || pool->meta.count)))
@@ -92,6 +92,8 @@ pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
     Page p;
     if(h.count>=MaxBlockNumber) GUARD_ERROR("pool exhausted");
     h.block=++pool->meta.count;
+    /* The data page owns this union, its initial bitmap/links must be empty. */
+    h.vertex_attr=0;
     h.kind=kind;
     h.count=count;
     h.owner=owner;
