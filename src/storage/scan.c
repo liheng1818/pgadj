@@ -158,7 +158,6 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     if(BufferIsValid(r->edges.vm)) ReleaseBuffer(r->edges.vm);
     vertex_fetch_inits=r->vertices.fetch_inits;
     vertex_inline=r->vertices.inline_hits;
-    if(r->vertices.terminal) pfree(r->vertices.terminal);
     if(r->vertices.vscan){
         ExecDropSingleTupleTableSlot(r->vertices.vslot);
         table_index_fetch_end(r->vertices.vscan);
@@ -520,8 +519,8 @@ pgadj_bfs(PG_FUNCTION_ARGS)
             r.vertices.project_att=output_att;
             r.vertices.inline_prop=r.vertices.enabled && output_att==r.meta.vertex_attr;
         }
-        batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
-                           queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats);
+        batched=read_frontier(r.node,&r.meta,&r.vertices,
+                           queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats,depth<limit);
         if(!depth) r.stats.key_batches=!r.stats.project && type && type==(coverage(&r.meta)&65535);
         if(depth==limit) r.vertices.projection=NULL;
         while(head<end){
@@ -538,7 +537,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0};
                 bool null[]={false,false,false};
                 if(projected){
-                    VertexValue *v=batched ? &r.vertices.terminal[head-1-start_of_layer] : &r.vertices.current;
+                    VertexValue *v=batched ? &r.vertices.layer_values[head-1-start_of_layer] : &r.vertices.current;
                     null[2]=v->isnull;
                     if(!null[2]) d[2]=Int64GetDatum(v->value);
                 }
@@ -547,7 +546,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
             }
             if(depth==limit) continue;
             it->vid=vid;
-            stream_init(&it->stream,&r.xd,&r.ds,vid,&route,type,dir,&r.stats);
+            stream_init(&it->stream,&r.xd,&r.ds,vid,
+                        batched ? &r.vertices.layer_routes[head-1-start_of_layer] : &route,
+                        type,dir,&r.stats);
             while((len=stream_batch(&it->stream,&batch))!=0){
                 unsigned j;
                 if(!batch){
@@ -597,6 +598,14 @@ pgadj_bfs(PG_FUNCTION_ARGS)
             }
             stream_free(&it->stream);
         }
+        if(r.vertices.layer_routes){
+            pfree(r.vertices.layer_routes);
+            r.vertices.layer_routes=NULL;
+        }
+        if(r.vertices.layer_values){
+            pfree(r.vertices.layer_values);
+            r.vertices.layer_values=NULL;
+        }
     }
     pfree(it);
     pfree(seen);
@@ -621,10 +630,11 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
            ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
            ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT
-           ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT
+           ",\"route_pages\":" UINT64_FORMAT ",\"route_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
-           last.terminal_pages,last.terminal_rows);
+           last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }
 

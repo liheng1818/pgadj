@@ -101,7 +101,7 @@ typedef struct DenseGroup {
 } DenseGroup;
 typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
-    uint64 property_decodes,packed_keys;
+    uint64 property_decodes,packed_keys,route_pages,route_rows;
     uint64 direct_keys;
     bool project,key_batches;
     int filter_type,filter_dir;
@@ -176,7 +176,8 @@ typedef struct HeapGate {
     uint64 fetch_inits,inline_hits;
     AttrNumber project_att;
     bool inline_prop;
-    VertexValue current,*terminal;
+    VertexValue current,*layer_values;
+    Route *layer_routes;
     LiveMap vertex_map;
 } HeapGate;
 extern bool graph_vm_block(HeapGate *,BlockNumber);
@@ -210,6 +211,6 @@ visible_block(HeapGate *g,LiveMap *map,BlockNumber blk)
 }
 
 
-extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);
+extern bool read_frontier(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *,bool);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif

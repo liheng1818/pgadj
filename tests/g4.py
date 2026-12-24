@@ -182,4 +182,33 @@ for fmt in ('C32','W64'):
         assert ref==[(u,1) for u in list(range(2,1101))+list(range(1201,9601))]+[(1101,2),(1102,3)]
         note('G4-D2',fmt=fmt,vm=on,vertices=len(ref),keys=t['direct_keys'])
     drop()
+# Two consecutive wide intermediate layers. Include Inline, RXD, Dense
+# and a filtered edge run. A narrow work_mem must keep the scalar path.
+rows("""insert into v select i,1,i*2,i*3,'w' from generate_series(9601,10200)i;
+ insert into e select 50000+i,i+1,9600+i,1,i from generate_series(1,600)i;
+ insert into e select 60000+i,9600+i,2,1,i from generate_series(1,600)i;
+ insert into e select 70000+i,640,1101+i,1,i from generate_series(1,90)i;
+ insert into e select 80000+i,680,1101+i,1,i from generate_series(1,7)i""")
+vacuum()
+for fmt in ('C32','W64'):
+    build(fmt,", 'stamp'")
+    for use_vm in [True,False]:
+        vm(use_vm)
+        for threshold in [None,2]:
+            rows("set work_mem='8MB'")
+            st1=check_answers(3,None,threshold)
+            wide=project(3,None,threshold)
+            assert st1['route_rows']>=10000 and 0<st1['route_pages']<st1['route_rows']//5
+            assert st1['vertex_inline']==(len(wide) if use_vm else 0)
+            assert st1['vertex_fetch_inits']==int(not use_vm)
+            assert st1['property_decodes']>10000 if threshold else not st1['property_decodes']
+            rows("set work_mem='96kB'")
+            assert project(3,None,threshold)==wide
+            low=st()
+            assert low['route_rows']==low['route_pages']==0 and low['result_spilled']
+            for name in ('vertex_inline','vertex_heap','edge_heap','edge_vm','property_decodes','direct_keys'):
+                assert low[name]==st1[name],name
+            note('G4-E1' if threshold is None else 'G4-E2',fmt=fmt,vm=use_vm,rows=len(wide),
+                 grouped=st1['route_rows'],pages=st1['route_pages'],scalar=low['route_rows'])
+    drop()
 (root/'build/g4.json').write_text(json.dumps(events,indent=1))

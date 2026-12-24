@@ -765,27 +765,31 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     return true;
 }
 
-/* Batch a terminal frontier by NODE block, never by vertex heap block.
+/* Batch one BFS frontier by NODE block, never by vertex heap block.
  * The caller's FIFO is immutable. The linked buckets contain queue indexes
  * plus one. They are reset only for touched blocks. Every slot still gets
  * the full integrity checks and its own heap visibility decision. */
 bool
-validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
-                   const uint64 *ids,unsigned n,Size budget,Stats *stats)
+read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
+                   const uint64 *ids,unsigned n,Size budget,Stats *stats,bool expand)
 {
     const unsigned cap=Min(n,8192U);
     const unsigned slots=SLOTS(meta->flags);
     const unsigned blocks=meta->marker/slots+1;
     const Size bytes=((Size)blocks+2*cap)*sizeof(uint32);
+    const Size per_row=(expand ? sizeof(Route) : 0) +
+                        (gate->project_att ? sizeof(VertexValue) : 0);
     uint32 *heads,*links,*touched;
     unsigned base;
     if(n<32 || bytes>budget || blocks>cap*32U) return false;
-    /* Terminal reads are grouped by page, output stays in FIFO order.
-     * If the value vector cannot fit, use the same scalar reader. */
-    if(gate->project_att){
-        if(n>(budget-bytes)/sizeof(VertexValue)) return false;
-        gate->terminal=palloc(n*sizeof(VertexValue));
-    }
+    /* Wide nonterminal layers amortize a shared lock and the page
+     * validation over many vertices. Retain only decoded routes, with
+     * no page pointers. The queue and every route stay in FIFO order.
+     * Never allocate the vector when the caller needs scalar fallback. */
+    if(expand && (n<256 || blocks>n)) return false;
+    if(per_row && n>(budget-bytes)/per_row) return false;
+    if(expand) gate->layer_routes=palloc(n*sizeof(Route));
+    if(gate->project_att) gate->layer_values=palloc(n*sizeof(VertexValue));
     heads=palloc0(bytes);
     links=heads+blocks;
     touched=links+cap;
@@ -819,21 +823,27 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
                 uint64 id=batch[j-1];
                 unsigned slot=id-(uint64)bucket*slots;
                 Address a={blk,slot,GRAPH_HEADER_BYTES+slot*layouts[meta->flags].node_width};
-                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec,&rec.route,NULL))
+                Route *dest=expand ? &gate->layer_routes[base+j-1] : &rec.route;
+                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec,dest,expand ? gate->projection : NULL))
                     GUARD_ERROR("missing BFS endpoint");
                 keys[count].root=rec.root;
                 keys[count].label=rec.label;
                 keys[count].pos=base+j-1;
-                if(gate->inline_prop) copy_hot(p,a,&gate->terminal[keys[count].pos]);
+                if(gate->inline_prop) copy_hot(p,a,&gate->layer_values[keys[count].pos]);
                 keys[count++].id=id;
             }
             UnlockReleaseBuffer(b);
             heads[bucket]=0;
-            stats->terminal_pages++;
-            stats->terminal_rows+=count;
+            if(expand){
+                stats->route_pages++;
+                stats->route_rows+=count;
+            }else{
+                stats->terminal_pages++;
+                stats->terminal_rows+=count;
+            }
             for(j=0;j<count;j++){
                 visit_vertex(gate,keys[j].root,keys[j].id,keys[j].label,
-                             gate->terminal ? &gate->terminal[keys[j].pos] : NULL);
+                             gate->layer_values ? &gate->layer_values[keys[j].pos] : NULL);
             }
         }
     }
