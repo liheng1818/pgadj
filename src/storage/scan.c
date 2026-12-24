@@ -43,7 +43,7 @@ static const char *method;
 static bool spilled;
 static int64 space_used;
 static bool enable_vm;
-static uint64 vertex_hits,vertex_fetches,edge_hits;
+static uint64 vertex_hits,vertex_fetches,edge_hits,vertex_fetch_inits;
 static const char *visibility;
 
 void
@@ -184,6 +184,11 @@ close_reader(Reader *r,const char *mode,Tuplestorestate *store)
     char *kind;
     if(BufferIsValid(r->vertices.vm)) ReleaseBuffer(r->vertices.vm);
     if(BufferIsValid(r->edges.vm)) ReleaseBuffer(r->edges.vm);
+    vertex_fetch_inits=r->vertices.fetch_inits;
+    if(r->vertices.vscan){
+        ExecDropSingleTupleTableSlot(r->vertices.vslot);
+        table_index_fetch_end(r->vertices.vscan);
+    }
     vertex_hits=r->vertices.hits;
     vertex_fetches=r->vertices.fetches;
     edge_hits=r->edges.hits;
@@ -610,9 +615,10 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"cursor_bytes\":%zu,\"visibility\":\"%s\",\"vertex_heap\":" UINT64_FORMAT
            ",\"vertex_vm\":" UINT64_FORMAT ",\"edge_heap\":" UINT64_FORMAT
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
-           ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
+           ",\"vertex_fetch_inits\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
-           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys);
+           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits);
 #ifdef PGADJ_TEST
     out[strlen(out)-1]=0;
     out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",

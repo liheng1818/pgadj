@@ -660,6 +660,37 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
     PG_RETURN_VOID();
 }
 
+/* The TID is a root, not necessarily the tuple visible to the caller.
+ * Reuse the table AM handle and slot, never reuse a row or VM decision.
+ * Reset the AM before each independent lookup, even on the same block. */
+static void
+fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
+{
+    bool again=false,dead=false,isnull;
+    Datum v;
+    if(!gate->vscan){
+        Relation h=gate->heap;
+        gate->vid_att=get_attnum(RelationGetRelid(h),"vid");
+        gate->label_att=get_attnum(RelationGetRelid(h),"label_id");
+        if(gate->vid_att<=0 || gate->label_att<=0 ||
+           TupleDescAttr(RelationGetDescr(h),gate->vid_att-1)->atttypid!=INT8OID ||
+           TupleDescAttr(RelationGetDescr(h),gate->label_att-1)->atttypid!=INT4OID)
+            GUARD_ERROR("unexpected vertex key type");
+        gate->vscan=table_index_fetch_begin(h);
+        gate->vslot=table_slot_create(h,NULL);
+        gate->fetch_inits++;
+    }
+    table_index_fetch_reset(gate->vscan);
+    if(!table_index_fetch_tuple(gate->vscan,&root,GetActiveSnapshot(),gate->vslot,&again,&dead) ||
+       again || dead)
+        GUARD_ERROR("frozen graph root is not uniquely visible");
+    v=slot_getattr(gate->vslot,gate->vid_att,&isnull);
+    if(isnull || DatumGetInt64(v)!=vid) GUARD_ERROR("root points to a different heap key");
+    v=slot_getattr(gate->vslot,gate->label_att,&isnull);
+    if(isnull || DatumGetInt32(v)!=label) GUARD_ERROR("root points to a different heap key");
+    ExecClearTuple(gate->vslot);
+}
+
 /* Fetch a vertex root and its routing fields, validating the same snapshot
  * as the edge cursor. No data-page pin is held across the heap access. */
 bool
@@ -679,7 +710,7 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     UnlockReleaseBuffer(b);
     if(!found) return false;
     if(!graph_vm_hit(gate,&rec.root))
-        (void)visible_root(vertex,rec.root,&rec,vid,NULL);
+        fetch_vertex(gate,rec.root,vid,rec.label);
     *route=rec.route;
     return true;
 }
@@ -744,8 +775,7 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
             stats->terminal_rows+=count;
             for(j=0;j<count;j++){
                 if(!graph_vm_hit(gate,&keys[j].root)){
-                    rec.label=keys[j].label;
-                    (void)visible_root(gate->heap,keys[j].root,&rec,keys[j].id,NULL);
+                    fetch_vertex(gate,keys[j].root,keys[j].id,keys[j].label);
                 }
             }
         }

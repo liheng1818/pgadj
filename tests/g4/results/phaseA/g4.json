@@ -1,0 +1,40 @@
+{
+ "G4-A1": [
+  {
+   "fmt": "C32",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  },
+  {
+   "fmt": "W64",
+   "visits": 1102,
+   "inits": 1,
+   "terminal": 1099
+  }
+ ],
+ "G4-A2": [
+  {
+   "fmt": "C32",
+   "lazy": true,
+   "absent": true
+  },
+  {
+   "fmt": "W64",
+   "lazy": true,
+   "absent": true
+  }
+ ],
+ "G4-A3": [
+  {
+   "fmt": "C32",
+   "vm": 1059,
+   "fallback": 41
+  },
+  {
+   "fmt": "W64",
+   "vm": 1059,
+   "fallback": 41
+  }
+ ]
+}

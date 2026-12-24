@@ -156,6 +156,11 @@ typedef struct HeapGate {
     uint64 hits,fetches;
     bool enabled;
     Stats *projection;
+    /* Statement-local. Only allocated on the first vertex heap visit. */
+    struct IndexFetchTableData *vscan;
+    TupleTableSlot *vslot;
+    AttrNumber vid_att,label_att;
+    uint64 fetch_inits;
 } HeapGate;
 extern bool graph_vm_hit(HeapGate *,const ItemPointerData *);
 extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);

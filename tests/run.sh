@@ -6,8 +6,8 @@ root=$PWD
 : "${PG18_PREFIX:?use a disposable PostgreSQL 18 installation prefix}"
 : "${PG18_INCLUDE:?provide PG18 server headers}"
 mode=${1:-lab}
-if [[ $mode != g3 && $mode != g2filter && $mode != g2 && $mode != f3 && $mode != f2 && $mode != f1 && $mode != normal && $mode != lab && $mode != node && $mode != rxd && $mode != dense && $mode != degree && $mode != wide && $mode != vm && $mode != vmbench && $mode != vmcoverage ]]; then exit 2;fi
-if [[ $mode == g3 || $mode == g2filter || $mode == g2 || $mode == degree || $mode == wide || $mode == vm || $mode == vmbench || $mode == vmcoverage ]]; then tests/build.sh normal; else tests/build.sh "$mode"; fi
+if [[ $mode != g4 && $mode != g3 && $mode != g2filter && $mode != g2 && $mode != f3 && $mode != f2 && $mode != f1 && $mode != normal && $mode != lab && $mode != node && $mode != rxd && $mode != dense && $mode != degree && $mode != wide && $mode != vm && $mode != vmbench && $mode != vmcoverage ]]; then exit 2;fi
+if [[ $mode == g4 || $mode == g3 || $mode == g2filter || $mode == g2 || $mode == degree || $mode == wide || $mode == vm || $mode == vmbench || $mode == vmcoverage ]]; then tests/build.sh normal; else tests/build.sh "$mode"; fi
 PGHOST=$(mktemp -d "$PWD/build/a-XXXXXX")
 export PGHOST
 export PGPORT=5981 PGDATABASE=postgres
@@ -49,7 +49,7 @@ if [[ "$mode" == normal ]];then
     python3 -u tests/normal.py
 elif [[ "$mode" == wide ]];then
     python3 -u tests/degree.py W64
-elif [[ "$mode" == g3 || "$mode" == g2filter || "$mode" == g2 || "$mode" == f3 || "$mode" == f2 || "$mode" == f1 || "$mode" == degree || "$mode" == dense || "$mode" == vm || "$mode" == vmbench || "$mode" == vmcoverage ]];then
+elif [[ "$mode" == g4 || "$mode" == g3 || "$mode" == g2filter || "$mode" == g2 || "$mode" == f3 || "$mode" == f2 || "$mode" == f1 || "$mode" == degree || "$mode" == dense || "$mode" == vm || "$mode" == vmbench || "$mode" == vmcoverage ]];then
     python3 -u "tests/$mode.py"
 elif [[ "$mode" == rxd ]];then
     python3 -u tests/rxd.py
