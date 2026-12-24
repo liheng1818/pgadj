@@ -1,0 +1,29 @@
+{
+ "nodes": 35387,
+ "edges": 449284,
+ "knows": 180623,
+ "person": 9892,
+ "files": {
+  "1.rels": "b6947ef832436ac9de9ef0af7ae5f174c8c9dd77d63369b0d1ec7eaa4684fc50",
+  "1.e": "2ddc875c698aa1ae4d84f5512f0907ed49d5b3adddcd65d246e5e874685ad8c5",
+  "1.v": "6000b5e8a9a6256c535f316f8c60eb7e558f132c10e998dba8a8b39328418e03",
+  "1.nodes": "90adedc7d4bcdf46bb38bece4c50baa4955a8382fc0fcc92c63e93d4729456dd"
+ },
+ "topology": {
+  "1.rels": "7a010b9d677f332d329aad3941fe492868dcf762efada8b45dcd5bd1e9b7b87f",
+  "1.e": "b6a96ae2cab186be80bece9a3f8bbab1ef70f9940f8d21d9291fce4bb715c7cb",
+  "1.v": "7f030caaf688d06e895a4de95507e609e4ffdddb56fe322f9f3f787d77480a5b",
+  "1.nodes": "562307cefda4d5225a71668891cf068346af1a01415428d809c1b4b9d3de8aa8"
+ },
+ "source": {
+  "Person": "c3b809ae2288a7dbae439b02fb468f2b9d0e7b67d696875f781de1812efe448a",
+  "Person_knows_Person": "584cb1fb88768f38bb233c61d07734621c026c23c46365b72413e887373dc920",
+  "Tag": "d974333602bae37ab101e5bc0ac3a29629cb4403181d392a06c196ae257df72a",
+  "Person_hasInterest_Tag": "5cff24c1aa245dfb463170c080137eaa8b02e1ff93f3100b013dd02f84e4ef38",
+  "Place": "54c12cb350314ae0de2c13ff1d409526b84eaa762d6639ac916cd24ca6f1d3e9",
+  "Person_isLocatedIn_Place": "644fa095e334c923b31b9d5afcda0e8e0c19a953ba99c6260d82b1c14bc5cd13",
+  "Organisation": "a608e538ec70b401b2f955cda6cf80efbc1ff10a0d5bcc838507994e06fa6492",
+  "Person_workAt_Organisation": "d4ee6cf3a15ddfa0250ad60b16114c8db86831ef8b90382c6c2b954bfeb0d290",
+  "Person_studyAt_Organisation": "dc25b907930e25d57c84ade6639ad194cd75c945fa0b697c100c850169d8b994"
+ }
+}

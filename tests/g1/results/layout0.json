@@ -1,0 +1,14 @@
+{
+  "nodes": 9892,
+  "person": 9892,
+  "person_xd_zero_x1": 9892,
+  "person_label_token": 0,
+  "records": [
+    {
+      "label": 0,
+      "xd": true,
+      "x1_property_bytes": 0,
+      "count": 9892
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "nodes": 35387,
+  "person": 9892,
+  "person_xd_zero_x1": 9892,
+  "person_label_token": 0,
+  "records": [
+    {
+      "label": 0,
+      "xd": true,
+      "x1_property_bytes": 0,
+      "count": 9892
+    },
+    {
+      "label": 1,
+      "xd": false,
+      "x1_property_bytes": 6,
+      "count": 16080
+    },
+    {
+      "label": 2,
+      "xd": false,
+      "x1_property_bytes": 6,
+      "count": 1460
+    },
+    {
+      "label": 3,
+      "xd": false,
+      "x1_property_bytes": 6,
+      "count": 5335
+    },
+    {
+      "label": 3,
+      "xd": false,
+      "x1_property_bytes": 7,
+      "count": 2620
+    }
+  ]
+}

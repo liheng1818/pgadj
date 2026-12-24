@@ -1,4 +1,13 @@
-# pgadj 0.8-F3 · BFS 末层验证与批量展开
+# pgadj 0.8-G1 · SF1 点、边属性回表基线
+
+G1 在 F3 上增加了隔离测试探针与回归数据。沿用 NODE、RXD、DENSE 三个独立 Store，不建 Node XD，不改变物理索引格式。点和边保留在 PostgreSQL Heap 中。测试代码没有注册到默认扩展 SQL 中。
+
+- [逐项结果及测量边界](docs/G1.md)
+- [复现步骤](tests/g1/README.md) 和 [验收清单](tests/g1/results/acceptance.csv)
+- 在根目录运行 `python3 tests/verify_g1.py` 可重算双库热测与额外取行对照。需要 Python 3 和 NumPy。
+- 下一步优先比较 KNOWS.creationDate 可选内联的遍历收益、页面密度和拓扑回归。保留按根 TID 一次取得属性的基线。
+
+## pgadj 0.8-F3 · BFS 末层验证与批量展开
 
 PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。F3 的实现与实测见 `docs/F3.md` 和 `results/F3/`。F2 读取约束与对照见 `docs/F2.md` 和 `results/F2/`，F1 的复用约束与验收见 `docs/F1.md`、`results/F1/`，E-VM 基线见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
 
