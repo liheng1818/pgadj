@@ -37,6 +37,12 @@ test ! -e "$lib/pgadj.so" && test ! -e "$lib/prior.so" || exit 1
 cp ../../build/pgadj.so "$lib/"
 test ! -e "$ext/pgadj.control" && test ! -e "$ext/pgadj--0.8.0.sql" || exit 1
 cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql "$ext/"
+if [[ "$mode" != [ABC] ]];then
+    sha256sum -c results/libraries.txt
+    test ! -e "$lib/pgadj7.so" && test ! -e "$ext/pgadj--g7.sql" || exit 1
+    cp build/g7/build/pgadj.so "$lib/pgadj7.so"
+    sed 's|MODULE_PATHNAME|$libdir/pgadj7|g' build/g7/sql/pgadj--0.8.0.sql >"$ext/pgadj--g7.sql"
+fi
 "$bin/postgres" --version
 "$bin/initdb" --wal-segsize=1 --no-locale --encoding=UTF8 -A trust -D "$PGDATA" > "$PGHOST/init.log"
 cat >> "$PGDATA/postgresql.conf" <<CONF
@@ -56,7 +62,8 @@ max_wal_size='10MB'
 jit=off
 CONF
 "$bin/pg_ctl" -w -D "$PGDATA" -l "$PGHOST/log" start
-python3 -u phase.py "$mode"
+if [[ "$mode" == [ABC] ]];then python3 -u phase.py "$mode"
+else python3 -u bench.py "$mode";fi
 "$bin/pg_ctl" -w -D "$PGDATA" stop -m fast
 "$bin/pg_checksums" --check -D "$PGDATA" > "$target/checksums-$mode.txt"
 cat "$target/checksums-$mode.txt"

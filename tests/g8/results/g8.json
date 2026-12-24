@@ -1,0 +1,164 @@
+{
+ "G8-A1": [
+  {
+   "layout": "C32",
+   "shared": 1,
+   "loop_parallel": true
+  },
+  {
+   "layout": "W64",
+   "shared": 1,
+   "loop_parallel": true
+  }
+ ],
+ "G8-A2": [
+  {
+   "layout": "C32",
+   "overflow": true,
+   "tree": true
+  },
+  {
+   "layout": "W64",
+   "overflow": true,
+   "tree": true
+  }
+ ],
+ "G8-A3": [
+  {
+   "layout": "C32",
+   "verified_heap": true
+  },
+  {
+   "layout": "W64",
+   "verified_heap": true
+  }
+ ],
+ "G8-B1": [
+  {
+   "layout": "C32",
+   "bypass": true,
+   "single": true,
+   "paired": true
+  },
+  {
+   "layout": "W64",
+   "bypass": true,
+   "single": true,
+   "paired": true
+  }
+ ],
+ "G8-B2": [
+  {
+   "layout": "C32",
+   "oversize_fallback": true
+  },
+  {
+   "layout": "W64",
+   "oversize_fallback": true
+  }
+ ],
+ "G8-B3": [
+  {
+   "layout": "C32",
+   "other_type": true,
+   "one_way": true
+  },
+  {
+   "layout": "W64",
+   "other_type": true,
+   "one_way": true
+  }
+ ],
+ "G8-C1": [
+  {
+   "layout": "C32",
+   "inline": 77,
+   "fallback": 3,
+   "utf8_null_overflow": true
+  },
+  {
+   "layout": "W64",
+   "inline": 77,
+   "fallback": 3,
+   "utf8_null_overflow": true
+  }
+ ],
+ "G8-C2": [
+  {
+   "layout": "C32",
+   "parallel_rows": 164,
+   "bfs_text": 80
+  },
+  {
+   "layout": "W64",
+   "parallel_rows": 164,
+   "bfs_text": 80
+  }
+ ],
+ "G8-C3": [
+  {
+   "layout": "C32",
+   "vm_off": true,
+   "rebuild": true
+  },
+  {
+   "layout": "W64",
+   "vm_off": true,
+   "rebuild": true
+  }
+ ],
+ "G8-C4": [
+  {
+   "recovery": true
+  }
+ ],
+ "G8-C5": [
+  {
+   "vm_miss": 23
+  }
+ ],
+ "G8-C6": [
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',array['biz','f','f'])",
+   "sqlstate": "22023",
+   "reason": "expected three distinct non-key NODE payload columns"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',array['f','biz','l'])",
+   "sqlstate": "55000",
+   "reason": "pgadj: NODE payload expects bigint and two text/varchar columns"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',array['vid','f','l'])",
+   "sqlstate": "22023",
+   "reason": "expected three distinct non-key NODE payload columns"
+  },
+  {
+   "command": "select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',array['biz','f',null])",
+   "sqlstate": "22023",
+   "reason": "expected three distinct non-key NODE payload columns"
+  }
+ ],
+ "G8-D1": [
+  {
+   "layout": "C32",
+   "fullkey": true,
+   "cursor_checks": 6
+  },
+  {
+   "layout": "W64",
+   "fullkey": true,
+   "cursor_checks": 6
+  }
+ ],
+ "G8-D2": [
+  {
+   "layout": "C32",
+   "rollback": true
+  },
+  {
+   "layout": "W64",
+   "rollback": true
+  }
+ ]
+}

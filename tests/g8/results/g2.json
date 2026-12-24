@@ -1,0 +1,178 @@
+{
+ "G2-01": [
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',0,'created At')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected an edge type and one non-key bigint column"
+  },
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',32768,'created At')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected an edge type and one non-key bigint column"
+  },
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',1,'other')",
+   "sqlstate": "22023",
+   "reason": "pgadj: missing or invalid stored bigint edge property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',1,'src')",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected an edge type and one non-key bigint column"
+  },
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',1,'missing')",
+   "sqlstate": "22023",
+   "reason": "pgadj: missing or invalid stored bigint edge property"
+  },
+  {
+   "command": "select pgadj.create_graph_index('social','v','e','C32',1,NULL)",
+   "sqlstate": "22023",
+   "reason": "pgadj: expected an edge type and one non-key bigint column"
+  }
+ ],
+ "G2-02": [
+  {
+   "registered": true,
+   "layout": "C32"
+  }
+ ],
+ "G2-03": [
+  {
+   "hot": 999,
+   "nonvisible": 2
+  }
+ ],
+ "G2-04": [
+  {
+   "layout": "C32",
+   "comparisons": 117,
+   "nullable": true,
+   "extremes": true,
+   "loops": true
+  },
+  {
+   "layout": "W64",
+   "comparisons": 117,
+   "nullable": true,
+   "extremes": true,
+   "loops": true
+  }
+ ],
+ "G2-05": [
+  {
+   "layout": "C32",
+   "mixed_bytes": 192,
+   "three_compact": true,
+   "two_covered": true
+  },
+  {
+   "layout": "W64",
+   "mixed_bytes": 256,
+   "three_compact": true,
+   "two_covered": true
+  }
+ ],
+ "G2-06": [
+  {
+   "layout": "C32",
+   "last_rxd": 126,
+   "first_dense": 127
+  },
+  {
+   "layout": "W64",
+   "last_rxd": 84,
+   "first_dense": 85
+  }
+ ],
+ "G2-13": [
+  {
+   "three_per_page": 2688,
+   "two_per_page": 3072
+  }
+ ],
+ "G2-07": [
+  {
+   "layout": "C32",
+   "seek": 1,
+   "parallel": 1100,
+   "spill": true
+  },
+  {
+   "layout": "W64",
+   "seek": 1,
+   "parallel": 1100,
+   "spill": true
+  }
+ ],
+ "G2-08": [
+  {
+   "layout": "C32",
+   "heap_off": 1813,
+   "heap_on": 13,
+   "exact": 1813
+  },
+  {
+   "layout": "W64",
+   "heap_off": 1813,
+   "heap_on": 13,
+   "exact": 1813
+  }
+ ],
+ "G2-09": [
+  {
+   "layout": "C32",
+   "bfs": true,
+   "filtered_before_dedup": true,
+   "both_vm_modes": true
+  },
+  {
+   "layout": "W64",
+   "bfs": true,
+   "filtered_before_dedup": true,
+   "both_vm_modes": true
+  }
+ ],
+ "G2-10": [
+  {
+   "command": "update e set \"created At\"=7",
+   "sqlstate": "55000",
+   "reason": "pgadj: graph social is frozen in the static graph build"
+  },
+  {
+   "command": "alter table e drop column \"created At\" cascade",
+   "sqlstate": "55000",
+   "reason": "pgadj: drop the logical graph first"
+  },
+  {
+   "command": "select * from pgadj.bfs_min('social',1,1,'OUT',1,NULL)",
+   "sqlstate": "22023",
+   "reason": "pgadj: null property lower bound"
+  },
+  {
+   "command": "select * from pgadj.walk_property('social',1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: layout, high water mark or relation length mismatch"
+  }
+ ],
+ "G2-11": [
+  {
+   "redo": [
+    "redo starts at 0/1C1EC00",
+    "redo done at 0/1D4A8A8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s"
+   ],
+   "coverage": "created At"
+  }
+ ],
+ "G2-12": [
+  {
+   "command": "select * from pgadj.walk_property('social',1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: no bigint property bound to graph"
+  },
+  {
+   "disabled": true,
+   "compact": true
+  }
+ ]
+}

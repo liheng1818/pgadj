@@ -1,0 +1,852 @@
+[
+  {
+    "query": "G1",
+    "case": 1,
+    "original": 367,
+    "vid": 15,
+    "dir": "BOTH",
+    "depth": 1,
+    "reached": 1,
+    "expanded": 1,
+    "examined": 1,
+    "levels": [
+      [
+        1,
+        1,
+        1
+      ]
+    ],
+    "answer": "e6549de52e2000a2f4b31e9682d9cd119c8cabfd9cf25399f35d19d2a35701cc",
+    "endpoints": "cdbfc2af0d53fa314d0da237758c778fa6c671a2bccb745fe2e2bdeed2504c26"
+  },
+  {
+    "query": "G1",
+    "case": 2,
+    "original": 10995116278281,
+    "vid": 3095,
+    "dir": "BOTH",
+    "depth": 1,
+    "reached": 10,
+    "expanded": 1,
+    "examined": 10,
+    "levels": [
+      [
+        1,
+        10,
+        10
+      ]
+    ],
+    "answer": "4c5c0895651bb78480912ab2675d1cef17c77f607ea3edc20ce602e59d2894dc",
+    "endpoints": "5ea91a4c28d07825c4b8f7734bca01191f2bd8b4993a880ea166eb745bc12bc8"
+  },
+  {
+    "query": "G1",
+    "case": 3,
+    "original": 13194139533588,
+    "vid": 3703,
+    "dir": "BOTH",
+    "depth": 1,
+    "reached": 21,
+    "expanded": 1,
+    "examined": 21,
+    "levels": [
+      [
+        1,
+        21,
+        21
+      ]
+    ],
+    "answer": "3cf7e86f566ce38eafddf65a95430a4b68b565959c3a1dde2bac8874429d01d2",
+    "endpoints": "6de3fc692455fe80ca6d240da81faf966830279d8aaca3997e26d7f0a23b2310"
+  },
+  {
+    "query": "G1",
+    "case": 4,
+    "original": 13194139535778,
+    "vid": 3807,
+    "dir": "BOTH",
+    "depth": 1,
+    "reached": 48,
+    "expanded": 1,
+    "examined": 48,
+    "levels": [
+      [
+        1,
+        48,
+        48
+      ]
+    ],
+    "answer": "2f67e3ff51abdaeac0f80e0e6207fe67f73901602adac6c813ba27c91d94a1d5",
+    "endpoints": "4edbdf14cc376add4fbb1397c0c4ce1d57e7fe048c970178100109787a10cc21"
+  },
+  {
+    "query": "G1",
+    "case": 5,
+    "original": 15393162797363,
+    "vid": 4789,
+    "dir": "BOTH",
+    "depth": 1,
+    "reached": 129,
+    "expanded": 1,
+    "examined": 129,
+    "levels": [
+      [
+        1,
+        129,
+        129
+      ]
+    ],
+    "answer": "b578dcb46e8828e5b6e09206c43e5c88e65b96ed5fa9b49fb5c89e086d18feef",
+    "endpoints": "7698c5c3f1bb91e870b70ba6241f4ee324831f9c8ce308b301d40a585d41c47e"
+  },
+  {
+    "query": "G2",
+    "case": 1,
+    "original": 367,
+    "vid": 15,
+    "dir": "BOTH",
+    "depth": 2,
+    "reached": 25,
+    "expanded": 2,
+    "examined": 26,
+    "levels": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        25,
+        24
+      ]
+    ],
+    "answer": "b2eb5bbf49a449913afa9887ce9592f50443de0b6081c7634e871857ba78d8d4",
+    "endpoints": "a242e8eda0a46f743092912b39a64f829542f07bff3cdf16b833b8c0c7cf6099"
+  },
+  {
+    "query": "G2",
+    "case": 2,
+    "original": 10995116278281,
+    "vid": 3095,
+    "dir": "BOTH",
+    "depth": 2,
+    "reached": 2455,
+    "expanded": 11,
+    "examined": 3454,
+    "levels": [
+      [
+        1,
+        10,
+        10
+      ],
+      [
+        10,
+        3444,
+        2445
+      ]
+    ],
+    "answer": "1f5c7b12584ad6ce0c7232c8686e65f1e440dd2af31c07405712d47aeba9b912",
+    "endpoints": "4a86c6aed4b46dd4e8cb51ab652e6946fa7aa759677e2d87e2761dad8e8952b5"
+  },
+  {
+    "query": "G2",
+    "case": 3,
+    "original": 13194139533588,
+    "vid": 3703,
+    "dir": "BOTH",
+    "depth": 2,
+    "reached": 4375,
+    "expanded": 22,
+    "examined": 7367,
+    "levels": [
+      [
+        1,
+        21,
+        21
+      ],
+      [
+        21,
+        7346,
+        4354
+      ]
+    ],
+    "answer": "00165e06c1c00e7452ab3578eed5be7d19f614a202deab96bd727efd93253551",
+    "endpoints": "1c542ced2d787e335b3da5714ec748c02a54a09421567a33760393bcb996af9d"
+  },
+  {
+    "query": "G2",
+    "case": 4,
+    "original": 13194139535778,
+    "vid": 3807,
+    "dir": "BOTH",
+    "depth": 2,
+    "reached": 4118,
+    "expanded": 49,
+    "examined": 7711,
+    "levels": [
+      [
+        1,
+        48,
+        48
+      ],
+      [
+        48,
+        7663,
+        4070
+      ]
+    ],
+    "answer": "39133cf89899f971d8e41748722cb68e45a665ec7962c7222ddb308fa9e9e0f7",
+    "endpoints": "275d7787f749c5208273e41feffc718064c60f16fb294b14b12c92d073b9973f"
+  },
+  {
+    "query": "G2",
+    "case": 5,
+    "original": 15393162797363,
+    "vid": 4789,
+    "dir": "BOTH",
+    "depth": 2,
+    "reached": 3563,
+    "expanded": 130,
+    "examined": 8151,
+    "levels": [
+      [
+        1,
+        129,
+        129
+      ],
+      [
+        129,
+        8022,
+        3434
+      ]
+    ],
+    "answer": "e9fa9c56333bafb467a3f940d62054d6aaf539c9ba4c163d97ea1abbc2641af6",
+    "endpoints": "f56f3544d3fb2433f065e3e927ddae301b7295b484b120a6c12edea41216f884"
+  },
+  {
+    "query": "G3",
+    "case": 1,
+    "original": 367,
+    "vid": 15,
+    "dir": "BOTH",
+    "depth": 3,
+    "reached": 2698,
+    "expanded": 26,
+    "examined": 4286,
+    "levels": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        25,
+        24
+      ],
+      [
+        24,
+        4260,
+        2673
+      ]
+    ],
+    "answer": "b5cd6a66bf747e3796237a6ea000db690ac704c6ae918fb686d8d43a5b07bad7",
+    "endpoints": "26f40d6ba219bccc4e5b032a0ba194c740b57f733b4004302258674bd4c57171"
+  },
+  {
+    "query": "G3",
+    "case": 2,
+    "original": 10995116278281,
+    "vid": 3095,
+    "dir": "BOTH",
+    "depth": 3,
+    "reached": 8971,
+    "expanded": 2456,
+    "examined": 146779,
+    "levels": [
+      [
+        1,
+        10,
+        10
+      ],
+      [
+        10,
+        3444,
+        2445
+      ],
+      [
+        2445,
+        143325,
+        6516
+      ]
+    ],
+    "answer": "4f07ae08a8b29db3aa8b790f0be492b28566be4baed6863383a0f9dea49d3a5c",
+    "endpoints": "f4f0851d19de2f392fe77910e62fe75d6f923105fb867dd627780886133ac1c3"
+  },
+  {
+    "query": "G3",
+    "case": 3,
+    "original": 13194139533588,
+    "vid": 3703,
+    "dir": "BOTH",
+    "depth": 3,
+    "reached": 9118,
+    "expanded": 4376,
+    "examined": 237638,
+    "levels": [
+      [
+        1,
+        21,
+        21
+      ],
+      [
+        21,
+        7346,
+        4354
+      ],
+      [
+        4354,
+        230271,
+        4743
+      ]
+    ],
+    "answer": "31c6e63cfbc8e43a3edce77357b9cf8df7164b4ec593561b60bcdf2ac0ebb1e0",
+    "endpoints": "12ba49c9c9307abfed27202a25ede0217f4f447d29cf15cd165135ae06738360"
+  },
+  {
+    "query": "G3",
+    "case": 4,
+    "original": 13194139535778,
+    "vid": 3807,
+    "dir": "BOTH",
+    "depth": 3,
+    "reached": 9131,
+    "expanded": 4119,
+    "examined": 239944,
+    "levels": [
+      [
+        1,
+        48,
+        48
+      ],
+      [
+        48,
+        7663,
+        4070
+      ],
+      [
+        4070,
+        232233,
+        5013
+      ]
+    ],
+    "answer": "6b0eb23ac88f0aa0099a242944f375d49c3a971cf03e17a7eea17f0dde6feb0d",
+    "endpoints": "209016432e58b360a1042bce5db8f798bd70cdc97e0a5430d2833ce1f9434524"
+  },
+  {
+    "query": "G3",
+    "case": 5,
+    "original": 15393162797363,
+    "vid": 4789,
+    "dir": "BOTH",
+    "depth": 3,
+    "reached": 9138,
+    "expanded": 3564,
+    "examined": 232717,
+    "levels": [
+      [
+        1,
+        129,
+        129
+      ],
+      [
+        129,
+        8022,
+        3434
+      ],
+      [
+        3434,
+        224566,
+        5575
+      ]
+    ],
+    "answer": "811f14ea55de93c4d4cf8f76d8aa0a407c10876f09f366c8824fbba8a771d870",
+    "endpoints": "42c47931fd9d80180a83d0915e81d78b976b15eab7b21d9dbf4631be6dcc3833"
+  },
+  {
+    "query": "G4",
+    "case": 1,
+    "original": 367,
+    "vid": 15,
+    "dir": "BOTH",
+    "depth": 5,
+    "reached": 9162,
+    "expanded": 9073,
+    "examined": 361101,
+    "levels": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        25,
+        24
+      ],
+      [
+        24,
+        4260,
+        2673
+      ],
+      [
+        2673,
+        160641,
+        6374
+      ],
+      [
+        6374,
+        196174,
+        90
+      ]
+    ],
+    "answer": "74fbd51c13dbe6c73d12491358f7cd63e2a7073fb58956c1c974a3d5063794a4",
+    "endpoints": "c85ae9d83a15590a3dac65db52bd4623e744280e08a100c58e1f5cd5280e3966"
+  },
+  {
+    "query": "G4",
+    "case": 2,
+    "original": 10995116278281,
+    "vid": 3095,
+    "dir": "BOTH",
+    "depth": 5,
+    "reached": 9162,
+    "expanded": 9163,
+    "examined": 361246,
+    "levels": [
+      [
+        1,
+        10,
+        10
+      ],
+      [
+        10,
+        3444,
+        2445
+      ],
+      [
+        2445,
+        143325,
+        6516
+      ],
+      [
+        6516,
+        214063,
+        191
+      ],
+      [
+        191,
+        404,
+        0
+      ]
+    ],
+    "answer": "83dd81610d4b5ef5d3a1a6422dcdfaacc2585d9292d397a08a8d456ea16da499",
+    "endpoints": "d96ed00cf86223a13ff09ac02d869b8db209ca7428d095b845f61efb3514db41"
+  },
+  {
+    "query": "G4",
+    "case": 3,
+    "original": 13194139533588,
+    "vid": 3703,
+    "dir": "BOTH",
+    "depth": 5,
+    "reached": 9162,
+    "expanded": 9163,
+    "examined": 361246,
+    "levels": [
+      [
+        1,
+        21,
+        21
+      ],
+      [
+        21,
+        7346,
+        4354
+      ],
+      [
+        4354,
+        230271,
+        4743
+      ],
+      [
+        4743,
+        123559,
+        44
+      ],
+      [
+        44,
+        49,
+        0
+      ]
+    ],
+    "answer": "b331095daaa802fd1c17bec6f3266983012ac9b91bddc0884e2ac9fa6800f212",
+    "endpoints": "544d40dbb4bcef9cf17d73c4de497ff07631ac427f475079bcd5d18d6a14e8db"
+  },
+  {
+    "query": "G4",
+    "case": 4,
+    "original": 13194139535778,
+    "vid": 3807,
+    "dir": "BOTH",
+    "depth": 5,
+    "reached": 9162,
+    "expanded": 9163,
+    "examined": 361246,
+    "levels": [
+      [
+        1,
+        48,
+        48
+      ],
+      [
+        48,
+        7663,
+        4070
+      ],
+      [
+        4070,
+        232233,
+        5013
+      ],
+      [
+        5013,
+        121266,
+        31
+      ],
+      [
+        31,
+        36,
+        0
+      ]
+    ],
+    "answer": "7a3d8ea83d8028d9a3e0e551122fa31f571e2603058c4b81fdd0f0322dbb6bdc",
+    "endpoints": "dfa1a8b22119b630b9caf67ba95f7ca0b9f98eb736780accfeddfd73b9359111"
+  },
+  {
+    "query": "G4",
+    "case": 5,
+    "original": 15393162797363,
+    "vid": 4789,
+    "dir": "BOTH",
+    "depth": 5,
+    "reached": 9162,
+    "expanded": 9163,
+    "examined": 361246,
+    "levels": [
+      [
+        1,
+        129,
+        129
+      ],
+      [
+        129,
+        8022,
+        3434
+      ],
+      [
+        3434,
+        224566,
+        5575
+      ],
+      [
+        5575,
+        128499,
+        24
+      ],
+      [
+        24,
+        30,
+        0
+      ]
+    ],
+    "answer": "f274ca78195192b433a3edd39a0c7e1e82e2f6af8d3212f6d74f2767e735815f",
+    "endpoints": "cfdc993eb68a64ff501cadb89a018343192a490593c97b7a70a0aa7a0f11b281"
+  },
+  {
+    "query": "G5",
+    "case": 1,
+    "original": 96,
+    "vid": 3,
+    "dir": "OUT",
+    "depth": 8,
+    "reached": 8091,
+    "expanded": 8090,
+    "examined": 161162,
+    "levels": [
+      [
+        1,
+        13,
+        13
+      ],
+      [
+        13,
+        895,
+        788
+      ],
+      [
+        788,
+        17341,
+        4139
+      ],
+      [
+        4139,
+        88383,
+        2794
+      ],
+      [
+        2794,
+        47558,
+        301
+      ],
+      [
+        301,
+        5515,
+        35
+      ],
+      [
+        35,
+        1082,
+        19
+      ],
+      [
+        19,
+        375,
+        2
+      ]
+    ],
+    "answer": "27902af77ad723832e53b9cf1389e54d0ed74853511ec2a96f1a213abbaf8805",
+    "endpoints": "7040ecf00dc4d52a0daa18e7e390acfc4f2494afcab2bc4c5e5baf967f8c8ed3"
+  },
+  {
+    "query": "G5",
+    "case": 2,
+    "original": 150,
+    "vid": 6,
+    "dir": "OUT",
+    "depth": 8,
+    "reached": 7938,
+    "expanded": 7931,
+    "examined": 155207,
+    "levels": [
+      [
+        1,
+        86,
+        86
+      ],
+      [
+        86,
+        4856,
+        2566
+      ],
+      [
+        2566,
+        61272,
+        4344
+      ],
+      [
+        4344,
+        69719,
+        646
+      ],
+      [
+        646,
+        12626,
+        160
+      ],
+      [
+        160,
+        3978,
+        104
+      ],
+      [
+        104,
+        2004,
+        24
+      ],
+      [
+        24,
+        666,
+        8
+      ]
+    ],
+    "answer": "f84493f3ab4f068405a04000a5860c7a1e03d123f58fce55b942ce3caefbd90d",
+    "endpoints": "3aa11489b2993f4ab4c3a0a2043494246b02edc926b93bcfe22a0c983eac3498"
+  },
+  {
+    "query": "G5",
+    "case": 3,
+    "original": 267,
+    "vid": 9,
+    "dir": "OUT",
+    "depth": 8,
+    "reached": 3653,
+    "expanded": 3652,
+    "examined": 39931,
+    "levels": [
+      [
+        1,
+        4,
+        4
+      ],
+      [
+        4,
+        313,
+        285
+      ],
+      [
+        285,
+        3289,
+        1440
+      ],
+      [
+        1440,
+        17680,
+        1625
+      ],
+      [
+        1625,
+        15561,
+        246
+      ],
+      [
+        246,
+        2343,
+        31
+      ],
+      [
+        31,
+        517,
+        20
+      ],
+      [
+        20,
+        224,
+        2
+      ]
+    ],
+    "answer": "2b7b498c00688543d389bf028e0f16ab039071b585bab8b37f61ea96f49e2a49",
+    "endpoints": "5fa774001f937703ff84653ba90e6590b0197058dcb1777b03118fe9dbd1aadd"
+  },
+  {
+    "query": "G5",
+    "case": 4,
+    "original": 290,
+    "vid": 10,
+    "dir": "OUT",
+    "depth": 8,
+    "reached": 8081,
+    "expanded": 8035,
+    "examined": 160061,
+    "levels": [
+      [
+        1,
+        35,
+        35
+      ],
+      [
+        35,
+        4056,
+        2653
+      ],
+      [
+        2653,
+        59114,
+        4232
+      ],
+      [
+        4232,
+        73291,
+        853
+      ],
+      [
+        853,
+        16296,
+        185
+      ],
+      [
+        185,
+        4184,
+        43
+      ],
+      [
+        43,
+        1457,
+        33
+      ],
+      [
+        33,
+        1628,
+        47
+      ]
+    ],
+    "answer": "6d42a1676081b8bf3577a3b0558c1706d0d1eca74948bf6ef6b6b7e0412a7705",
+    "endpoints": "f296ab3d97f52c18fac97aec39365176ba27a181492660892c116291132ca57b"
+  },
+  {
+    "query": "G5",
+    "case": 5,
+    "original": 318,
+    "vid": 12,
+    "dir": "OUT",
+    "depth": 8,
+    "reached": 8052,
+    "expanded": 8052,
+    "examined": 158730,
+    "levels": [
+      [
+        1,
+        83,
+        83
+      ],
+      [
+        83,
+        4869,
+        2733
+      ],
+      [
+        2733,
+        70927,
+        4595
+      ],
+      [
+        4595,
+        71834,
+        506
+      ],
+      [
+        506,
+        8609,
+        98
+      ],
+      [
+        98,
+        1621,
+        25
+      ],
+      [
+        25,
+        602,
+        11
+      ],
+      [
+        11,
+        185,
+        1
+      ]
+    ],
+    "answer": "1b79e63c989163090467b2c852b1703de571a5e69d20f971fc5df6548aeadade",
+    "endpoints": "15008bfd0404868f36570f8fa54e1c9e2b0d78a1a1a7f1086104dd5863622250"
+  }
+]

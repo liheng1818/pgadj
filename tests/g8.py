@@ -128,4 +128,27 @@ note('G8-C5',vm_miss=last()['vertex_heap'])
 drop()
 for arg in ("array['biz','f','f']","array['f','biz','l']","array['vid','f','l']","array['biz','f',null]"):
     reject('G8-C6',"select pgadj.create_graph_index('g','v','e','C32',1,'ts','stamp',"+arg+")",['22023','55000'])
+# Cross-stage checks on full C32/W64 keys above the short EID limit.
+rows('update e set eid=eid+20000000')
+rows('vacuum analyze e')
+for fmt in ('C32','W64'):
+    rows('set pgadj.dense_layout=direct')
+    extra(fmt)
+    z=info(1)
+    assert z['directories']==0 and len(z['groups'])==2
+    assert z['groups'][0]['first']==z['groups'][1]['first']
+    check()
+    for d,key,opposite in [('OUT','src','dst'),('IN','dst','src')]:
+        expect=rows(f"select {opposite},count(*),count(*) from e where {key}=1 and type_id=1 group by 1 order by 1")
+        for strategy in ('merge','seek','auto'):
+            assert rows("select * from pgadj.common('g',1,1,1,%s,%s)",(d,strategy))==expect
+    note('G8-D1',layout=fmt,fullkey=True,cursor_checks=6)
+    rows('begin')
+    g=val("select generation from pgadj.registry where name='g'")
+    val("select pgadj.rebuild_graph('g')")
+    rows('rollback')
+    assert val("select generation from pgadj.registry where name='g'")==g
+    assert project()==project('direct')
+    note('G8-D2',layout=fmt,rollback=True)
+    drop()
 (root/'build/g8.json').write_text(json.dumps(events,indent=1))

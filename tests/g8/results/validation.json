@@ -1,0 +1,32 @@
+{
+  "checksums": 28,
+  "records": {
+    "g8": 28,
+    "g7": 23,
+    "g6": 43,
+    "g5": 18,
+    "g4": 53,
+    "g3": 29,
+    "g2": 28,
+    "f1": 8,
+    "f2": 49,
+    "f3": 22,
+    "vm": 16
+  },
+  "rejected": [
+    "bad output",
+    "missing result",
+    "SQL drift",
+    "changed memory",
+    "projection not enabled",
+    "read during replay",
+    "different physical build",
+    "incorrect heap count"
+  ],
+  "groups": {
+    "A": 3,
+    "B": 3,
+    "C": 6,
+    "D": 2
+  }
+}

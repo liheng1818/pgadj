@@ -1,3 +1,11 @@
+# pgadj 0.8-G8 · Dense 共页、单页直达和 NODE 属性内联
+
+PostgreSQL 18 冻结图实验。三项 Store 结构沿用 PostgreSQL 8 KiB 页面。新布局须在建图前显式开启，使用全新独立测试库。运行 bash tests/run.sh g8 验收。
+
+[性能与空间](docs/G8.md) · [复现说明](tests/g8/README.md) · [计时代码](tests/g8/bench.py)
+
+---
+
 # pgadj 0.8-G7 · 候选集最后一跳反查与 PostgreSQL 成本竞争
 
 PostgreSQL 18 冻结图实验。顶点和边仍在 Heap，沿用三份 Store 和 G6 的属性读取方式。七参数 pgadj.bfs_candidates 可以通过 CustomPath 在正向搜索和自适应执行之间选路，保留截止层的全部并列结果。调用者按距离优先排序和截取。
