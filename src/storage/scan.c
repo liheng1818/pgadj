@@ -53,9 +53,9 @@ static const char *visibility;
 void
 _PG_init(void)
 {
-    pgadj_candidate_init();
     static const struct config_enum_entry options[]={
-        {"classic",0,false},{"paired",1,false},{NULL,0,false}};
+        {"classic",0,false},{"paired",1,false},{"direct",2,false},{NULL,0,false}};
+    pgadj_candidate_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",

@@ -51,5 +51,22 @@ for fmt in ('C32','W64'):
     rows('set pgadj.enable_vm=on')
     note('G8-A3',layout=fmt,verified_heap=True)
     drop()
+for fmt in ('C32','W64'):
+    build('direct',fmt)
+    for i in (1,1000):
+        z=info(i)
+        assert z['directories']==0 and len(z['groups'])==(2 if i==1 else 1)
+        check(i)
+        assert last()['directories']==0
+    note('G8-B1',layout=fmt,bypass=True,single=True,paired=True)
+    for i in (300,1200):
+        assert info(i)['directories']==1
+        check(i)
+    note('G8-B2',layout=fmt,oversize_fallback=True)
+    a=rows("select * from pgadj.walk('g',1,'BOTH',2)")
+    assert len(a)==1 and last()['directories']==last()['leaves']==0
+    assert len(rows("select * from pgadj.walk('g',1000,'IN',1)"))==0
+    assert val("select pgadj.has_edge('g',1,2,'OUT',1)")
+    note('G8-B3',layout=fmt,other_type=True,one_way=True)
+    drop()
 (root/'build/g8.json').write_text(json.dumps(events,indent=1))
-

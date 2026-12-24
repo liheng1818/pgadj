@@ -1,0 +1,72 @@
+{
+ "G8-A1": [
+  {
+   "layout": "C32",
+   "shared": 1,
+   "loop_parallel": true
+  },
+  {
+   "layout": "W64",
+   "shared": 1,
+   "loop_parallel": true
+  }
+ ],
+ "G8-A2": [
+  {
+   "layout": "C32",
+   "overflow": true,
+   "tree": true
+  },
+  {
+   "layout": "W64",
+   "overflow": true,
+   "tree": true
+  }
+ ],
+ "G8-A3": [
+  {
+   "layout": "C32",
+   "verified_heap": true
+  },
+  {
+   "layout": "W64",
+   "verified_heap": true
+  }
+ ],
+ "G8-B1": [
+  {
+   "layout": "C32",
+   "bypass": true,
+   "single": true,
+   "paired": true
+  },
+  {
+   "layout": "W64",
+   "bypass": true,
+   "single": true,
+   "paired": true
+  }
+ ],
+ "G8-B2": [
+  {
+   "layout": "C32",
+   "oversize_fallback": true
+  },
+  {
+   "layout": "W64",
+   "oversize_fallback": true
+  }
+ ],
+ "G8-B3": [
+  {
+   "layout": "C32",
+   "other_type": true,
+   "one_way": true
+  },
+  {
+   "layout": "W64",
+   "other_type": true,
+   "one_way": true
+  }
+ ]
+}

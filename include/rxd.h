@@ -6,6 +6,9 @@
 #include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
+/* No slot page has more than 63 slots. In a frozen, never recycled
+ * direct leaf, gen carries type_dir. The page validates owner/generation. */
+#define DIRECT_SLOT 0xffffU
 #define XD_CLASSES 11
 /* Logical 2 KiB for topology, at most 8 bytes per property-bearing key. */
 #define XD_SLOT_MAX 3072

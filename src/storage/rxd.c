@@ -155,7 +155,11 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
         route.xd=pool_write(xd,slot,used);
     }
     if(dirs){
-        route.dense=directory_write(ds,vid,groups,dirs);
+        if(dense_layout==2 && groups[0].first==groups[0].last &&
+           (dirs==1 || (dirs==2 && groups[1].first==groups[0].first)))
+            route.dense=(GraphRef){groups[0].first,DIRECT_SLOT,groups[0].td};
+        else
+            route.dense=directory_write(ds,vid,groups,dirs);
         pfree(groups);
     }
     {
@@ -275,8 +279,18 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
     r->groups=r->dirs=r->used=r->width=0;
     if(r->dense.block){
         unsigned count;
-        s->groups=directory_read(ds,vid,r->dense,type,&count,stats);
-        if(count==2 && s->groups[0].first==s->groups[1].first){
+        if(r->dense.slot==DIRECT_SLOT){
+            unsigned td=r->dense.gen;
+            if(td<2) GUARD_ERROR("invalid direct Dense tag");
+            if(type && type!=(int)(td>>1)) count=0;
+            else {
+                dense_local(s,r->dense.block,td,dir,false);
+                count=s->ng;
+                s->ng=0;
+            }
+        }else
+            s->groups=directory_read(ds,vid,r->dense,type,&count,stats);
+        if(!s->preloaded && count==2 && s->groups[0].first==s->groups[1].first){
             if(s->groups[0].last!=s->groups[0].first || s->groups[1].last!=s->groups[1].first)
                 GUARD_ERROR("invalid shared leaf range");
             dense_local(s,s->groups[0].first,s->groups[0].td,dir,true);
