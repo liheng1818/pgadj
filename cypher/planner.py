@@ -399,8 +399,11 @@ class Compiler(BatchRules):
         relation = self.rel(edge, d, left.label, self.label(end))
         k = relation["id"]
         alias = self.fresh()
-        call = f"pgadj.bfs({self.graph},{left.sql},{hi},'{d}',{k})"
-        self.parts.append("lateral " + call + " " + alias)
+        population = max(1, self.cfg["stats"].get(str(left.label), {}).get("n", 1))
+        degree = max(1, round(relation["rows"] * (2 if d == "BOTH" else 1) / population))
+        direct = ("OUT", "IN", "BOTH").index(d)
+        call = f"pgadj.reach({self.graph},array[{left.sql}]::bigint[],{k},{direct},{hi},{population},{degree},{degree})"
+        self.parts.append("lateral " + call + " " + alias + "(neighbor)")
         right = self.define(b, Slot(alias + ".neighbor", "node"))
         label = self.label(end)
         if label and all(a == b == label for a, b in relation["pairs"]):

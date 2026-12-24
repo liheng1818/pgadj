@@ -1,0 +1,27 @@
+[
+ {
+  "case": 0,
+  "seeds": 2206,
+  "bounded_memberships": 0
+ },
+ {
+  "case": 1,
+  "seeds": 2443,
+  "bounded_memberships": 18218
+ },
+ {
+  "case": 2,
+  "seeds": 2196,
+  "bounded_memberships": 65537
+ },
+ {
+  "case": 3,
+  "seeds": 2112,
+  "bounded_memberships": 20971
+ },
+ {
+  "case": 4,
+  "seeds": 2443,
+  "bounded_memberships": 42376
+ }
+]

@@ -1,0 +1,157 @@
+{
+  "Person": {
+    "rows": 9892,
+    "sha256": "7e4957f07f481688e3687bdfaf44490e635b9b070709c321cab46789147e3b7d",
+    "header": "id:ID(Person)|firstName:STRING|lastName:STRING|gender:STRING|birthday:DATE_EPOCHMS|creationDate:LONG|locationIP:STRING|browserUsed:STRING|speaks:STRING[]|email:STRING[]"
+  },
+  "Post": {
+    "rows": 1003605,
+    "sha256": "0c179ed4005407973f5e439ece949356b4b0c671ad1e81d9b38584b890fa9339",
+    "header": "id:ID(Post)|imageFile:STRING|creationDate:LONG|locationIP:STRING|browserUsed:STRING|language:STRING|content:STRING|length:INT"
+  },
+  "Comment": {
+    "rows": 2052169,
+    "sha256": "2562505206923600c4b4ed0cbdcd85b4b626aa44a0062489ee807b36d1178711",
+    "header": "id:ID(Comment)|creationDate:LONG|locationIP:STRING|browserUsed:STRING|content:STRING|length:INT"
+  },
+  "Forum": {
+    "rows": 90492,
+    "sha256": "2a58ae8ae3b0a686323bffc6d35f72af2bfc4cee1abb6d512bbd4dc9d2ffca5f",
+    "header": "id:ID(Forum)|title:STRING|creationDate:LONG"
+  },
+  "Place": {
+    "rows": 1460,
+    "sha256": "74bcc0b01c03543b9eab4fd72e0b421928d31712bd21252bb4b6be94104c789e",
+    "header": "id:ID(Place)|name:STRING|url:STRING|:LABEL"
+  },
+  "Organisation": {
+    "rows": 7955,
+    "sha256": "11975ff89ad7549dd7a72700814b441b72d637825253412aaada4e224f1664b9",
+    "header": "id:ID(Organisation)|:LABEL|name:STRING|url:STRING"
+  },
+  "Tag": {
+    "rows": 16080,
+    "sha256": "9d41ce8ac1be0e5c1f5c5d7b2fae93fc249492c4ecc7b537c720084df07b683b",
+    "header": "id:ID(Tag)|name:STRING|url:STRING"
+  },
+  "TagClass": {
+    "rows": 71,
+    "sha256": "0d51d3cf92e1f64726216662ff4ac35c5df52b5095174acb5a6af3a3c52ca0a6",
+    "header": "id:ID(TagClass)|name:STRING|url:STRING"
+  },
+  "Person_knows_Person": {
+    "rows": 180623,
+    "sha256": "d7d334d783eae690be22b3685272c4a4c4e3869d945864806366acf593b1b250",
+    "header": ":START_ID(Person)|:END_ID(Person)|creationDate:LONG"
+  },
+  "Post_hasCreator_Person": {
+    "rows": 1003605,
+    "sha256": "4c0a100518fd8b0e823be933df73b6015a8bc4e91c002d57306e8531fb29ac91",
+    "header": ":START_ID(Post)|:END_ID(Person)"
+  },
+  "Comment_hasCreator_Person": {
+    "rows": 2052169,
+    "sha256": "1dcebd4f01d3f95755ef8474b1f717db051017e0e39060c7e489031f462b9b2a",
+    "header": ":START_ID(Comment)|:END_ID(Person)"
+  },
+  "Comment_replyOf_Post": {
+    "rows": 1011420,
+    "sha256": "b9fd61408afb58887f28ead13d7d465e62da45e9503097b502e6aad9e80a71c5",
+    "header": ":START_ID(Comment)|:END_ID(Post)"
+  },
+  "Comment_replyOf_Comment": {
+    "rows": 1040749,
+    "sha256": "7b111e70e8c49014c76a18947ef37389b4d0309704bb597478846c4d1be69d23",
+    "header": ":START_ID(Comment)|:END_ID(Comment)"
+  },
+  "Person_isLocatedIn_Place": {
+    "rows": 9892,
+    "sha256": "c279122b2eea01dd03aac6f8c5afa8db125e1b50603eed476859c448a51c340e",
+    "header": ":START_ID(Person)|:END_ID(Place)"
+  },
+  "Post_isLocatedIn_Place": {
+    "rows": 1003605,
+    "sha256": "0ca5ba11a0aef140842984923a09d4ce189ad9d9d600f490a3f7f5dc3961d5aa",
+    "header": ":START_ID(Post)|:END_ID(Place)"
+  },
+  "Comment_isLocatedIn_Place": {
+    "rows": 2052169,
+    "sha256": "1ce4690fc551c87a04de3125fe8e886eca5f56f4b7ce327137a4e5fa560d48a3",
+    "header": ":START_ID(Comment)|:END_ID(Place)"
+  },
+  "Forum_containerOf_Post": {
+    "rows": 1003605,
+    "sha256": "55a71fedf5791925c3d7b52495b3ae27d37431785e8a9ac85e4de8514c4fa687",
+    "header": ":START_ID(Forum)|:END_ID(Post)"
+  },
+  "Forum_hasModerator_Person": {
+    "rows": 90492,
+    "sha256": "111b8fcaa6a1e0a8e70210fe4bf8ea63eaff003d52843a1ff551eb9d4c794ce3",
+    "header": ":START_ID(Forum)|:END_ID(Person)"
+  },
+  "Forum_hasMember_Person": {
+    "rows": 1611869,
+    "sha256": "5607823aef82c97fcbaecda4e85ebeb61e79e3b366beaa37d2eb07289b3c76a8",
+    "header": ":START_ID(Forum)|:END_ID(Person)|joinDate:LONG"
+  },
+  "Person_likes_Post": {
+    "rows": 751677,
+    "sha256": "f9d0709552e9e0be26113977f4cc30885859a1ee0e30476a574335922dc9a4db",
+    "header": ":START_ID(Person)|:END_ID(Post)|creationDate:LONG"
+  },
+  "Person_likes_Comment": {
+    "rows": 1438418,
+    "sha256": "ba028d0a46c345979a94d45931fe4b2681f9856dd6ac2d0d960362e2ba5f3e4f",
+    "header": ":START_ID(Person)|:END_ID(Comment)|creationDate:LONG"
+  },
+  "Post_hasTag_Tag": {
+    "rows": 713258,
+    "sha256": "d66fd5dc5849b8f36d8b2f896fd3c54071c2552c728645716cf921d2e220f4ff",
+    "header": ":START_ID(Post)|:END_ID(Tag)"
+  },
+  "Comment_hasTag_Tag": {
+    "rows": 2698393,
+    "sha256": "09fe95580486e3fc1917ffe312a2eb110a4ab58f61745456a68d5aa16ff8055f",
+    "header": ":START_ID(Comment)|:END_ID(Tag)"
+  },
+  "Forum_hasTag_Tag": {
+    "rows": 309766,
+    "sha256": "b84a866df754537732cadec8a3548d7fb629b6ccef9b6efe197898309c495ef6",
+    "header": ":START_ID(Forum)|:END_ID(Tag)"
+  },
+  "Person_hasInterest_Tag": {
+    "rows": 229166,
+    "sha256": "26925639db0f028912320db9dc2be984fbefc9f287a15271b7c46b32ee2740f5",
+    "header": ":START_ID(Person)|:END_ID(Tag)"
+  },
+  "Person_studyAt_Organisation": {
+    "rows": 7949,
+    "sha256": "89ad18eff9f3ea8eb65bc04ccaf8dba806b5d12601d4ebbb7d99ba79e6968eb9",
+    "header": ":START_ID(Person)|:END_ID(Organisation)|classYear:INT"
+  },
+  "Person_workAt_Organisation": {
+    "rows": 21654,
+    "sha256": "3364ec2916eac5110114fdd40c01e3dc0c7358ecc09518d4c35043fc984e0e29",
+    "header": ":START_ID(Person)|:END_ID(Organisation)|workFrom:INT"
+  },
+  "Place_isPartOf_Place": {
+    "rows": 1454,
+    "sha256": "125b3fb3c410ba5f3110b6551156435b90dc691c134e533530b480d4bb23b395",
+    "header": ":START_ID(Place)|:END_ID(Place)"
+  },
+  "Organisation_isLocatedIn_Place": {
+    "rows": 7955,
+    "sha256": "10d2ce040fd80dd0306a96a14bd81a1482034b50fbdce99b0e224e31741bee87",
+    "header": ":START_ID(Organisation)|:END_ID(Place)"
+  },
+  "Tag_hasType_TagClass": {
+    "rows": 16080,
+    "sha256": "4c5a7db6089aa2d75c42d3d1bd0a8e50dff21ebf16dae6d648e59ecde08f9ee7",
+    "header": ":START_ID(Tag)|:END_ID(TagClass)"
+  },
+  "TagClass_isSubclassOf_TagClass": {
+    "rows": 70,
+    "sha256": "532004ed592a95d9ce2c91d96d1e14cb97f27d4a6b2de146f12ab0e3bf68197d",
+    "header": ":START_ID(TagClass)|:END_ID(TagClass)"
+  }
+}

@@ -1,0 +1,235 @@
+{
+ "IS1": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "unsupported SF1 label"
+ },
+ "IS2": {
+  "parser": "ok",
+  "clauses": 4,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IS3": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: e->label&&a->label&&b->label"
+ },
+ "IC1": {
+  "parser": "syntax error at or near \"shortestPath\""
+ },
+ "IC14": {
+  "parser": "syntax error at or near \"allShortestPaths\""
+ },
+ "IC2": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: is_ag_node(p,cypher_path)&&!p->var_name&&list_length(p->path)==3"
+ },
+ "IC4": {
+  "parser": "ok",
+  "clauses": 5,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC8": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: is_ag_node(p,cypher_path)&&!p->var_name&&list_length(p->path)==3"
+ },
+ "IC9": {
+  "parser": "ok",
+  "clauses": 5,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC5": {
+  "parser": "ok",
+  "clauses": 7,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC10": {
+  "parser": "ok",
+  "clauses": 7,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC11": {
+  "parser": "ok",
+  "clauses": 4,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC3": {
+  "parser": "ok",
+  "clauses": 10,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC6": {
+  "parser": "ok",
+  "clauses": 8,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IC12": {
+  "parser": "syntax error at or near \"|\""
+ },
+ "IC13": {
+  "parser": "syntax error at or near \"shortestPath\""
+ },
+ "IC7": {
+  "parser": "ok",
+  "clauses": 4,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "IS4": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: is_ag_node(p,cypher_path)&&!p->var_name&&list_length(p->path)==3"
+ },
+ "IS5": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: list_length(kv)==2&&IsA(linitial(kv),String)&&eq(strVal(linitial(kv)),\"id\")&&is_ag_node(lsecond(kv),cypher_param)&&eq(((cypher_param*)lsecond(kv))->name,\"id\")"
+ },
+ "IS6": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: is_ag_node(p,cypher_path)&&!p->var_name&&list_length(p->path)==3"
+ },
+ "IS7": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G1": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G2": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G3": {
+  "parser": "ok",
+  "clauses": 3,
+  "diagnostic_ast": [
+   {
+    "kind": "cypher_match",
+    "where": {
+     "kind": "cypher_comparison_aexpr"
+    },
+    "pattern": [
+     {
+      "kind": "cypher_path",
+      "path": [
+       {
+        "kind": "cypher_node",
+        "name": "u",
+        "label": "Person",
+        "props": {
+         "kind": "cypher_map",
+         "entries": [
+          "id",
+          {
+           "kind": "cypher_param",
+           "parameter": "u"
+          }
+         ]
+        }
+       },
+       {
+        "kind": "cypher_relationship",
+        "name": null,
+        "label": "KNOWS",
+        "range": {
+         "max": 3,
+         "min": 1,
+         "kind": 78
+        },
+        "direction": "BOTH"
+       },
+       {
+        "kind": "cypher_node",
+        "name": "x",
+        "label": null,
+        "props": null
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "cypher_with"
+   },
+   {
+    "kind": "cypher_return",
+    "items": [
+     {
+      "expr": {
+       "args": [
+        {
+         "args": null,
+         "kind": 76,
+         "function": [
+          "pg_catalog",
+          "count"
+         ]
+        }
+       ],
+       "kind": 76,
+       "function": [
+        "ag_catalog",
+        "int8_to_agtype"
+       ]
+      },
+      "kind": 81
+     }
+    ],
+    "limit": null,
+    "order": null,
+    "distinct": false
+   }
+  ],
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G4": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G5": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G6": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: e->label&&a->label&&b->label"
+ },
+ "G7": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: e->label&&a->label&&b->label"
+ },
+ "G8": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: a->name&&b->name&&!eq(a->name,b->name)&&!eq(e->name,a->name)&&!eq(e->name,b->name)"
+ },
+ "G9": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: !m->optional&&list_length(m->pattern)==1&&!r->skip&&!r->larg&&!r->rarg"
+ },
+ "G10": {
+  "parser": "ok",
+  "clauses": 3,
+  "legacy_binder": "outside pgadj read subset: list_length(l)==3&&!llast(l)&&is_ag_node(linitial(l),cypher_match)&&is_ag_node(lsecond(l),cypher_return)"
+ },
+ "G11": {
+  "parser": "syntax error at or near \"shortestPath\""
+ },
+ "G12": {
+  "parser": "ok",
+  "clauses": 2,
+  "legacy_binder": "outside pgadj read subset: e->label&&a->label&&b->label"
+ }
+}

@@ -2,6 +2,7 @@
  * result tuplestore is managed by PostgreSQL and may spill at work_mem. */
 #include "rxd.h"
 #include "candidate.h"
+#include "reach.h"
 #include "access/table.h"
 #include "access/heapam.h"
 #include "pgstat.h"
@@ -56,6 +57,7 @@ _PG_init(void)
     static const struct config_enum_entry options[]={
         {"classic",0,false},{"paired",1,false},{"direct",2,false},{NULL,0,false}};
     pgadj_candidate_init();
+    pgadj_reach_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",
@@ -1332,7 +1334,8 @@ pgadj_shortest_distance(PG_FUNCTION_ARGS)
     uint64 seeds[2]={PG_GETARG_INT64(1),PG_GETARG_INT64(2)};
     int dir=direction(PG_GETARG_TEXT_PP(3)), type=reltype(fcinfo,4);
     int limit=PG_GETARG_INT32(5), depth=0;
-    uint64 *q[2], head[2]={0,0}, tail[2]={1,1}, n;
+    uint32 *q[2];
+    uint64 head[2]={0,0}, tail[2]={1,1}, n;
     uint8 *side;
     Iter *it;
     Route route;
@@ -1356,12 +1359,14 @@ pgadj_shortest_distance(PG_FUNCTION_ARGS)
         close_reader(&r,"shortest_distance",NULL);
         PG_RETURN_INT32(0);
     }
-    if(n>(Min((uint64)MaxAllocSize,(uint64)work_mem*1024)-1)/(2*sizeof(uint64)+1))
+    /* The existing work_mem/MaxAllocSize bound proves that every
+     * queued VID fits in uint32, even for a sparsely populated W64 layout. */
+    if(n>PG_UINT32_MAX || n>(Min((uint64)MaxAllocSize,(uint64)work_mem*1024)-1)/(2*sizeof(uint32)+1))
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                        errmsg("pgadj: shortest path frontiers exceed work_mem")));
     side=palloc0(n+1);
     for(i=0;i<2;i++){
-        q[i]=palloc(n*sizeof(uint64));
+        q[i]=palloc(n*sizeof(uint32));
         q[i][0]=seeds[i];
         side[seeds[i]]=i+1;
     }
@@ -1405,3 +1410,6 @@ pgadj_shortest_distance(PG_FUNCTION_ARGS)
     if(!met) PG_RETURN_NULL();
     PG_RETURN_INT32(depth);
 }
+#include "reach.inc"
+#include "multi.inc"
+#include "reduce.inc"

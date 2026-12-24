@@ -1,0 +1,193 @@
+{
+ "G1": [
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "G10": [
+  "MATCH",
+  "MATCH",
+  "RETURN"
+ ],
+ "G11": [
+  "MATCH",
+  "OPTIONAL",
+  "RETURN"
+ ],
+ "G12": [
+  "MATCH",
+  "RETURN"
+ ],
+ "G2": [
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "G3": [
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "G4": [
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "G5": [
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "G6": [
+  "MATCH",
+  "RETURN"
+ ],
+ "G7": [
+  "MATCH",
+  "RETURN"
+ ],
+ "G8": [
+  "MATCH",
+  "RETURN"
+ ],
+ "G9": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IC1": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "OPTIONAL",
+  "WITH",
+  "OPTIONAL",
+  "WITH",
+  "RETURN"
+ ],
+ "IC10": [
+  "MATCH",
+  "WITH",
+  "WITH",
+  "OPTIONAL",
+  "WITH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC11": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "RETURN"
+ ],
+ "IC12": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "RETURN"
+ ],
+ "IC13": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IC14": [
+  "MATCH",
+  "WITH",
+  "UNWIND",
+  "WITH",
+  "WITH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC2": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IC3": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC4": [
+  "MATCH",
+  "WITH",
+  "WITH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC5": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "OPTIONAL",
+  "WITH",
+  "RETURN"
+ ],
+ "IC6": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "WITH",
+  "UNWIND",
+  "MATCH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC7": [
+  "MATCH",
+  "WITH",
+  "WITH",
+  "RETURN"
+ ],
+ "IC8": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IC9": [
+  "MATCH",
+  "WITH",
+  "UNWIND",
+  "MATCH",
+  "RETURN"
+ ],
+ "IS1": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IS2": [
+  "MATCH",
+  "WITH",
+  "MATCH",
+  "RETURN"
+ ],
+ "IS3": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IS4": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IS5": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IS6": [
+  "MATCH",
+  "RETURN"
+ ],
+ "IS7": [
+  "MATCH",
+  "OPTIONAL",
+  "RETURN"
+ ]
+}

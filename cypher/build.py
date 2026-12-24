@@ -8,6 +8,7 @@ sql = (src / "catalog.sql").read_text()
 library = "\n".join(
     (src / (part + ".py")).read_text() for part in ("parser", "bind", "batch", "planner", "runtime")
 )
+library += "\n" + (src / "snb.py").read_text() + "\n"
 compile(library, "pgadj_cypher", "exec")
 
 
@@ -15,7 +16,7 @@ def entry(name, arguments, types, returns, call):
     return f"""
 CREATE FUNCTION pgadj.{name}({arguments}) RETURNS {returns}
 LANGUAGE plpython3u STRICT VOLATILE PARALLEL UNSAFE SECURITY INVOKER
-SET search_path=pg_catalog,pg_temp SET standard_conforming_strings=on
+SET search_path=pg_catalog,pg_temp SET standard_conforming_strings=on SET timezone='UTC' SET plan_cache_mode=auto
 AS $pgadj_cy$
 if 'module' not in SD:
     namespace={{'__name__':'pgadj_cypher'}}

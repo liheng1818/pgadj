@@ -1,3 +1,9 @@
+# pgadj 0.8-I · V7 读侧迁移和 AGE 前端对照
+
+SF1 静态 33 项已通过。SNB 专用绑定、原生去重扫描、双跳、分组和最短路径使用 PostgreSQL 18 与三个 Store。原版 AGE 和 V7 C 解析器仅作独立对照。实验边界、实际时延和剩余差距见 [逐项结果](docs/I.md) 与 [复现说明](tests/i/README.md)。
+
+---
+
 # pgadj 0.8-H · PostgreSQL 中的只读 Cypher
 
 新增可选扩展 pgadj_cypher。服务端解析带参数的 Cypher，经图统计和候选路径选路后执行 G8 原生图算子。实验覆盖 SF1 子图 16 项。构建语句、私有测试库及使用限制见 [运行说明](tests/h/README.md)，各项时延见 [H 复测](docs/H.md)。

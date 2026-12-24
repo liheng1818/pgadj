@@ -473,3 +473,26 @@ BEGIN
  END LOOP;
 END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA pgadj FROM PUBLIC;
+CREATE FUNCTION pgadj.reach(g text,seeds bigint[],kind int,dir int,hops int,
+ population int DEFAULT 0,degree_hint int DEFAULT 0,secondary_hint int DEFAULT 0)
+RETURNS SETOF bigint AS 'MODULE_PATHNAME','pgadj_reach8' LANGUAGE C STABLE STRICT ROWS 1000;
+CREATE FUNCTION pgadj.expand_many(g text,seeds bigint[],kind int,dir text,exact_tid boolean DEFAULT true)
+RETURNS TABLE(src bigint,dst bigint,eid bigint,et tid)
+AS 'MODULE_PATHNAME','pgadj_expand_many' LANGUAGE C STABLE STRICT ROWS 40;
+CREATE FUNCTION pgadj.two_hop(g text,seed bigint,k1 int,d1 int,k2 int,d2 int,targets bigint[] DEFAULT NULL,
+ project int DEFAULT 0,p1 int DEFAULT 0,cut1 bigint DEFAULT 0,p2 int DEFAULT 0,cut2 bigint DEFAULT 0)
+RETURNS TABLE(mid bigint,eid bigint,endpoint bigint,eid2 bigint,stamp bigint,et1 tid,et2 tid,ts1 bigint)
+AS 'MODULE_PATHNAME','pgadj_two_hop' LANGUAGE C STABLE ROWS 200;
+CREATE FUNCTION pgadj.all_shortest(g text,start_vid bigint,end_vid bigint,kind int,dir text DEFAULT 'BOTH',hops int DEFAULT 64)
+RETURNS SETOF bigint[] AS 'MODULE_PATHNAME','pgadj_all_shortest' LANGUAGE C STABLE STRICT ROWS 16;
+CREATE FUNCTION pgadj.group_posts(g text,seeds bigint[],cutoff bigint,lo bigint,hi bigint,strategy int DEFAULT 0)
+RETURNS TABLE(grp bigint,n bigint)
+AS 'MODULE_PATHNAME','pgadj_group_posts' LANGUAGE C STABLE STRICT ROWS 2000;
+CREATE FUNCTION pgadj.vertex_tid(g text,vid bigint) RETURNS tid
+AS 'MODULE_PATHNAME','pgadj_vertex_tid' LANGUAGE C STABLE STRICT;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA pgadj FROM PUBLIC;
+
+CREATE FUNCTION pgadj.group_selected(g text,persons bigint[],cutoff bigint,lo bigint,hi bigint,strategy int,forums bigint[])
+RETURNS TABLE(grp bigint,n bigint)
+AS 'MODULE_PATHNAME','pgadj_group_posts' LANGUAGE C STABLE STRICT ROWS 2000;
+REVOKE ALL ON FUNCTION pgadj.group_selected(text,bigint[],bigint,bigint,bigint,int,bigint[]) FROM PUBLIC;

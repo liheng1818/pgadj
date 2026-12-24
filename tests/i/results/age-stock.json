@@ -1,0 +1,242 @@
+{
+ "IS1": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IS2": {
+  "parser": "ok",
+  "clauses": 4
+ },
+ "IS3": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IC1": {
+  "parser": "syntax error at or near \"shortestPath\"",
+  "code": "42601"
+ },
+ "IC14": {
+  "parser": "syntax error at or near \"allShortestPaths\"",
+  "code": "42601"
+ },
+ "IC2": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IC4": {
+  "parser": "ok",
+  "clauses": 5
+ },
+ "IC8": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IC9": {
+  "parser": "ok",
+  "clauses": 5
+ },
+ "IC5": {
+  "parser": "ok",
+  "clauses": 7
+ },
+ "IC10": {
+  "parser": "ok",
+  "clauses": 7
+ },
+ "IC11": {
+  "parser": "ok",
+  "clauses": 4
+ },
+ "IC3": {
+  "parser": "ok",
+  "clauses": 10
+ },
+ "IC6": {
+  "parser": "ok",
+  "clauses": 8
+ },
+ "IC12": {
+  "parser": "syntax error at or near \"|\"",
+  "code": "42601"
+ },
+ "IC13": {
+  "parser": "syntax error at or near \"shortestPath\"",
+  "code": "42601"
+ },
+ "IC7": {
+  "parser": "ok",
+  "clauses": 4
+ },
+ "IS4": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IS5": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IS6": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "IS7": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G1": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G2": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G3": {
+  "parser": "ok",
+  "clauses": 3,
+  "diagnostic_ast": [
+   {
+    "kind": "cypher_match",
+    "where": {
+     "kind": "cypher_comparison_aexpr"
+    },
+    "pattern": [
+     {
+      "kind": "cypher_path",
+      "path": [
+       {
+        "kind": "cypher_node",
+        "name": "u",
+        "label": "Person",
+        "props": {
+         "kind": "cypher_map",
+         "entries": [
+          "id",
+          {
+           "kind": "cypher_param",
+           "parameter": "u"
+          }
+         ]
+        }
+       },
+       {
+        "kind": "cypher_relationship",
+        "name": null,
+        "label": "KNOWS",
+        "range": {
+         "args": [
+          {
+           "kind": 69,
+           "column": [
+            "u",
+            "id"
+           ]
+          },
+          {
+           "kind": 72
+          },
+          {
+           "args": [
+            "KNOWS",
+            {
+             "kind": 72
+            }
+           ],
+           "kind": 76,
+           "function": [
+            "ag_catalog",
+            "age_build_vle_match_edge"
+           ]
+          },
+          1,
+          3,
+          0,
+          10
+         ],
+         "kind": 76,
+         "function": [
+          "vle"
+         ]
+        },
+        "direction": "BOTH"
+       },
+       {
+        "kind": "cypher_node",
+        "name": "x",
+        "label": null,
+        "props": null
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "cypher_with"
+   },
+   {
+    "kind": "cypher_return",
+    "items": [
+     {
+      "expr": {
+       "args": [
+        {
+         "args": null,
+         "kind": 76,
+         "function": [
+          "pg_catalog",
+          "count"
+         ]
+        }
+       ],
+       "kind": 76,
+       "function": [
+        "ag_catalog",
+        "int8_to_agtype"
+       ]
+      },
+      "kind": 81
+     }
+    ],
+    "limit": null,
+    "order": null,
+    "distinct": false
+   }
+  ]
+ },
+ "G4": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G5": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G6": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "G7": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "G8": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "G9": {
+  "parser": "ok",
+  "clauses": 2
+ },
+ "G10": {
+  "parser": "ok",
+  "clauses": 3
+ },
+ "G11": {
+  "parser": "syntax error at or near \"shortestPath\"",
+  "code": "42601"
+ },
+ "G12": {
+  "parser": "ok",
+  "clauses": 2
+ }
+}
