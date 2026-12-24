@@ -211,11 +211,14 @@ RETURNS TABLE(source_vid bigint,neighbor bigint,eid bigint,type_id int,edge_valu
               vertex_value bigint,value1 text,value2 text)
 AS 'MODULE_PATHNAME','pgadj_expand_project' LANGUAGE C VOLATILE;
 
+CREATE FUNCTION pgadj._candidate_support(internal) RETURNS internal
+AS 'MODULE_PATHNAME','pgadj_candidate_support' LANGUAGE C STRICT;
+
 -- Matches through the complete layer containing the kth match.
 -- Use ORDER BY distance, ... LIMIT k in the surrounding query.
 CREATE FUNCTION pgadj.bfs_candidates(g text,vid bigint,max_depth int,direction text,kind int,
     targets bigint[],k int) RETURNS TABLE(neighbor bigint,distance int)
-AS 'MODULE_PATHNAME','pgadj_bfs_candidates' LANGUAGE C VOLATILE;
+AS 'MODULE_PATHNAME','pgadj_bfs_candidates' LANGUAGE C VOLATILE SUPPORT pgadj._candidate_support;
 
 -- Explicit strategy controls for diagnostics. Results within a layer
 -- have no guaranteed order. Use ORDER BY for stable tie-breaking.

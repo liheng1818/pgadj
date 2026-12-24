@@ -1,0 +1,97 @@
+{
+ "G7-A1": [
+  {
+   "layout": "C32",
+   "vm": "on",
+   "reverse": 3,
+   "hits": 2,
+   "duplicate_and_hole": true
+  },
+  {
+   "layout": "C32",
+   "vm": "off",
+   "reverse": 3,
+   "hits": 2,
+   "duplicate_and_hole": true
+  },
+  {
+   "layout": "W64",
+   "vm": "on",
+   "reverse": 3,
+   "hits": 2,
+   "duplicate_and_hole": true
+  },
+  {
+   "layout": "W64",
+   "vm": "off",
+   "reverse": 3,
+   "hits": 2,
+   "duplicate_and_hole": true
+  }
+ ],
+ "G7-A2": [
+  {
+   "fmt": "C32",
+   "early_stop": true,
+   "ties": true,
+   "duplicate_budget": true
+  },
+  {
+   "fmt": "W64",
+   "early_stop": true,
+   "ties": true,
+   "duplicate_budget": true
+  }
+ ],
+ "G7-A3": [
+  {
+   "fmt": "C32",
+   "randomized_oracle": 180
+  },
+  {
+   "fmt": "W64",
+   "randomized_oracle": 180
+  }
+ ],
+ "G7-A4": [
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[501]::bigint[],1,'bad')",
+   "sqlstate": "55000",
+   "reason": "pgadj: unknown candidate strategy"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[501]::bigint[],1,null)",
+   "sqlstate": "55000",
+   "reason": "pgadj: null candidate strategy"
+  }
+ ],
+ "G7-B1": [
+  {
+   "cost": 0.205,
+   "forward": 0.795,
+   "rows": 3,
+   "probes": 3
+  }
+ ],
+ "G7-B2": [
+  {
+   "large_array": true,
+   "fanout": true,
+   "ordinality": true,
+   "disabled": true
+  }
+ ],
+ "G7-B3": [
+  {
+   "initplan": true,
+   "cte": true,
+   "reusable": true
+  }
+ ],
+ "G7-B4": [
+  {
+   "correlated_fallback": true,
+   "repeated_scan": true
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 /* Typed SQL path. No per-edge JSON or full adjacency array. The SRF's
  * result tuplestore is managed by PostgreSQL and may spill at work_mem. */
 #include "rxd.h"
+#include "candidate.h"
 #include "access/table.h"
 #include "access/heapam.h"
 #include "pgstat.h"
@@ -52,6 +53,7 @@ static const char *visibility;
 void
 _PG_init(void)
 {
+    pgadj_candidate_init();
     DefineCustomBoolVariable("pgadj.enable_vm",
         "Use per-heap visibility maps for topology on a frozen graph.",
         NULL,&enable_vm,false,PGC_USERSET,0,NULL,NULL,NULL);
@@ -891,7 +893,8 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
     unsigned char *wanted=NULL;
     uint64 stop_after=0;
     ArrayType *set=NULL;
-    bool allow_meet=false,force_meet=false;
+    CandidateRun *policy=candidates && PG_NARGS()==7 ? fcinfo->flinfo->fn_extra : NULL;
+    bool allow_meet=policy!=NULL,force_meet=false;
     bool projected=narrow || (!candidates && PG_NARGS()==7);
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
@@ -1140,6 +1143,10 @@ run_bfs(FunctionCallInfo fcinfo,bool candidates,bool narrow)
             r.vertices.layer_values=NULL;
         }
     }
+    if(policy)
+        *policy=(CandidateRun){r.stats.meet_used,r.stats.reverse_probes,r.stats.reverse_edges,
+                               r.stats.reverse_hits,r.stats.meet_frontier,r.stats.meet_remaining,
+                               r.stats.final_depth};
     pfree(it);
     if(wanted) pfree(wanted);
     pfree(seen);

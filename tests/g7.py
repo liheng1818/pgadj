@@ -69,4 +69,46 @@ for fmt in ['C32','W64']:
 build('C32')
 reject('G7-A4',"select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[501]::bigint[],1,'bad')",['55000'])
 reject('G7-A4',"select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[501]::bigint[],1,null)",['55000'])
+def plan(q):
+    return val('explain (analyze,verbose,format json,timing off,buffers) '+q)[0]['Plan']
+def walk(p):
+    yield p
+    for z in p.get('Plans',[]):yield from walk(z)
+def custom(p):return [z for z in walk(p) if z['Node Type']=='Custom Scan']
+call="pgadj.bfs_candidates('g',1,3,'OUT',1,array[501,502,503]::bigint[],1)"
+q='select * from '+call
+a=plan(q)
+print('first custom plan',a)
+assert len(custom(a))==1 and a['Traversal']=='Forward + reverse' and a['Reverse hits']==2
+assert rows(q+' order by neighbor')==[(501,3),(502,3)]
+assert rows('select distance*7,neighbor+1 from '+call+' where neighbor=502')==[(21,503)]
+assert val('select count(*) from '+call)==2
+note('G7-B1',cost=a['Adaptive cost'],forward=a['Forward cost'],rows=a['Plan Rows'],probes=a['Reverse probes'])
+assert not custom(plan(q+' with ordinality'))
+assert not custom(plan(q.replace("1,3,'OUT'","1,1,'OUT'")))
+arr=','.join(map(str,range(201,401)))
+assert not custom(plan(q.replace('501,502,503',arr)))
+rows('set pgadj.enable_candidate_path=off')
+assert not custom(plan(q)) and rows(q+' order by neighbor')==[(501,3),(502,3)]
+rows('set pgadj.enable_candidate_path=on;set pgadj.candidate_fanout=2')
+assert not custom(plan(q))
+rows('reset pgadj.candidate_fanout')
+note('G7-B2',large_array=True,fanout=True,ordinality=True,disabled=True)
+q2="""with a as materialized (select vid from v where vid in (501,502,503))
+select b.neighbor,b.distance from pgadj.bfs_candidates('g',(select vid from v where vid=1),3,'OUT',1,
+array(select vid from a),1) b join a on a.vid=b.neighbor order by 1"""
+assert rows(q2)==[(501,3),(502,3)]
+z=custom(plan(q2));assert len(z)==1 and z[0]['Reverse hits']==2
+rows("set plan_cache_mode=force_generic_plan;prepare c(bigint,bigint[]) as select * from pgadj.bfs_candidates('g',$1,3,'OUT',1,$2,1) order by 1")
+for u,arr in [(1,[501]),(2,[501,502]),(1,[]),(1,[202,501]),(1,[502,503])]:
+    assert rows("execute c(%s,%s::bigint[])",(u,arr))==ref(u,3,'OUT',1,arr,1)
+assert custom(plan('execute c(1,array[501,502]::bigint[])'))
+rows('deallocate c;reset plan_cache_mode')
+note('G7-B3',initplan=True,cte=True,reusable=True)
+q3="select t.u,x.* from (values(1),(2))t(u) cross join lateral pgadj.bfs_candidates('g',t.u,3,'OUT',1,array[501,502]::bigint[],1) x order by 1,2"
+assert not custom(plan(q3)) and len(rows(q3))==4
+rows('set enable_material=off;set enable_hashjoin=off;set enable_mergejoin=off')
+assert len(rows('select x.* from (values(1),(2),(3))t(v) cross join '+call+' x'))==6
+rows('reset enable_material;reset enable_hashjoin;reset enable_mergejoin')
+note('G7-B4',correlated_fallback=True,repeated_scan=True)
 (root/'build/g7.json').write_text(json.dumps(events,indent=1))
