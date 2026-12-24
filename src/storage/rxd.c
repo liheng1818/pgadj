@@ -230,9 +230,7 @@ match(unsigned td,int type,int dir)
 void
 stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Stats *stats)
 {
-    char slot[XD_BUDGET];
-    unsigned l=xd->meta.flags,stride=layouts[l].edge_width;
-    unsigned i,j,prev=0,si=0;
+    unsigned i,j;
     bool dense_hit=false;
     /* Fresh storage need not be zeroed. On reuse the caller must first
      * release the preceding directory with stream_free(). No sparse item
@@ -258,14 +256,23 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
     }
     for(i=0;i<r->n;i++) if(match(r->in[i].td,type,dir)) s->sparse[s->ns++]=r->in[i];
     if(r->xd.block && !dense_hit){
-        unsigned pos,used,ng,total;
-        r->width=pool_copy(xd,r->xd,vid,slot);
-        used=r->used=g16(slot+14);
-        ng=r->groups=g16(slot+10);
-        pos=16+8*ng;
-        total=g16(slot+12);
-        if(r->n || total<=3 || !ng || pos>used || used>r->width ||
-           pool_width(used)!=r->width || pos+stride*total!=used)
+        /* Validate every group descriptor, but never stage the whole slot.
+         * Only materialize matching ranges. The page pointer must not
+         * escape this bounded (<= 2 KiB) operation. No VM/heap access,
+         * allocation, or other buffer acquisition under this lock. */
+        static const char zero[XD_BUDGET]={0};
+        Buffer pin;
+        unsigned width;
+        const char *slot=pool_slot(xd,r->xd,vid,&pin,&width);
+        unsigned l=xd->meta.flags,stride=layouts[l].edge_width;
+        unsigned used=g16(slot+14),ng=g16(slot+10),total=g16(slot+12);
+        unsigned pos=16+8*ng,prev=0,si=0;
+
+        r->width=width;
+        r->used=used;
+        r->groups=ng;
+        if(r->n || total<=3 || !ng || pos>used || used>width ||
+           total>lengthof(s->sparse) || pool_width(used)!=width || pos+stride*total!=used)
             GUARD_ERROR("invalid RXD length or group count");
         for(i=0;i<ng;i++){
             const char *h=slot+16+8*i;
@@ -273,34 +280,18 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
             if(td<2 || td<=prev || g16(h+2)!=pos || !count || g16(h+6)!=stride ||
                count>(used-pos)/stride) GUARD_ERROR("invalid RXD group boundary or order");
             prev=td;
+            while(si<s->ng && (s->groups[si].td>>1)<(td>>1)) si++;
+            if(si<s->ng && (s->groups[si].td>>1)==(td>>1))
+                GUARD_ERROR("type shared between RXD and Dense");
+            if(match(td,type,dir)){
+                adj_unpack_group(slot+pos,l,xd->meta.marker,td,count,s->sparse+s->ns);
+                s->ns+=count;
+            }
             pos+=stride*count;
         }
         if(pos!=used) GUARD_ERROR("RXD payload size mismatch");
-        for(i=used;i<r->width;i++) if(slot[i]) GUARD_ERROR("nonzero RXD padding");
-        for(i=0;i<s->ng;i++){
-            unsigned td=s->groups[i].td;
-            while(si<ng && (g16(slot+16+8*si)>>1)<(td>>1)) si++;
-            if(si<ng && (g16(slot+16+8*si)>>1)==(td>>1)) GUARD_ERROR("type shared between RXD and Dense");
-        }
-        i=0;
-        if(type && ng>6){
-            unsigned hi=ng;
-            while(i<hi){
-                unsigned m=(i+hi)/2;
-                if(g16(slot+16+8*m)<2*type) i=m+1; else hi=m;
-            }
-        }
-        for(;i<ng;i++){
-            const char *h=slot+16+8*i;
-            unsigned td=g16(h),start=g16(h+2),count=g16(h+4);
-            if(type && (td>>1)>type) break;
-            if(!match(td,type,dir)) continue;
-            for(j=0;j<count;j++){
-                Adj *a=&s->sparse[s->ns++];
-                adj_unpack(slot+start+j*stride,l,xd->meta.marker,a);
-                if(a->td!=td || (j && adj_cmp(a-1,a)>=0)) GUARD_ERROR("bad RXD edge or order");
-            }
-        }
+        if(memcmp(slot+used,zero,width-used)) GUARD_ERROR("nonzero RXD padding");
+        UnlockReleaseBuffer(pin);
     }
     stream_rewind(s,0);
 }

@@ -164,8 +164,8 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
     return ref;
 }
 
-unsigned
-pool_copy(Pool *pool,GraphRef ref,uint64 vid,char *out)
+const char *
+pool_slot(Pool *pool,GraphRef ref,uint64 vid,Buffer *pin,unsigned *size)
 {
     Buffer b=pool_get(pool,ref.block,BUFFER_LOCK_SHARE);
     Page p=BufferGetPage(b);
@@ -176,9 +176,9 @@ pool_copy(Pool *pool,GraphRef ref,uint64 vid,char *out)
        !ref.gen) GUARD_ERROR("invalid or free graph slot");
     src=CELL(p,width,ref.slot);
     if(g64(src)!=vid || g16(src+8)!=ref.gen) GUARD_ERROR("wrong owner or stale graph slot");
-    memcpy(out,src,width);
-    UnlockReleaseBuffer(b);
-    return width;
+    *pin=b;
+    *size=width;
+    return src;
 }
 
 /* For an unlinked slot after all reader pins have drained. The only
@@ -238,7 +238,10 @@ Datum pgadj_test_pool(PG_FUNCTION_ARGS)
         s16(slot+14,128);
         ref=pool_write(&pool,slot,128);
     }else{
-        pool_copy(&pool,ref,owner,slot);
+        Buffer pin;
+        unsigned width;
+        (void)pool_slot(&pool,ref,owner,&pin,&width);
+        UnlockReleaseBuffer(pin);
         if(op==2 || op==3){
             if(op==3){
                 /* Jump to the penultimate generation; eligibility, final
@@ -305,6 +308,20 @@ Datum pgadj_test_xd_fault(PG_FUNCTION_ARGS)
             if(g16(s+18)>header(p)->count-24) GUARD_ERROR("bad fixture");
             s16(s+g16(s+18)+22,0);
             break;
+        case 18: case 19: case 20: case 21: case 22:
+        {
+            /* Only the isolated test build can mutate a new pool. */
+            unsigned l=header(p)->flags,w=layouts[l].edge_width,k=layouts[l].key_width;
+            unsigned off=g16(s+18);
+            char *first=s+Min(off,header(p)->count);
+            if(g16(s+20)<2 || off+2*w>header(p)->count) GUARD_ERROR("bad group fixture");
+            if(fault==18) memset(first,0,k);
+            if(fault==19) memset(first+k,0,k);
+            if(fault==20) memset(first+2*k,0,6);
+            if(fault==21) memcpy(first+w,first,w);
+            if(fault==22) s16(first+w-2,0);
+            break;
+        }
         default: GUARD_ERROR("unknown RXD fault");
     }
     GenericXLogFinish(wal);

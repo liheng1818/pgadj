@@ -45,7 +45,9 @@ extern void pool_open(Pool *,Oid,int,GraphHeader *,bool);
 extern bool pool_identity(Page,const GraphHeader *,BlockNumber);
 extern void pool_retire(Pool *,GraphRef,uint64);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
-extern unsigned pool_copy(Pool *,GraphRef,uint64,char *);
+/* The returned RXD cell is valid only under the caller's shared buffer lock. */
+extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);
+extern void adj_unpack_group(const char *,int,uint64,unsigned,unsigned,Adj *);
 #define DIR_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/24)
 #define ROOT_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/8)
 #define BRANCH_CAP(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/(layouts[l].edge_width+8))

@@ -1,0 +1,332 @@
+{
+  "C01": [
+    {
+      "settings": {
+        "autovacuum": "on",
+        "block_size": "8192",
+        "data_checksums": "on",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "segment_size": "131072",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "synchronous_commit": "on"
+      }
+    }
+  ],
+  "F2-01": [
+    {
+      "layout": "C32",
+      "groups": 16,
+      "typed_cases": 78,
+      "exact_tid": true
+    },
+    {
+      "layout": "W64",
+      "groups": 16,
+      "typed_cases": 78,
+      "exact_tid": true
+    }
+  ],
+  "F2-02": [
+    {
+      "layout": "C32",
+      "boundaries": [
+        [
+          4,
+          128
+        ],
+        [
+          126,
+          2048
+        ],
+        [
+          127,
+          0
+        ]
+      ]
+    },
+    {
+      "layout": "W64",
+      "boundaries": [
+        [
+          4,
+          128
+        ],
+        [
+          84,
+          2048
+        ],
+        [
+          85,
+          0
+        ]
+      ]
+    }
+  ],
+  "F2-03": [
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid or free graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: nonzero RXD padding"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid root TID"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: bad RXD edge or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid adjacency payload"
+    },
+    {
+      "layout": "C32",
+      "rolled_back": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "post_error_read": true
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: wrong owner or stale graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD length or group count"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid or free graph slot"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid pool page"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid RXD group boundary or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',2)",
+      "sqlstate": "55000",
+      "reason": "pgadj: nonzero RXD padding"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: ID outside the selected layout"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid root TID"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: bad RXD edge or order"
+    },
+    {
+      "command": "select * from pgadj.walk('social',1,'OUT',1)",
+      "sqlstate": "55000",
+      "reason": "pgadj: invalid adjacency payload"
+    },
+    {
+      "layout": "W64",
+      "rolled_back": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "post_error_read": true
+    }
+  ],
+  "F2-04": [
+    {
+      "layout": "C32",
+      "mixed_cases": 15,
+      "typed_dense_skips": true
+    },
+    {
+      "layout": "W64",
+      "mixed_cases": 15,
+      "typed_dense_skips": true
+    }
+  ]
+}

@@ -166,10 +166,9 @@ adj_pack(char *q,int layout,const Adj *e)
     s16(q+2*k+6,e->td);
 }
 
-void
-adj_unpack(const char *q,int layout,uint64 maxvid,Adj *e)
+static inline void
+unpack_key(const char *q,int layout,unsigned k,uint64 maxvid,Adj *e)
 {
-    unsigned k=layouts[layout].key_width;
     e->td=g16(q+2*k+6);
     memcpy(&e->root,q+2*k,6);
     e->neighbor=get_id(q,k);
@@ -178,6 +177,35 @@ adj_unpack(const char *q,int layout,uint64 maxvid,Adj *e)
     check_id(layout,e->neighbor);
     check_id(layout,e->eid);
     if(e->td<2 || e->neighbor>maxvid) GUARD_ERROR("invalid adjacency payload");
+}
+
+void
+adj_unpack(const char *q,int layout,uint64 maxvid,Adj *e)
+{
+    unpack_key(q,layout,layouts[layout].key_width,maxvid,e);
+}
+
+/* A validated group is contiguous. Specialize the fixed-width decoder
+ * once per run, keeping the exact root, VID, EID and sort checks. */
+static inline void
+unpack_run(const char *q,int layout,unsigned k,uint64 maxvid,
+           unsigned td,unsigned n,Adj *out)
+{
+    unsigned i;
+    for(i=0;i<n;i++,q+=2*k+8){
+        Adj *a=out+i;
+        unpack_key(q,layout,k,maxvid,a);
+        if(a->td!=td || (i && (a-1)->neighbor>=a->neighbor && adj_cmp(a-1,a)>=0))
+            GUARD_ERROR("bad RXD edge or order");
+    }
+}
+
+void
+adj_unpack_group(const char *q,int layout,uint64 maxvid,unsigned td,unsigned n,Adj *out)
+{
+    if(layout==C32) unpack_run(q,C32,4,maxvid,td,n,out);
+    else if(layout==W64) unpack_run(q,W64,8,maxvid,td,n,out);
+    else GUARD_ERROR("unknown RXD layout");
 }
 
 static GraphRef
