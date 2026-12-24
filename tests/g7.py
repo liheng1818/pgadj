@@ -111,4 +111,38 @@ rows('set enable_material=off;set enable_hashjoin=off;set enable_mergejoin=off')
 assert len(rows('select x.* from (values(1),(2),(3))t(v) cross join '+call+' x'))==6
 rows('reset enable_material;reset enable_hashjoin;reset enable_mergejoin')
 note('G7-B4',correlated_fallback=True,repeated_scan=True)
+# Exercise path choice on natural heap arrays, with and without VM shortcuts.
+for vm in ['on','off']:
+    rows('set pgadj.enable_vm='+vm)
+    for i in range(42):
+        check(rng.randrange(520,740),2+i%4,['IN','OUT','BOTH'][i%3],[1,2,3,None][i%4],
+              [rng.randrange(520,740) for j in range(1+i%18)],1+i%11,None)
+    note('G7-C1',vm=vm,planned_oracle=42)
+rows("set pgadj.enable_vm=on; begin isolation level repeatable read")
+assert rows(q+' order by 1')==[(501,3),(502,3)]
+rows('commit; begin isolation level serializable')
+reject('G7-C2',q,['0A000'])
+rows('rollback')
+rows('begin')
+rows('declare c scroll cursor for '+q+' order by 1')
+assert rows('fetch all from c')==[(501,3),(502,3)]
+assert rows('fetch backward all from c')==[(502,3),(501,3)]
+rows('close c;commit')
+note('G7-C3',scroll=True)
+# Same plan may stop at depth one, fall back on a tiny penultimate layer,
+# or reverse at depth three. Do not let the first invocation pin a decision.
+rows("set plan_cache_mode=force_generic_plan;prepare mix(bigint,bigint[]) as select * from pgadj.bfs_candidates('g',$1,3,'OUT',1,$2,1)")
+paths=[]
+for u,z in [(1,[501]),(1,[2,501]),(504,[502]),(1,[501,502]),(1,[504])]:
+    a=custom(plan('execute mix(%s,array[%s]::bigint[])'%(u,','.join(map(str,z)))))[0]
+    paths.append((a['Traversal'],a['Last depth']))
+assert paths[0][0]==paths[3][0]=='Forward + reverse' and paths[1][1]==1 and paths[2][0]=='Forward'
+rows('deallocate mix;reset plan_cache_mode')
+note('G7-C4',reuse=paths)
+# Unrelated SRFs with the same unqualified name must keep their own plan.
+rows("""create function public.bfs_candidates(text,bigint,int,text,int,bigint[],int)
+returns table(neighbor bigint,distance int) language sql volatile as 'select 123::bigint,7'""")
+other=q.replace('pgadj.','public.')
+assert rows(other)==[(123,7)] and not custom(plan(other))
+note('G7-C5',unrelated=True)
 (root/'build/g7.json').write_text(json.dumps(events,indent=1))
