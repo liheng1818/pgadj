@@ -2,6 +2,7 @@
 #define PGADJ_RXD_H
 #include "graph.h"
 #include "access/htup_details.h"
+#include "access/visibilitymap.h"
 #include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
@@ -153,6 +154,14 @@ typedef struct VertexValue {
     int64 value;
     bool isnull;
 } VertexValue;
+#define VM_PER_BYTE (BITS_PER_BYTE/BITS_PER_HEAPBLOCK)
+#define VM_COVERAGE ((BLCKSZ-MAXALIGN(SizeOfPageHeaderData))*VM_PER_BYTE)
+StaticAssertDecl(BITS_PER_HEAPBLOCK==2 && VM_PER_BYTE==4,"PG18 visibility map");
+typedef struct LiveMap {
+    const volatile uint8 *bytes;
+    BlockNumber base;
+} LiveMap;
+
 typedef struct HeapGate {
     Relation heap;
     BlockNumber blocks;
@@ -168,8 +177,39 @@ typedef struct HeapGate {
     AttrNumber project_att;
     bool inline_prop;
     VertexValue current,*terminal;
+    LiveMap vertex_map;
 } HeapGate;
-extern bool graph_vm_hit(HeapGate *,const ItemPointerData *);
+extern bool graph_vm_block(HeapGate *,BlockNumber);
+/* A LiveMap borrows a single private pin from its gate. Each access
+ * rereads a volatile byte. When the block leaves this range, drop the
+ * pointer before PG repins. The generation is immutable and open_reader
+ * excludes SERIALIZABLE, so PredicateLockPage is a no-op here. */
+static inline bool
+visible_block(HeapGate *g,LiveMap *map,BlockNumber blk)
+{
+    uint32 rel=blk-map->base;
+    if(unlikely(blk>=g->blocks)) GUARD_ERROR("root outside heap");
+    if(likely(map->bytes!=NULL && rel<VM_COVERAGE)){
+        unsigned off=(rel%VM_PER_BYTE)*BITS_PER_HEAPBLOCK;
+        if(likely(map->bytes[rel/VM_PER_BYTE] & (VISIBILITYMAP_ALL_VISIBLE<<off))){
+            g->hits++;
+            return true;
+        }
+        g->fetches++;
+        return false;
+    }else{
+        bool hit;
+        map->bytes=NULL;
+        hit=graph_vm_block(g,blk);
+        if(BufferIsValid(g->vm)){
+            map->base=(blk/VM_COVERAGE)*VM_COVERAGE;
+            map->bytes=(const volatile uint8 *)PageGetContents(BufferGetPage(g->vm));
+        }
+        return hit;
+    }
+}
+
+
 extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif

@@ -60,9 +60,8 @@ _PG_init(void)
  * certifies visibility, never the physical CTID of the latest HOT member.
  * Dynamic generations require their own TID lifetime and publication proof. */
 bool
-graph_vm_hit(HeapGate *g,const ItemPointerData *tid)
+graph_vm_block(HeapGate *g,BlockNumber blk)
 {
-    BlockNumber blk=ItemPointerGetBlockNumber(tid);
     if(blk>=g->blocks) GUARD_ERROR("root outside heap");
     if(g->enabled && VM_ALL_VISIBLE(g->heap,blk,&g->vm)){
         PredicateLockPage(g->heap,blk,GetActiveSnapshot());
@@ -73,43 +72,16 @@ graph_vm_hit(HeapGate *g,const ItemPointerData *tid)
     return false;
 }
 
-/* Edge pin is private to this BFS. As in PG18 visibilitymap_get_status,
- * load the live byte for *each* tuple. Never cache a bit or assume a page
- * is visible based on another edge. On a map-page change PostgreSQL owns
- * the pin transition. No other user can repin this gate during the scan.
- * open_reader rejects SERIALIZABLE, so PredicateLockPage would be a no-op. */
-#define VM_PER_BYTE (BITS_PER_BYTE/BITS_PER_HEAPBLOCK)
-#define VM_COVERAGE ((BLCKSZ-MAXALIGN(SizeOfPageHeaderData))*VM_PER_BYTE)
-StaticAssertDecl(BITS_PER_HEAPBLOCK==2 && VM_PER_BYTE==4,"PG18 visibility map");
-typedef struct EdgeMap {
-    const volatile uint8 *bytes;
-    BlockNumber base;
-} EdgeMap;
+static inline bool
+graph_vm_hit(HeapGate *g,const ItemPointerData *tid)
+{
+    return graph_vm_block(g,ItemPointerGetBlockNumber(tid));
+}
 
 static inline bool
-edge_visible(HeapGate *g,EdgeMap *map,const ItemPointerData *tid)
+edge_visible(HeapGate *g,LiveMap *map,const ItemPointerData *tid)
 {
-    BlockNumber blk=ItemPointerGetBlockNumber(tid);
-    uint32 rel=blk-map->base;
-    if(unlikely(blk>=g->blocks)) GUARD_ERROR("root outside heap");
-    if(likely(map->bytes!=NULL && rel<VM_COVERAGE)){
-        unsigned off=(rel%VM_PER_BYTE)*BITS_PER_HEAPBLOCK;
-        if(likely(map->bytes[rel/VM_PER_BYTE] & (VISIBILITYMAP_ALL_VISIBLE<<off))){
-            g->hits++;
-            return true;
-        }
-        g->fetches++;
-        return false;
-    }else{
-        bool hit;
-        map->bytes=NULL;
-        hit=graph_vm_hit(g,tid);
-        if(BufferIsValid(g->vm)){
-            map->base=(blk/VM_COVERAGE)*VM_COVERAGE;
-            map->bytes=(const volatile uint8 *)PageGetContents(BufferGetPage(g->vm));
-        }
-        return hit;
-    }
+    return visible_block(g,map,ItemPointerGetBlockNumber(tid));
 }
 
 static void
@@ -256,7 +228,7 @@ edge_fetch(Iter *it,const Adj *a)
     r->stats.checks++;
 }
 
-static inline void edge_value(Iter *,const Adj *,EdgeMap *);
+static inline void edge_value(Iter *,const Adj *,LiveMap *);
 
 static bool
 advance(Iter *it)
@@ -296,7 +268,7 @@ require_property(Reader *r)
 }
 
 static inline void
-edge_value(Iter *it,const Adj *a,EdgeMap *map)
+edge_value(Iter *it,const Adj *a,LiveMap *map)
 {
     Reader *r=it->reader;
     if(a->prop==PROP_ESCAPE || !covered(&r->meta,a->td))
@@ -491,7 +463,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     Reader r={0};
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
-    EdgeMap map={0};
+    LiveMap map={0};
     bool projected=PG_NARGS()==7;
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
@@ -590,14 +562,12 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                         uint64 key=words[j],id=key>>48;
                         unsigned off=key&511;
                         unsigned char mask=1u<<(id%8);
-                        ItemPointerData root;
-                        if(unlikely(key<=prev || !id || id>n || !(key&UINT64CONST(0xffffff000000)) ||
-                                    !off || off>MaxHeapTuplesPerPage))
+                        if(unlikely(key<=prev || id-1>=n || !(key&UINT64CONST(0xffffff000000)) ||
+                                    off-1>=MaxHeapTuplesPerPage))
                             GUARD_ERROR("invalid or unordered direct key");
                         prev=key;
                         if(skip_loop && vid==id) continue;
-                        ItemPointerSet(&root,(key>>9)&32767,off);
-                        if(unlikely(!edge_visible(&r.edges,&map,&root))){
+                        if(unlikely(!visible_block(&r.edges,&map,(key>>9)&32767))){
                             Adj full;
                             short_unpack((const char *)(words+j),td,n,&full);
                             edge_fetch(it,&full);
@@ -650,14 +620,11 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"vertex_vm\":" UINT64_FORMAT ",\"edge_heap\":" UINT64_FORMAT
            ",\"edge_vm\":" UINT64_FORMAT ",\"property_decodes\":" UINT64_FORMAT
            ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
-           ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
+           ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT
+           ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
-           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline);
-#ifdef PGADJ_TEST
-    out[strlen(out)-1]=0;
-    out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",
-                 out,last.terminal_pages,last.terminal_rows);
-#endif
+           visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
+           last.terminal_pages,last.terminal_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }
 
@@ -696,7 +663,7 @@ Datum
 pgadj_test_vm_probe(PG_FUNCTION_ARGS)
 {
     HeapGate g={0};
-    EdgeMap map={0};
+    LiveMap map={0};
     Buffer other=InvalidBuffer;
     uint64 i;
     admin_only();

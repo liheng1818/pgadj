@@ -22,9 +22,9 @@
 PG_MODULE_MAGIC;
 
 const GraphLayout layouts[3] = {
-    {1,80,16,4,BLCKSZ,2048,0,0}, /* A control-only regression fixture */
-    {2,80,16,4,BLCKSZ,2048,0,0},
-    {3,104,24,8,BLCKSZ,2048,0,0}
+    {1,NODE_WIDTH_C32,16,4,BLCKSZ,2048,0,0}, /* A control-only regression fixture */
+    {2,NODE_WIDTH_C32,16,4,BLCKSZ,2048,0,0},
+    {3,NODE_WIDTH_W64,24,8,BLCKSZ,2048,0,0}
 };
 static bool
 valid_layout(Page p,const GraphHeader *h)

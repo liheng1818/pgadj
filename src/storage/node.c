@@ -25,7 +25,10 @@
 #define BITMAP_BYTES 16
 #define MAP_POS (BLCKSZ-BITMAP_BYTES)
 #define NULL_POS (MAP_POS-BITMAP_BYTES)
-#define SLOTS(l) ((BLCKSZ-GRAPH_HEADER_BYTES)/layouts[l].node_width)
+#define C32_SLOTS ((BLCKSZ-GRAPH_HEADER_BYTES)/NODE_WIDTH_C32)
+#define W64_SLOTS ((BLCKSZ-GRAPH_HEADER_BYTES)/NODE_WIDTH_W64)
+#define SLOTS(l) ((l)==C32 ? C32_SLOTS : W64_SLOTS)
+StaticAssertDecl(C32_SLOTS==100 && W64_SLOTS==77,"NODE addressing");
 StaticAssertDecl(sizeof(ItemPointerData)==6, "TID encoding");
 StaticAssertDecl(GRAPH_HEADER_BYTES+100*80<=NULL_POS && GRAPH_HEADER_BYTES+77*104<=NULL_POS,"bitmap overlaps slots");
 StaticAssertDecl(X1_BYTES+3*16==80 && X1_BYTES+3*24==104,"record widths");
@@ -59,10 +62,12 @@ address(int layout,int64 vid)
     uint64 blk;
     Address a;
     check_id(layout,vid);
-    blk=1+(uint64)vid/SLOTS(layout);
+    /* Constant divisors in the hot path; keep the full 64-bit quotient
+     * until the block-space guard below. */
+    blk=1+(layout==C32 ? (uint64)vid/C32_SLOTS : (uint64)vid/W64_SLOTS);
     if(blk>MaxBlockNumber) GUARD_ERROR("VID exceeds PostgreSQL block address space");
     a.blk=(BlockNumber)blk;
-    a.slot=vid%SLOTS(layout);
+    a.slot=vid-(blk-1)*SLOTS(layout);
     a.off=GRAPH_HEADER_BYTES+a.slot*layouts[layout].node_width;
     if(a.off+layouts[layout].node_width>NULL_POS) GUARD_ERROR("bad slot offset");
     return a;
@@ -263,7 +268,7 @@ set_ref(char *p,GraphRef r)
 }
 
 static bool
-decode(Page p,Address a,int layout,Record *rec,Stats *project)
+decode(Page p,Address a,int layout,Record *rec,Route *route,Stats *project)
 {
     static const char zero[104]={0};
     const GraphLayout *l=&layouts[layout];
@@ -277,11 +282,13 @@ decode(Page p,Address a,int layout,Record *rec,Stats *project)
     check_tid(&rec->root);
     memcpy(&rec->label,r+6,2);
     if(!rec->label || (!header(p)->vertex_attr && memcmp(r+8,zero,8))) GUARD_ERROR("invalid label or version reference");
-    memset(&rec->route,0,sizeof(Route));
-    rec->route.xd=get_ref(r+16);
-    rec->route.dense=get_ref(r+24);
+    /* stream_init initializes counters; never read beyond n.
+     * Decode into caller storage instead of zeroing and copying 128 B. */
+    route->n=0;
+    route->xd=get_ref(r+16);
+    route->dense=get_ref(r+24);
     /* With XD, all Inline bytes must be zero. Check the whole tail. */
-    if(rec->route.xd.block){
+    if(route->xd.block){
         if(memcmp(r+X1_BYTES,zero,INLINE_MAX*l->edge_width))
             GUARD_ERROR("invalid or unsorted Inline entry");
         return true;
@@ -290,7 +297,7 @@ decode(Page p,Address a,int layout,Record *rec,Stats *project)
      * the slot end. No additional count or pointer is needed. */
     while(pos+l->edge_width<=end){
         const char *q=r+pos;
-        Adj *e=&rec->route.in[rec->route.n];
+        Adj *e=&route->in[route->n];
         if(!memcmp(q,zero,l->edge_width)) break;
         adj_unpack(q,layout,header(p)->marker,e);
         pos+=l->edge_width;
@@ -303,9 +310,9 @@ decode(Page p,Address a,int layout,Record *rec,Stats *project)
                 project->property_decodes++;
             }
         }
-        if(rec->route.n && adj_cmp(e-1,e)>=0)
+        if(route->n && adj_cmp(e-1,e)>=0)
             GUARD_ERROR("invalid or unsorted Inline entry");
-        rec->route.n++;
+        route->n++;
     }
     if(memcmp(r+pos,zero,end-pos)) GUARD_ERROR("nonzero Inline padding");
     return true;
@@ -329,7 +336,7 @@ write_slot(Builder *ctx,int64 vid,ItemPointer root,uint16 label,Route *entry,Dat
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     p=BufferGetPage(b);
     if(!node_identity(p,&ctx->meta,a.blk,ctx->vertex)) GUARD_ERROR("invalid node page during build");
-    found=decode(p,a,layout,&rec,NULL);
+    found=decode(p,a,layout,&rec,&rec.route,NULL);
     if(entry && !found) GUARD_ERROR("edge endpoint is missing");
     if(!entry && found) GUARD_ERROR("duplicate vertex root");
     if(entry && (rec.route.n || rec.route.xd.block || rec.route.dense.block))
@@ -574,7 +581,7 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     LockBuffer(b,BUFFER_LOCK_SHARE);
     if(!node_identity(BufferGetPage(b),&meta,a.blk,vertex))
         GUARD_ERROR("node identity, format or occupancy mismatch");
-    found=decode(BufferGetPage(b),a,layout,&rec,NULL);
+    found=decode(BufferGetPage(b),a,layout,&rec,&rec.route,NULL);
     UnlockReleaseBuffer(b);
     relation_close(r,NoLock);
     if(found) edges=route_read(&sparse,&ds,vid,&rec.route,type,dir,&n);
@@ -728,7 +735,7 @@ visit_vertex(HeapGate *gate,ItemPointerData root,uint64 id,uint16 label,VertexVa
     if(gate->project_att && !gate->inline_prop){
         if(ItemPointerGetBlockNumber(&root)>=gate->blocks) GUARD_ERROR("root outside heap");
         gate->fetches++;
-    }else if(graph_vm_hit(gate,&root)){
+    }else if(visible_block(gate,&gate->vertex_map,ItemPointerGetBlockNumber(&root))){
         if(gate->inline_prop) gate->inline_hits++;
         return;
     }
@@ -750,12 +757,11 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     LockBuffer(b,BUFFER_LOCK_SHARE);
     if(!node_identity(BufferGetPage(b),meta,a.blk,RelationGetRelid(vertex)))
         GUARD_ERROR("node identity, format or occupancy mismatch");
-    found=decode(BufferGetPage(b),a,meta->flags,&rec,gate->projection);
+    found=decode(BufferGetPage(b),a,meta->flags,&rec,route,gate->projection);
     if(found && gate->inline_prop) copy_hot(BufferGetPage(b),a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
     visit_vertex(gate,rec.root,vid,rec.label,&gate->current);
-    *route=rec.route;
     return true;
 }
 
@@ -813,7 +819,7 @@ validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
                 uint64 id=batch[j-1];
                 unsigned slot=id-(uint64)bucket*slots;
                 Address a={blk,slot,GRAPH_HEADER_BYTES+slot*layouts[meta->flags].node_width};
-                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec,NULL))
+                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec,&rec.route,NULL))
                     GUARD_ERROR("missing BFS endpoint");
                 keys[count].root=rec.root;
                 keys[count].label=rec.label;

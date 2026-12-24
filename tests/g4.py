@@ -148,4 +148,38 @@ z=check_answers(1)
 assert z['vertex_inline']==9499 and z['result_spilled']
 note('G4-C6',two_batches=True,small_work_mem=True,rows=z['rows'])
 drop()
+# Alternate VM bits on different vertex heap pages. The exact set is
+# derived from pg_visibility, including any non-HOT destination page.
+rows("create extension pg_visibility;set work_mem='8MB'")
+vacuum()
+rows("update v set stamp=stamp+7 where vid in (11,171,349,701,3800,6000,9500)")
+for fmt in ('C32','W64'):
+    build(fmt,", 'stamp'")
+    vm(True)
+    missing=val("""select count(*) from v join pg_visibility_map('v') m
+        on (v.ctid::text::point)[0]::bigint=m.blkno
+        where (v.vid<=1100 or v.vid>1200) and not m.all_visible""")
+    start=val("""select count(*) from v join pg_visibility_map('v') m
+        on (v.ctid::text::point)[0]::bigint=m.blkno where v.vid=1 and not m.all_visible""")
+    assert 0<missing<9500
+    for size in ('8MB','96kB'):
+        rows("set work_mem='"+size+"'")
+        z=check_answers(1)
+        assert z['vertex_inline']==9499-missing+start
+        assert z['vertex_heap']==missing and z['vertex_fetch_inits']==1 and z['edge_heap']==0
+        assert z['terminal_rows']==(9499 if size=='8MB' else 0)
+        note('G4-D1',fmt=fmt,size=size,expected=missing,observed=z['vertex_heap'])
+    rows("set work_mem='8MB'")
+    for on in [True,False,True]:
+        vm(on)
+        ref=bfs(4)
+        t=st()
+        extra=val("""select count(*) from v join pg_visibility_map('v') m
+            on (v.ctid::text::point)[0]::bigint=m.blkno where vid in(1101,1102) and not m.all_visible""")
+        assert t['vertex_heap']==(missing+extra if on else len(ref)+1)
+        assert t['vertex_inline']==0 and t['vertex_fetch_inits']==1
+        assert t['direct_keys']>0 and not t['property_decodes']
+        assert ref==[(u,1) for u in list(range(2,1101))+list(range(1201,9601))]+[(1101,2),(1102,3)]
+        note('G4-D2',fmt=fmt,vm=on,vertices=len(ref),keys=t['direct_keys'])
+    drop()
 (root/'build/g4.json').write_text(json.dumps(events,indent=1))

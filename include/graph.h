@@ -15,6 +15,8 @@ enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, RXD_PAGE=3, DDIR_PAGE=4, DLEAF_PA
 #define GRAPH_MAGIC 0x50474138U
 #define GRAPH_FORMAT 1
 #define GRAPH_HEADER_BYTES 128
+#define NODE_WIDTH_C32 80U
+#define NODE_WIDTH_W64 104U
 #define GUARD_ERROR(msg) ereport(ERROR,(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),errmsg("pgadj: %s",msg)))
 static inline void admin_only(void) {
     if (!superuser()) ereport(ERROR,(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),errmsg("pgadj requires a test administrator")));
