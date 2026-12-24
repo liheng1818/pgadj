@@ -2,6 +2,8 @@
  * result tuplestore is managed by PostgreSQL and may spill at work_mem. */
 #include "rxd.h"
 #include "access/table.h"
+#include "access/heapam.h"
+#include "pgstat.h"
 #include "access/xact.h"
 #include "access/visibilitymap.h"
 #include "storage/predicate.h"
@@ -489,6 +491,130 @@ emit_text(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
     r->stats.rows++;
 }
 
+/* A zero pointer encodes SQL NULL. The FIFO slots are private to a
+ * layer. No pointer into shared buffers survives UnlockReleaseBuffer. */
+typedef struct TextRow {
+    Datum pair[2];
+    uint32 next;
+    bool ready;
+} TextRow;
+
+/* Group by the heap block in the actual NODE TID, independently of VID
+ * order or NODE page number. One pin and content lock per touched group.
+ * PG18's heap HOT search evaluates visibility for every individual root.
+ * There are no TOAST reads, output operations or nested pins for another
+ * vertex while holding the page lock. */
+static bool
+emit_text_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int depth,
+                const AttrNumber *cols,Size budget)
+{
+    HeapGate *g=&r->vertices;
+    Relation h=g->heap;
+    TupleDesc desc=RelationGetDescr(h);
+    Snapshot snap=GetActiveSnapshot();
+    const unsigned cap=Min(n,8192U);
+    Size fixed=((Size)g->blocks+cap)*sizeof(uint32)+cap*sizeof(TextRow);
+    Size space;
+    uint32 *heads,*touched;
+    TextRow *row;
+    char *arena;
+    unsigned base;
+    /* Missing attributes may have a value outside the physical tuple,
+     * so the per-row BLCKSZ bound below need not apply to those columns. */
+    if(g->blocks>cap*32U || fixed+2*BLCKSZ>budget ||
+       TupleDescAttr(desc,cols[0]-1)->atthasmissing ||
+       TupleDescAttr(desc,cols[1]-1)->atthasmissing) return false;
+    vertex_keys(g);
+    space=Min(budget-fixed,(Size)cap*96+2*BLCKSZ);
+    heads=palloc0(((Size)g->blocks+cap)*sizeof(uint32));
+    touched=heads+g->blocks;
+    row=palloc(cap*sizeof(TextRow));
+    arena=palloc(space);
+    for(base=0;base<n;base+=cap){
+        unsigned i,k,nt=0,len=Min(n-base,cap);
+        Size used=0;
+        const VertexRoot *roots=g->layer_roots+base;
+        for(i=0;i<len;i++){
+            BlockNumber blk=ItemPointerGetBlockNumber(&roots[i].tid);
+            if(blk>=g->blocks) GUARD_ERROR("root outside heap");
+            if(!heads[blk]) touched[nt++]=blk;
+            row[i].next=heads[blk];
+            row[i].ready=false;
+            heads[blk]=i+1;
+        }
+        r->stats.heap_batches++;
+        for(k=0;k<nt;k++){
+            BlockNumber blk=touched[k];
+            uint32 j=heads[blk];
+            Buffer buf;
+            heads[blk]=0;
+            CHECK_FOR_INTERRUPTS();
+            /* If unusually wide values filled the scratch space, finish
+             * all outstanding rows by direct TID. No root is fetched twice. */
+            if(space-used<2*BLCKSZ) continue;
+            buf=ReadBuffer(h,blk);
+            LockBuffer(buf,BUFFER_LOCK_SHARE);
+            r->stats.heap_groups++;
+            for(;j && space-used>=2*BLCKSZ;j=row[j-1].next){
+                TextRow *dest=row+j-1;
+                ItemPointerData tid=roots[j-1].tid;
+                HeapTupleData tuple={.t_tableOid=RelationGetRelid(h)};
+                bool null;
+                Datum d;
+                int a;
+                if(!heap_hot_search_buffer(&tid,h,buf,snap,&tuple,NULL,true))
+                    GUARD_ERROR("vertex root is not visible in snapshot");
+                pgstat_count_heap_fetch(h);
+                d=heap_getattr(&tuple,g->vid_att,desc,&null);
+                if(null || DatumGetInt64(d)!=ids[base+j-1])
+                    GUARD_ERROR("root points to a different heap key");
+                d=heap_getattr(&tuple,g->label_att,desc,&null);
+                if(null || DatumGetInt32(d)!=roots[j-1].label)
+                    GUARD_ERROR("root points to a different heap key");
+                for(a=0;a<2;a++){
+                    d=heap_getattr(&tuple,cols[a],desc,&null);
+                    dest->pair[a]=0;
+                    if(!null){
+                        const char *raw=DatumGetPointer(d);
+                        Size size=VARSIZE_ANY(raw);
+                        if(unlikely(!size || size>BLCKSZ || size>space-used))
+                            GUARD_ERROR("invalid stored text length");
+                        memcpy(arena+used,raw,size);
+                        dest->pair[a]=PointerGetDatum(arena+used);
+                        used+=MAXALIGN(size);
+                    }
+                }
+                dest->ready=true;
+            }
+            UnlockReleaseBuffer(buf);
+        }
+        /* Preserve discovery order even for shuffled heaps. Copy the
+         * stored varlena representation, including external TOAST pointers.
+         * The snapshot and heap relation lock are still held by the reader. */
+        for(i=0;i<len;i++){
+            Datum d[]={Int64GetDatum(ids[base+i]),Int32GetDatum(depth),0,0};
+            bool null[]={false,false,false,false};
+            if(!row[i].ready){
+                emit_text(r,rs,roots[i],ids[base+i],depth,cols);
+                continue;
+            }
+            d[2]=row[i].pair[0];
+            d[3]=row[i].pair[1];
+            null[2]=!d[2];
+            null[3]=!d[3];
+            tuplestore_putvalues(rs->setResult,rs->setDesc,d,null);
+            g->fetches++;
+            r->stats.heap_batch_rows++;
+            r->stats.text_rows++;
+            r->stats.rows++;
+        }
+    }
+    pfree(arena);
+    pfree(row);
+    pfree(heads);
+    return true;
+}
+
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
@@ -500,7 +626,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
     LiveMap map={0};
-    bool texts=PG_NARGS()==8;
+    bool texts=PG_NARGS()==8,group_text=false;
     VertexRoot single;
     AttrNumber cols[2]={0,0};
     bool projected=PG_NARGS()==7;
@@ -521,11 +647,14 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     InitMaterializedSRF(fcinfo,MAT_SRF_USE_EXPECTED_DESC);
     open_reader(&r,PG_GETARG_DATUM(0),true);
     if(texts){
+        char *mode;
         if(PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_ARGISNULL(7))
             GUARD_ERROR("null text projection or mode");
         cols[0]=text_column(&r,PG_GETARG_TEXT_PP(5));
         cols[1]=text_column(&r,PG_GETARG_TEXT_PP(6));
-        if(strcmp(text_to_cstring(PG_GETARG_TEXT_PP(7)),"direct"))
+        mode=text_to_cstring(PG_GETARG_TEXT_PP(7));
+        group_text=!strcmp(mode,"batch");
+        if(!group_text && strcmp(mode,"direct"))
             GUARD_ERROR("unknown text fetch mode");
     }
     if(projected)
@@ -562,14 +691,21 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     r.stats.filter_dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 start_of_layer=head,end=tail;
-        bool batched;
+        bool batched,emitted=false;
+        Size budget=limit_bytes-(n*sizeof(uint64)+n/8+1);
         if(depth && texts) r.vertices.text_root=&single;
         if(depth && projected){
             r.vertices.project_att=output_att;
             r.vertices.inline_prop=r.vertices.enabled && output_att==r.meta.vertex_attr;
         }
         batched=read_frontier(r.node,&r.meta,&r.vertices,
-                           queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats,depth<limit);
+                           queue+head,end-head,budget,&r.stats,depth<limit);
+        if(depth && group_text && batched){
+            /* read_frontier has freed its bucket array by now. */
+            Size kept=(end-head)*(sizeof(VertexRoot)+(depth<limit ? sizeof(Route) : 0));
+            if(kept<=budget)
+                emitted=emit_text_layer(&r,rs,queue+head,end-head,depth,cols,budget-kept);
+        }
         if(!depth) r.stats.key_batches=!r.stats.project && type && type==(coverage(&r.meta)&65535);
         if(depth==limit) r.vertices.projection=NULL;
         while(head<end){
@@ -582,7 +718,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 if(!depth) break;
                 GUARD_ERROR("missing BFS endpoint");
             }
-            if(depth && texts){
+            if(depth && emitted){
+                /* Already copied to the tuplestore in FIFO order. */
+            }else if(depth && texts){
                 emit_text(&r,rs,batched ? r.vertices.layer_roots[head-1-start_of_layer] : single,
                           vid,depth,cols);
             }else if(depth){
@@ -687,11 +825,14 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"packed_keys\":" UINT64_FORMAT ",\"direct_keys\":" UINT64_FORMAT
            ",\"vertex_fetch_inits\":" UINT64_FORMAT ",\"vertex_inline\":" UINT64_FORMAT
            ",\"vertex_text_rows\":" UINT64_FORMAT
+           ",\"heap_batches\":" UINT64_FORMAT ",\"heap_groups\":" UINT64_FORMAT
+           ",\"heap_batch_rows\":" UINT64_FORMAT
            ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT
            ",\"route_pages\":" UINT64_FORMAT ",\"route_rows\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
-           last.text_rows,last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
+           last.text_rows,last.heap_batches,last.heap_groups,last.heap_batch_rows,
+           last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }
 

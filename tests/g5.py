@@ -54,4 +54,56 @@ rows("commit")
 rows("begin isolation level serializable")
 reject('G5-A4',"select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name','last_name')",['0A000'])
 rows("rollback")
+drop()
+for fmt in ('C32','W64'):
+    build(fmt)
+    pages=val("select count(distinct (ctid::text::point)[0]) from v where vid between 2 and 1300")
+    ref=expected()
+    assert project('batch')==ref
+    s=st()
+    assert s['heap_groups']==pages and s['heap_batch_rows']==1299 and s['heap_batches']==1
+    assert s['vertex_heap']==s['vertex_text_rows']==len(ref)
+    assert project('batch',b='first_name')==[(k,d,a,a) for k,d,a,b in ref]
+    assert project('batch',v=1302,d=1)==expected(1,1302) and st()['heap_groups']==0
+    assert rows("select * from pgadj.bfs_text('g',1,3,'OUT',1,'first_name','last_name')")==ref
+    note('G5-B1',fmt=fmt,pages=pages,rows=s['heap_batch_rows'],scalar=2,shuffled=True)
+    rows("begin isolation level repeatable read")
+    assert project('batch')==ref
+    rows("commit")
+    drop()
+# The heap has mixed VM bits and pre-build HOT successors.
+old=val("select ctid::text from v where vid=5")
+rows("update v set first_name='最新',last_name=null where vid=5")
+new=val("select ctid::text from v where vid=5")
+assert old.split(',')[0]==new.split(',')[0] and old!=new
+build('C32')
+ref=expected()
+for m in ('batch','direct'):
+    assert project(m)==ref and (5,1,'最新',None) in ref
+    note('G5-B2',mode=m,old=old,new=new,rows=len(ref))
+rows('vacuum v')
+assert project('batch')==project()==ref
+drop()
+# One batch fills the byte budget with incompressible-width stored data.
+rows("update v set first_name=repeat('w',1100) where vid%2=0")
+build('C32')
+ref=expected()
+assert project('batch')==ref
+s=st()
+assert 0<s['heap_batch_rows']<1299 and s['vertex_text_rows']==1301 and s['vertex_heap']<=1302
+note('G5-B3',rows=s['rows'],batch=s['heap_batch_rows'],wide_direct=s['rows']-s['heap_batch_rows'])
+rows("set work_mem='64kB'")
+assert project('batch')==ref
+s=st()
+assert s['heap_batch_rows']==0 and s['result_spilled']
+note('G5-B4',low_memory=True,spilled=s['result_spilled'],direct=s['rows'])
+rows("set work_mem='8MB'")
+drop()
+rows("""insert into v(vid,label_id,first_name,last_name)
+select i,1,'family','name'||i from generate_series(1701,10500)i;
+insert into e select i,1,i,1 from generate_series(1701,10500)i""")
+build('W64')
+ref=expected(1)
+assert project('batch',1)==ref and st()['heap_batches']==2
+note('G5-B5',chunks=2,rows=len(ref))
 (root/'build/g5.json').write_text(json.dumps(events,indent=1))

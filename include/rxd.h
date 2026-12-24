@@ -102,7 +102,7 @@ typedef struct DenseGroup {
 typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
     uint64 property_decodes,packed_keys,route_pages,route_rows;
-    uint64 direct_keys,text_rows;
+    uint64 direct_keys,text_rows,heap_batches,heap_groups,heap_batch_rows;
     bool project,key_batches;
     int filter_type,filter_dir;
 } Stats;
@@ -218,6 +218,7 @@ visible_block(HeapGate *g,LiveMap *map,BlockNumber blk)
 }
 
 
+extern void vertex_keys(HeapGate *);
 extern TupleTableSlot *fetch_vertex_slot(HeapGate *,ItemPointerData,uint64,uint16);
 extern bool read_frontier(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *,bool);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);

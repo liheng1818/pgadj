@@ -683,6 +683,20 @@ Datum pgadj_check_span(PG_FUNCTION_ARGS)
     PG_RETURN_VOID();
 }
 
+void
+vertex_keys(HeapGate *gate)
+{
+    if(!gate->vid_att){
+        Relation h=gate->heap;
+        gate->vid_att=get_attnum(RelationGetRelid(h),"vid");
+        gate->label_att=get_attnum(RelationGetRelid(h),"label_id");
+        if(gate->vid_att<=0 || gate->label_att<=0 ||
+           TupleDescAttr(RelationGetDescr(h),gate->vid_att-1)->atttypid!=INT8OID ||
+           TupleDescAttr(RelationGetDescr(h),gate->label_att-1)->atttypid!=INT4OID)
+            GUARD_ERROR("unexpected vertex key type");
+    }
+}
+
 /* The TID is a root, not necessarily the tuple visible to the caller.
  * Reuse the table AM handle and slot, never reuse a row or VM decision.
  * Reset the AM before each independent lookup, even on the same block. */
@@ -692,15 +706,9 @@ fetch_vertex_slot(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
     bool again=false,dead=false,isnull;
     Datum v;
     if(!gate->vscan){
-        Relation h=gate->heap;
-        gate->vid_att=get_attnum(RelationGetRelid(h),"vid");
-        gate->label_att=get_attnum(RelationGetRelid(h),"label_id");
-        if(gate->vid_att<=0 || gate->label_att<=0 ||
-           TupleDescAttr(RelationGetDescr(h),gate->vid_att-1)->atttypid!=INT8OID ||
-           TupleDescAttr(RelationGetDescr(h),gate->label_att-1)->atttypid!=INT4OID)
-            GUARD_ERROR("unexpected vertex key type");
-        gate->vscan=table_index_fetch_begin(h);
-        gate->vslot=table_slot_create(h,NULL);
+        vertex_keys(gate);
+        gate->vscan=table_index_fetch_begin(gate->heap);
+        gate->vslot=table_slot_create(gate->heap,NULL);
         gate->fetch_inits++;
     }
     table_index_fetch_reset(gate->vscan);

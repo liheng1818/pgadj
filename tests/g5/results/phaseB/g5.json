@@ -1,0 +1,125 @@
+{
+ "G5-A1": [
+  {
+   "fmt": "C32",
+   "rows": 1301,
+   "scalar": true,
+   "vm": 1,
+   "inits": 1
+  },
+  {
+   "fmt": "W64",
+   "rows": 1301,
+   "scalar": true,
+   "vm": 1,
+   "inits": 1
+  }
+ ],
+ "G5-A2": [
+  {
+   "fmt": "C32",
+   "external_chars": 12000,
+   "nullable": true,
+   "varchar": true,
+   "utf8": true,
+   "repeat_column": true
+  },
+  {
+   "fmt": "W64",
+   "external_chars": 12000,
+   "nullable": true,
+   "varchar": true,
+   "utf8": true,
+   "repeat_column": true
+  }
+ ],
+ "G5-A3": [
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'bad','last_name','direct')",
+   "sqlstate": "55000",
+   "reason": "pgadj: missing vertex text column"
+  },
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'label_id','last_name','direct')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored text or varchar vertex column"
+  },
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'derived','last_name','direct')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected a stored text or varchar vertex column"
+  },
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name','last_name','bad')",
+   "sqlstate": "55000",
+   "reason": "pgadj: unknown text fetch mode"
+  },
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name',null,'direct')",
+   "sqlstate": "55000",
+   "reason": "pgadj: null text projection or mode"
+  },
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name','last_name',null)",
+   "sqlstate": "55000",
+   "reason": "pgadj: null text projection or mode"
+  }
+ ],
+ "G5-A4": [
+  {
+   "command": "select * from pgadj.bfs_text('g',1,2,'OUT',1,'first_name','last_name')",
+   "sqlstate": "0A000",
+   "reason": "pgadj: frozen traversal requires a primary, non-serializable MVCC snapshot"
+  }
+ ],
+ "G5-B1": [
+  {
+   "fmt": "C32",
+   "pages": 17,
+   "rows": 1299,
+   "scalar": 2,
+   "shuffled": true
+  },
+  {
+   "fmt": "W64",
+   "pages": 17,
+   "rows": 1299,
+   "scalar": 2,
+   "shuffled": true
+  }
+ ],
+ "G5-B2": [
+  {
+   "mode": "batch",
+   "old": "(5,47)",
+   "new": "(5,106)",
+   "rows": 1301
+  },
+  {
+   "mode": "direct",
+   "old": "(5,47)",
+   "new": "(5,106)",
+   "rows": 1301
+  }
+ ],
+ "G5-B3": [
+  {
+   "rows": 1301,
+   "batch": 712,
+   "wide_direct": 589
+  }
+ ],
+ "G5-B4": [
+  {
+   "low_memory": true,
+   "spilled": true,
+   "direct": 1301
+  }
+ ],
+ "G5-B5": [
+  {
+   "chunks": 2,
+   "rows": 10099
+  }
+ ]
+}
