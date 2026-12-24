@@ -826,9 +826,8 @@ pgadj_expand_project(PG_FUNCTION_ARGS)
 /* Unweighted reachability, one row per newly discovered VID. The queue is
  * FIFO by layer. Validate even terminal vertices against the VERTEX heap's
  * own gate, never infer their visibility from the edge's VM bit. */
-PG_FUNCTION_INFO_V1(pgadj_bfs);
-Datum
-pgadj_bfs(PG_FUNCTION_ARGS)
+static Datum
+run_bfs(FunctionCallInfo fcinfo,bool candidates)
 {
     Reader r={0};
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
@@ -838,7 +837,9 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     bool texts=PG_NARGS()==8;
     Projection project={0};
     VertexRoot single;
-    bool projected=PG_NARGS()==7;
+    unsigned char *wanted=NULL;
+    uint64 stop_after=0;
+    bool projected=!candidates && PG_NARGS()==7;
     bool filtered=PG_NARGS()==6 || (projected && !PG_ARGISNULL(6));
     AttrNumber output_att=0;
     int64 min_value=0;
@@ -874,17 +875,41 @@ pgadj_bfs(PG_FUNCTION_ARGS)
         require_property(&r);
         min_value=PG_GETARG_INT64(projected ? 6 : 5);
     }
+    if(candidates && (PG_ARGISNULL(5) || PG_ARGISNULL(6) || PG_GETARG_INT32(6)<=0))
+        GUARD_ERROR("expected candidate VIDs and positive distance cutoff count");
     (void)node_last(r.meta.flags,PG_GETARG_INT64(1));
     if(!start) GUARD_ERROR("zero start vertex");
     n=r.meta.marker;
     if(start>n || !limit){
-        close_reader(&r,combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+        close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
         PG_RETURN_NULL();
     }
     limit_bytes=Min((uint64)MaxAllocSize,(uint64)work_mem*1024);
     if(n>limit_bytes/sizeof(uint64) || n*sizeof(uint64)+n/8+1>limit_bytes)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                   errmsg("pgadj: BFS queue and visited set exceed work_mem or memory allocation limit")));
+    if(candidates){
+        ArrayType *set=PG_GETARG_ARRAYTYPE_P(5);
+        int count=array_length_1d(set,INT8OID);
+        const int64 *ids=(const int64 *)ARR_DATA_PTR(set);
+        int j;
+        if(n*sizeof(uint64)+2*(n/8+1)>limit_bytes)
+            ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                           errmsg("pgadj: candidate bitmap exceeds BFS work_mem")));
+        wanted=palloc0(n/8+1);
+        limit_bytes-=n/8+1;
+        for(j=0;j<count;j++){
+            uint64 id=ids[j];
+            unsigned char mask=1u<<(id%8);
+            if(!(j%1024)) CHECK_FOR_INTERRUPTS();
+            if(ids[j]<=0) GUARD_ERROR("invalid candidate VID");
+            if(id>n || id==start || (wanted[id/8]&mask)) continue;
+            wanted[id/8]|=mask;
+            r.stats.candidate_count++;
+        }
+        stop_after=Min((uint64)PG_GETARG_INT32(6),r.stats.candidate_count);
+        if(!stop_after) limit=0;
+    }
     queue=palloc(n*sizeof(uint64));
     seen=palloc0(n/8+1);
     queue[tail++]=start;
@@ -902,6 +927,18 @@ pgadj_bfs(PG_FUNCTION_ARGS)
         uint64 start_of_layer=head,end=tail;
         bool batched,emitted=false;
         Size budget=limit_bytes-(n*sizeof(uint64)+n/8+1);
+        /* Filter output only, never transit vertices. Stop before expanding
+         * the first sufficient layer, retaining every tie for SQL ORDER BY. */
+        if(depth && wanted && depth<limit){
+            uint64 hits=r.stats.rows,j;
+            for(j=head;j<end;j++){
+                uint64 id=queue[j];
+                if(!(j%4096)) CHECK_FOR_INTERRUPTS();
+                if(wanted[id/8]&(1u<<(id%8))) hits++;
+                if(hits>=stop_after){limit=depth;break;}
+            }
+        }
+        r.stats.final_depth=depth;
         if(depth && texts) r.vertices.text_root=&single;
         if(depth && projected){
             r.vertices.project_att=output_att;
@@ -934,7 +971,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 ProjectedRow v={0};
                 v.number=batched ? r.vertices.layer_values[head-1-start_of_layer] : r.vertices.current;
                 put_projection(&r,rs,&project,0,vid,depth,&v);
-            }else if(depth && !emitted){
+            }else if(depth && !emitted && (!wanted || (wanted[vid/8]&(1u<<(vid%8))))){
                 Datum d[]={Int64GetDatum(vid),Int32GetDatum(depth),0};
                 bool null[]={false,false,false};
                 if(projected){
@@ -1013,12 +1050,19 @@ pgadj_bfs(PG_FUNCTION_ARGS)
         }
     }
     pfree(it);
+    if(wanted) pfree(wanted);
     pfree(seen);
     pfree(queue);
-    close_reader(&r,combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
+    close_reader(&r,candidates ? "bfs_candidates" : combined ? "bfs_project" : texts ? "bfs_text" : projected ? "bfs_vertex" : "bfs",rs->setResult);
     PG_RETURN_NULL();
 }
 
+
+PG_FUNCTION_INFO_V1(pgadj_bfs);
+Datum pgadj_bfs(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,false); }
+
+PG_FUNCTION_INFO_V1(pgadj_bfs_candidates);
+Datum pgadj_bfs_candidates(PG_FUNCTION_ARGS){ return run_bfs(fcinfo,true); }
 
 PG_FUNCTION_INFO_V1(pgadj_last_scan);
 Datum pgadj_last_scan(PG_FUNCTION_ARGS)
@@ -1038,6 +1082,7 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"vertex_text_rows\":" UINT64_FORMAT
            ",\"heap_batches\":" UINT64_FORMAT ",\"heap_groups\":" UINT64_FORMAT
            ",\"heap_batch_rows\":" UINT64_FORMAT
+           ",\"candidate_count\":" UINT64_FORMAT ",\"final_depth\":" UINT64_FORMAT
            ",\"direct_rows\":" UINT64_FORMAT ",\"decision_rows\":" UINT64_FORMAT
            ",\"decision_pages\":" UINT64_FORMAT ",\"sparse_chunks\":" UINT64_FORMAT
            ",\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT
@@ -1045,6 +1090,7 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits,last.property_decodes,last.packed_keys,last.direct_keys,vertex_fetch_inits,vertex_inline,
            last.text_rows,last.heap_batches,last.heap_groups,last.heap_batch_rows,
+           last.candidate_count,last.final_depth,
            last.direct_rows,last.decision_rows,last.decision_pages,last.sparse_chunks,
            last.terminal_pages,last.terminal_rows,last.route_pages,last.route_rows);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));

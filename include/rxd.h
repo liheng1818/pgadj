@@ -103,6 +103,7 @@ typedef struct Stats {
     uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
     uint64 property_decodes,packed_keys,route_pages,route_rows;
     uint64 direct_keys,text_rows,heap_batches,heap_groups,heap_batch_rows;
+    uint64 candidate_count,final_depth;
     uint64 direct_rows,decision_rows,decision_pages,sparse_chunks;
     bool project,key_batches;
     int filter_type,filter_dir;

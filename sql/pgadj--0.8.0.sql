@@ -205,6 +205,12 @@ RETURNS TABLE(source_vid bigint,neighbor bigint,eid bigint,type_id int,edge_valu
               vertex_value bigint,value1 text,value2 text)
 AS 'MODULE_PATHNAME','pgadj_expand_project' LANGUAGE C VOLATILE;
 
+-- Matches through the complete layer containing the kth match.
+-- Use ORDER BY distance, ... LIMIT k in the surrounding query.
+CREATE FUNCTION pgadj.bfs_candidates(g text,vid bigint,max_depth int,direction text,kind int,
+    targets bigint[],k int) RETURNS TABLE(neighbor bigint,distance int)
+AS 'MODULE_PATHNAME','pgadj_bfs_candidates' LANGUAGE C VOLATILE;
+
 CREATE FUNCTION pgadj.has_edge(g text,vid bigint,target bigint,direction text DEFAULT 'BOTH',kind int DEFAULT NULL)
 RETURNS boolean AS 'MODULE_PATHNAME','pgadj_has_edge' LANGUAGE C VOLATILE;
 

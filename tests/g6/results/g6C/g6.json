@@ -1,0 +1,204 @@
+{
+ "G6-A1": [
+  {
+   "fmt": "C32",
+   "inline": 1299,
+   "noncovered": true,
+   "mixed": true
+  },
+  {
+   "fmt": "W64",
+   "inline": 1299,
+   "noncovered": true,
+   "mixed": true
+  }
+ ],
+ "G6-A2": [
+  {
+   "fmt": "C32",
+   "small": 3,
+   "scattered": 100
+  },
+  {
+   "fmt": "W64",
+   "small": 3,
+   "scattered": 100
+  }
+ ],
+ "G6-A3": [
+  {
+   "fmt": "C32",
+   "batch": 1299,
+   "pages": 109,
+   "toast": true
+  },
+  {
+   "fmt": "W64",
+   "batch": 1299,
+   "pages": 109,
+   "toast": true
+  }
+ ],
+ "G6-A4": [
+  {
+   "command": "select * from pgadj.bfs_project('g',1,1,'OUT',1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: empty vertex projection"
+  },
+  {
+   "command": "select * from pgadj.bfs_project('g',1,1,'OUT',1,'id',null,null,'bogus')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid property fetch mode"
+  },
+  {
+   "command": "select * from pgadj.bfs_project('g',1,1,'OUT',1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: empty vertex projection"
+  },
+  {
+   "command": "select * from pgadj.bfs_project('g',1,1,'OUT',1,'id',null,null,'bogus')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid property fetch mode"
+  }
+ ],
+ "G6-A5": [
+  {
+   "partial_vm": 12,
+   "inline": 1287
+  }
+ ],
+ "G6-B1": [
+  {
+   "fmt": "C32",
+   "parallel_edges": true,
+   "duplicates": true,
+   "selfloops": true,
+   "reverse": true
+  },
+  {
+   "fmt": "W64",
+   "parallel_edges": true,
+   "duplicates": true,
+   "selfloops": true,
+   "reverse": true
+  }
+ ],
+ "G6-B2": [
+  {
+   "fmt": "C32",
+   "batches": 2,
+   "rows": 2605,
+   "edge_inline": 2602,
+   "edge_fallback": 3
+  },
+  {
+   "fmt": "W64",
+   "batches": 2,
+   "rows": 2605,
+   "edge_inline": 2602,
+   "edge_fallback": 3
+  }
+ ],
+ "G6-B3": [
+  {
+   "command": "select * from pgadj.expand_project('g',array[1,null]::bigint[],'OUT',array[1]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected one-dimensional array without null entries"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[1,1]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: duplicate edge type"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[0]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid edge type"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected 1..256 distinct edge types"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1,null]::bigint[],'OUT',array[1]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected one-dimensional array without null entries"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[1,1]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: duplicate edge type"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[0]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid edge type"
+  },
+  {
+   "command": "select * from pgadj.expand_project('g',array[1]::bigint[],'OUT',array[]::int[],true,'id')",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected 1..256 distinct edge types"
+  }
+ ],
+ "G6-C1": [
+  {
+   "fmt": "C32",
+   "ties": 1100,
+   "cutoff": 20
+  },
+  {
+   "fmt": "W64",
+   "ties": 1100,
+   "cutoff": 20
+  }
+ ],
+ "G6-C2": [
+  {
+   "fmt": "C32",
+   "transit": true,
+   "duplicates": true,
+   "empty": true,
+   "excluded_source": true
+  },
+  {
+   "fmt": "W64",
+   "transit": true,
+   "duplicates": true,
+   "empty": true,
+   "excluded_source": true
+  }
+ ],
+ "G6-C3": [
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[1,null]::bigint[],10)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected one-dimensional array without null entries"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[35]::bigint[],0)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected candidate VIDs and positive distance cutoff count"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[-1]::bigint[],1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid candidate VID"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[1,null]::bigint[],10)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected one-dimensional array without null entries"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[35]::bigint[],0)",
+   "sqlstate": "55000",
+   "reason": "pgadj: expected candidate VIDs and positive distance cutoff count"
+  },
+  {
+   "command": "select * from pgadj.bfs_candidates('g',1,3,'OUT',1,array[-1]::bigint[],1)",
+   "sqlstate": "55000",
+   "reason": "pgadj: invalid candidate VID"
+  }
+ ]
+}

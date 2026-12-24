@@ -96,4 +96,26 @@ for fmt in ['C32','W64']:
     note('G6-B2',fmt=fmt,batches=s['heap_batches'],rows=s['rows'],edge_inline=s['edge_vm'],edge_fallback=s['edge_heap'])
     for u,t in [("array[1,null]","array[1]"),("array[1]","array[1,1]"),("array[1]","array[0]"),("array[1]","array[]")]:
         reject('G6-B3',f"select * from pgadj.expand_project('g',{u}::bigint[],'OUT',{t}::int[],true,'id')",['55000'])
+def candidates(v,arr,k,kind=None):
+    allrows=rows("select * from pgadj.bfs('g',%s,5,'OUT',%s)",(v,kind))
+    ref=[(u,d) for u,d in allrows if u in set(arr)]
+    if len(ref)>=k:ref=[(u,d) for u,d in ref if d<=ref[k-1][1]]
+    got=rows("select * from pgadj.bfs_candidates('g',%s,5,'OUT',%s,%s::bigint[],%s)",(v,kind,arr,k))
+    assert ref==got
+    return st()
+for fmt in ['C32','W64']:
+    drop()
+    build(fmt)
+    s=candidates(1,list(range(2,1102)),20,1)
+    assert s['rows']==1100 and s['final_depth']==1
+    note('G6-C1',fmt=fmt,ties=s['rows'],cutoff=20)
+    s=candidates(1501,[1501,1503,1503,1504,99999],1)
+    assert s['candidate_count']==2 and s['final_depth']==2 and s['rows']==1
+    assert candidates(1501,[1504],20)['final_depth']==3
+    assert candidates(1501,[],20)['rows']==0
+    assert candidates(1501,[1501],20)['rows']==0
+    assert candidates(1501,[1502,1503,1504],10,1)['rows']==0
+    note('G6-C2',fmt=fmt,transit=True,duplicates=True,empty=True,excluded_source=True)
+    for what in ('array[1,null]::bigint[],10','array[35]::bigint[],0','array[-1]::bigint[],1'):
+        reject('G6-C3',"select * from pgadj.bfs_candidates('g',1,3,'OUT',1,"+what+")",['55000'])
 (root/'build/g6.json').write_text(json.dumps(events,indent=1))
