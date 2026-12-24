@@ -42,11 +42,19 @@ EXECUTE friends(32985348839299);
 
 ## 重放测试
 
-从源码根目录执行。测试脚本要求 PostgreSQL 18 的服务器头文件和可复制的未安装 pgadj 的 Debian 风格测试前缀。客户端使用 Python 3 和 psycopg2，离线生成报告使用 pandoc。测试驱动计时包括发起 EXECUTE 和收全行，不包括答案比对和计划采集。
+从源码根目录执行。测试脚本要求 PostgreSQL 18 的服务器头文件和可复制的未安装 pgadj 的 Debian 风格测试前缀。客户端使用 Python 3.11 或更高版本和 psycopg2，离线生成报告使用 pandoc。测试驱动计时包括发起 EXECUTE 和收全行，不包括答案比对和计划采集。
 
 ~~~bash
+export LAB_ROOT=/path/to/lab
 export PG18_PREFIX=/path/to/pg18/usr
 export PG18_INCLUDE="$PG18_PREFIX/include/postgresql/18/server"
+# 使用测试环境中独立解包的 PostgreSQL 时，需解析 liburing.so.2 等动态库。
+# 下行将 $LAB_ROOT/libs/usr/lib/x86_64-linux-gnu 和 $LAB_ROOT/v/bin 加入搜索路径。
+pushd tests/j7
+source ../ldbcprops/env.sh
+popd
+"$PG18_PREFIX/lib/postgresql/18/bin/postgres" --version
+python3 -c 'import psycopg2'
 bash tests/build.sh normal
 bash tests/j7/small.sh
 (cd tests/j7 && python3 report.py build/report)
