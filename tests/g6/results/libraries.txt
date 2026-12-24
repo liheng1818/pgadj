@@ -1,0 +1,2 @@
+c4badf4884a14b18e309197d8a1fbe6bfc5f89343b030eab789a66dd904156d3  build/prior.so
+c87366e8cb2700bcae37736ca161c906cd5ba82c536f99e3c28ff2e17fca5a57  ../../build/pgadj.so

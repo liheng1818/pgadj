@@ -1,3 +1,13 @@
+# pgadj 0.8-G6 · 运行时属性选路与候选集遍历
+
+PostgreSQL 18 冻结图实验。三个 Store 的文件格式保持不变。新接口须在独立实例中重新安装，业务 SQL 需显式调用。自动模式检查覆盖列、可见性、层大小、Heap 页聚集度和暂存预算。仅支持主库的非 SERIALIZABLE 快照和管理员。执行器不会自动修改任意 SQL 或 Cypher。
+
+- [业务与拓扑结果](docs/G6.md) · [复现步骤](tests/g6/README.md) · [实际 SQL](tests/g6/queries.py)
+- pgadj.expand_project 可对一批起点和多种边类型返回边属性、邻居数值和文本。
+- pgadj.bfs_candidates 返回目标集合中距离最近的候选，保留截止层的所有并列结果。SQL 需自行按距离优先排序并截断。
+- pgadj.bfs_project、pgadj.bfs_text 和八参数 pgadj.bfs_vertex 可使用 auto、direct 或 batch。原有 bfs_vertex 调用方式保留。
+- 在隔离环境运行 bash tests/run.sh g6 即可执行新增功能验收。
+
 # pgadj 0.8-G5 · 用 NODE 中的根 TID 批量读顶点文本
 
 本阶段沿用三个 Store 和冻结图格式。新增 pgadj.bfs_text，一次返回两列 text 或 varchar。未指定模式时优先按 Heap 页分组，资源不足时直接按根 TID 取行。单次查询不保存跨语句的行指针。使用新安装的实验扩展。旧的查询尚不会自动转换。

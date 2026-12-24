@@ -1,0 +1,202 @@
+{
+  "F1-01": [
+    {
+      "layout": "C32",
+      "routes": [
+        [
+          true,
+          false
+        ],
+        [
+          false,
+          true
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "stats": {
+        "rows": 42,
+        "checks": 0,
+        "leaves": 5,
+        "method": "bfs",
+        "probes": 0,
+        "edge_vm": 1762,
+        "branches": 0,
+        "edge_heap": 0,
+        "vertex_vm": 43,
+        "route_rows": 0,
+        "visibility": "vm",
+        "direct_keys": 0,
+        "direct_rows": 0,
+        "directories": 4,
+        "final_depth": 8,
+        "heap_groups": 0,
+        "packed_keys": 0,
+        "route_pages": 0,
+        "vertex_heap": 0,
+        "cursor_bytes": 20496,
+        "heap_batches": 0,
+        "result_bytes": 18072,
+        "decision_rows": 0,
+        "sparse_chunks": 0,
+        "terminal_rows": 0,
+        "vertex_inline": 0,
+        "decision_pages": 0,
+        "result_spilled": false,
+        "terminal_pages": 0,
+        "candidate_count": 0,
+        "heap_batch_rows": 0,
+        "property_decodes": 0,
+        "vertex_text_rows": 0,
+        "vertex_fetch_inits": 0
+      }
+    },
+    {
+      "layout": "W64",
+      "routes": [
+        [
+          true,
+          false
+        ],
+        [
+          false,
+          true
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "stats": {
+        "rows": 42,
+        "checks": 0,
+        "leaves": 6,
+        "method": "bfs",
+        "probes": 0,
+        "edge_vm": 1762,
+        "branches": 0,
+        "edge_heap": 0,
+        "vertex_vm": 43,
+        "route_rows": 0,
+        "visibility": "vm",
+        "direct_keys": 0,
+        "direct_rows": 0,
+        "directories": 4,
+        "final_depth": 8,
+        "heap_groups": 0,
+        "packed_keys": 0,
+        "route_pages": 0,
+        "vertex_heap": 0,
+        "cursor_bytes": 20496,
+        "heap_batches": 0,
+        "result_bytes": 18072,
+        "decision_rows": 0,
+        "sparse_chunks": 0,
+        "terminal_rows": 0,
+        "vertex_inline": 0,
+        "decision_pages": 0,
+        "result_spilled": false,
+        "terminal_pages": 0,
+        "candidate_count": 0,
+        "heap_batch_rows": 0,
+        "property_decodes": 0,
+        "vertex_text_rows": 0,
+        "vertex_fetch_inits": 0
+      }
+    }
+  ],
+  "F1-02": [
+    {
+      "layout": "C32",
+      "typed_and_untyped": 135,
+      "loops_and_parallel_edges": true
+    },
+    {
+      "layout": "W64",
+      "typed_and_untyped": 135,
+      "loops_and_parallel_edges": true
+    }
+  ],
+  "F1-03": [
+    {
+      "layout": "C32",
+      "depths": [
+        64,
+        0,
+        1,
+        2,
+        3,
+        8,
+        5,
+        64
+      ]
+    },
+    {
+      "layout": "W64",
+      "depths": [
+        64,
+        0,
+        1,
+        2,
+        3,
+        8,
+        5,
+        64
+      ]
+    }
+  ],
+  "F1-04": [
+    {
+      "layout": "C32",
+      "vm_transitions": 4,
+      "checked": 16
+    },
+    {
+      "layout": "W64",
+      "vm_transitions": 4,
+      "checked": 16
+    }
+  ]
+}

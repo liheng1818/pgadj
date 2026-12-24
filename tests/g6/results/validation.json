@@ -1,0 +1,47 @@
+{
+  "checksum_runs": 21,
+  "regression_records": {
+    "g6": 43,
+    "g5": 18,
+    "g4": 53,
+    "g3": 29,
+    "g2": 28,
+    "f1": 8,
+    "f2": 49,
+    "f3": 22,
+    "vm": 16
+  },
+  "rejected": [
+    "wrong output",
+    "missing variant",
+    "inline bypass",
+    "edge fallback",
+    "extra graph open",
+    "wrong candidate cutoff",
+    "reused Block with wrong format",
+    "changed params"
+  ],
+  "new_cases": {
+    "A": [
+      "G6-A1",
+      "G6-A2",
+      "G6-A3",
+      "G6-A4",
+      "G6-A5"
+    ],
+    "B": [
+      "G6-B1",
+      "G6-B2",
+      "G6-B3"
+    ],
+    "C": [
+      "G6-C1",
+      "G6-C2",
+      "G6-C3"
+    ],
+    "D": [
+      "G6-D1",
+      "G6-D2"
+    ]
+  }
+}

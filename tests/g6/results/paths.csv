@@ -1,0 +1,10 @@
+query,stage,rows,vertex_inline,direct_rows,heap_batch_rows,heap_groups,edge_vm,edge_heap,decision_pages,decision_rows,sparse_chunks
+IC1,bfs,400,0,0,0,0,343196,0,0,0,0
+IC1,links,576,0,32,544,150,0,576,168,576,1
+IC1,locations,316,0,42,274,44,316,0,44,274,0
+IS3,main,1689,0,1041,648,223,1689,0,1035,1629,12
+IS1,main,16,0,16,0,0,16,0,0,0,0
+IC11,companies,120,0,120,0,0,120,0,0,0,0
+IC11,jobs,445,0,445,0,0,0,445,63,102,3
+BN,main,68336,0,1041,67295,4055,172928,0,4055,67295,0
+BH,main,68336,68336,0,0,0,172928,0,0,0,0
