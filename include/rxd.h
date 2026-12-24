@@ -62,7 +62,7 @@ typedef struct DenseGroup {
     uint64 count;
 } DenseGroup;
 typedef struct Stats {
-    uint64 directories,branches,leaves,checks,probes,rows;
+    uint64 directories,branches,leaves,checks,probes,rows,terminal_pages,terminal_rows;
 } Stats;
 typedef struct DenseCursor {
     DenseGroup group;
@@ -92,6 +92,7 @@ extern DenseGroup *directory_read(Pool *,uint64,GraphRef,int,unsigned *,Stats *)
 extern unsigned dense_verify(Pool *,uint64,DenseGroup *);
 extern void stream_init(Stream *,Pool *,Pool *,uint64,Route *,int,int,Stats *);
 extern void stream_rewind(Stream *,uint64);
+extern unsigned stream_batch(Stream *,const Adj **);
 extern bool stream_next(Stream *,Adj *);
 extern void stream_free(Stream *);
 extern Adj *route_read(Pool *,Pool *,uint64,Route *,int,int,unsigned *);
@@ -107,6 +108,7 @@ typedef struct HeapGate {
     uint64 hits,fetches;
     bool enabled;
 } HeapGate;
-extern bool graph_vm_hit(HeapGate *,ItemPointer);
+extern bool graph_vm_hit(HeapGate *,const ItemPointerData *);
+extern bool validate_terminals(Relation,GraphHeader *,HeapGate *,const uint64 *,unsigned,Size,Stats *);
 extern bool lookup_route(Relation,GraphHeader *,HeapGate *,int64,Route *);
 #endif

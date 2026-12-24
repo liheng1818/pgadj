@@ -298,7 +298,7 @@ load_leaf(Stream *s,Buffer b)
     DenseCursor *c=&s->cursor;
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
-    unsigned i,l=h->flags,w=layouts[l].edge_width;
+    unsigned l=h->flags;
     if(h->kind!=DLEAF_PAGE || h->block<c->group.first || h->block>c->group.last ||
        ((h->block==c->group.last)!=(NEXT(h)==0)) || NEXT(h)>c->group.last)
         GUARD_ERROR("bad Dense leaf or link");
@@ -306,12 +306,7 @@ load_leaf(Stream *s,Buffer b)
     c->n=h->count;
     c->pos=0;
     c->next=NEXT(h);
-    for(i=0;i<c->n;i++){
-        Adj *a=&c->page[i];
-        adj_unpack(PAYLOAD(p)+i*w,l,h->marker,a);
-        if(a->td!=c->group.td || (i && adj_cmp(a-1,a)>=0))
-            GUARD_ERROR("invalid Dense payload or leaf order");
-    }
+    adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,c->page);
     UnlockReleaseBuffer(b);
     if(c->has_prev && adj_cmp(&c->prev,c->page)>=0) GUARD_ERROR("Dense sibling order mismatch");
     c->has_prev=true;
@@ -370,6 +365,44 @@ stream_rewind(Stream *s,uint64 target)
     s->si=s->di=0;
     s->started=false;
     if(target) s->stats->probes++;
+}
+
+/* Sequential BFS only. Return the next contiguous run in cursor order.
+ * Both arrays are owned by this stream, never backed by a locked page.
+ * The slice remains valid until the next cursor operation. */
+unsigned
+stream_batch(Stream *s,const Adj **items)
+{
+    DenseCursor *c=&s->cursor;
+    Assert(!s->goal);
+    for(;;){
+        if(!s->started){
+            unsigned first=s->si;
+            if(s->di==s->ng) s->si=s->ns;
+            else while(s->si<s->ns && s->sparse[s->si].td<s->groups[s->di].td)
+                s->si++;
+            if(s->si!=first){
+                *items=s->sparse+first;
+                return s->si-first;
+            }
+            if(s->di==s->ng) return 0;
+            c->group=s->groups[s->di++];
+            c->next=c->group.first;
+            c->seen=0;
+            c->has_prev=false;
+            s->started=true;
+        }
+        if(c->next){
+            CHECK_FOR_INTERRUPTS();
+            load_leaf(s,group_page(s->ds,c->next,s->vid,c->group.td));
+            if(c->n>c->group.count-c->seen) GUARD_ERROR("invalid Dense physical count");
+            c->seen+=c->n;
+            *items=c->page;
+            return c->n;
+        }
+        if(c->seen!=c->group.count) GUARD_ERROR("incomplete Dense chain");
+        s->started=false;
+    }
 }
 
 bool

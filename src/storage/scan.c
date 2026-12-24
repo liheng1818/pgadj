@@ -59,7 +59,7 @@ _PG_init(void)
  * certifies visibility, never the physical CTID of the latest HOT member.
  * Dynamic generations require their own TID lifetime and publication proof. */
 bool
-graph_vm_hit(HeapGate *g,ItemPointer tid)
+graph_vm_hit(HeapGate *g,const ItemPointerData *tid)
 {
     BlockNumber blk=ItemPointerGetBlockNumber(tid);
     if(blk>=g->blocks) GUARD_ERROR("root outside heap");
@@ -70,6 +70,45 @@ graph_vm_hit(HeapGate *g,ItemPointer tid)
     }
     g->fetches++;
     return false;
+}
+
+/* Edge pin is private to this BFS. As in PG18 visibilitymap_get_status,
+ * load the live byte for *each* tuple. Never cache a bit or assume a page
+ * is visible based on another edge. On a map-page change PostgreSQL owns
+ * the pin transition. No other user can repin this gate during the scan.
+ * open_reader rejects SERIALIZABLE, so PredicateLockPage would be a no-op. */
+#define VM_PER_BYTE (BITS_PER_BYTE/BITS_PER_HEAPBLOCK)
+#define VM_COVERAGE ((BLCKSZ-MAXALIGN(SizeOfPageHeaderData))*VM_PER_BYTE)
+StaticAssertDecl(BITS_PER_HEAPBLOCK==2 && VM_PER_BYTE==4,"PG18 visibility map");
+typedef struct EdgeMap {
+    const volatile uint8 *bytes;
+    BlockNumber base;
+} EdgeMap;
+
+static inline bool
+edge_visible(HeapGate *g,EdgeMap *map,const ItemPointerData *tid)
+{
+    BlockNumber blk=ItemPointerGetBlockNumber(tid);
+    uint32 rel=blk-map->base;
+    if(unlikely(blk>=g->blocks)) GUARD_ERROR("root outside heap");
+    if(likely(map->bytes!=NULL && rel<VM_COVERAGE)){
+        unsigned off=(rel%VM_PER_BYTE)*BITS_PER_HEAPBLOCK;
+        if(likely(map->bytes[rel/VM_PER_BYTE] & (VISIBILITYMAP_ALL_VISIBLE<<off))){
+            g->hits++;
+            return true;
+        }
+        g->fetches++;
+        return false;
+    }else{
+        bool hit;
+        map->bytes=NULL;
+        hit=graph_vm_hit(g,tid);
+        if(BufferIsValid(g->vm)){
+            map->base=(blk/VM_COVERAGE)*VM_COVERAGE;
+            map->bytes=(const volatile uint8 *)PageGetContents(BufferGetPage(g->vm));
+        }
+        return hit;
+    }
 }
 
 static void
@@ -175,39 +214,46 @@ iterator(Reader *r,int64 vid,int type,int dir)
     return it;
 }
 
+/* All paths, including batched BFS, use identical heap and key checks
+ * when the individual edge VM decision misses. */
+static void
+edge_fetch(Iter *it,const Adj *a)
+{
+    Reader *r=it->reader;
+    bool again=false,dead=false;
+    ItemPointerData tid=a->root;
+    uint64 expect[4]={it->vid,a->neighbor,a->eid,a->td>>1};
+    int i;
+    if(a->td&1){
+        expect[0]=a->neighbor;
+        expect[1]=it->vid;
+    }
+    table_index_fetch_reset(r->scan);
+    if(!table_index_fetch_tuple(r->scan,&tid,GetActiveSnapshot(),r->slot,&again,&dead) || again || dead)
+        GUARD_ERROR("edge root not uniquely visible");
+    it->visible=r->slot->tts_tid;
+    for(i=0;i<4;i++){
+        bool null;
+        Datum d=slot_getattr(r->slot,r->keys[i],&null);
+        if(null || (i==3 ? DatumGetInt32(d) : DatumGetInt64(d))!=expect[i])
+            GUARD_ERROR("edge root key mismatch");
+    }
+    ExecClearTuple(r->slot);
+    r->stats.checks++;
+}
+
 static bool
 advance(Iter *it)
 {
     Reader *r=it->reader;
     Adj *a=&it->item;
     while(stream_next(&it->stream,a)){
-        bool again=false,dead=false;
-        ItemPointerData tid=a->root;
-        uint64 expect[4]={it->vid,a->neighbor,a->eid,a->td>>1};
-        int i;
         if(((r->stats.checks+r->edges.hits)&1023)==0) CHECK_FOR_INTERRUPTS();
-        if(a->td&1){
-            if(it->dir==2 && it->vid==a->neighbor) continue;
-            expect[0]=a->neighbor;
-            expect[1]=it->vid;
-        }
-        if(graph_vm_hit(&r->edges,&tid)){
+        if((a->td&1) && it->dir==2 && it->vid==a->neighbor) continue;
+        if(graph_vm_hit(&r->edges,&a->root))
             ItemPointerSetInvalid(&it->visible);
-            it->valid=true;
-            return true;
-        }
-        table_index_fetch_reset(r->scan);
-        if(!table_index_fetch_tuple(r->scan,&tid,GetActiveSnapshot(),r->slot,&again,&dead) || again || dead)
-            GUARD_ERROR("edge root not uniquely visible");
-        it->visible=r->slot->tts_tid;
-        for(i=0;i<4;i++){
-            bool null;
-            Datum d=slot_getattr(r->slot,r->keys[i],&null);
-            if(null || (i==3 ? DatumGetInt32(d) : DatumGetInt64(d))!=expect[i])
-                GUARD_ERROR("edge root key mismatch");
-        }
-        ExecClearTuple(r->slot);
-        r->stats.checks++;
+        else
+            edge_fetch(it,a);
         it->valid=true;
         return true;
     }
@@ -370,6 +416,7 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     Reader r={0};
     ReturnSetInfo *rs=(ReturnSetInfo *)fcinfo->resultinfo;
     int depth,limit,dir,type;
+    EdgeMap map={0};
     uint64 start,n,limit_bytes,*queue,head=0,tail=0;
     unsigned char *seen;
     Iter *it;
@@ -407,11 +454,15 @@ pgadj_bfs(PG_FUNCTION_ARGS)
     it->dir=dir;
     for(depth=0;depth<=limit && head<tail;depth++){
         uint64 end=tail;
+        bool batched=depth==limit && validate_terminals(r.node,&r.meta,&r.vertices,
+                           queue+head,end-head,limit_bytes-(n*sizeof(uint64)+n/8+1),&r.stats);
         while(head<end){
             uint64 vid=queue[head++];
-            Route route={0};
+            Route route;
+            const Adj *batch;
+            unsigned len;
             CHECK_FOR_INTERRUPTS();
-            if(!lookup_route(r.node,&r.meta,&r.vertices,vid,&route)){
+            if(!batched && !lookup_route(r.node,&r.meta,&r.vertices,vid,&route)){
                 if(!depth) break;
                 GUARD_ERROR("missing BFS endpoint");
             }
@@ -422,18 +473,22 @@ pgadj_bfs(PG_FUNCTION_ARGS)
                 r.stats.rows++;
             }
             if(depth==limit) continue;
-            /* Rebind within this BFS only. advance() writes valid/item
-             * before use, and stream_init resets the live ranges. */
             it->vid=vid;
             stream_init(&it->stream,&r.xd,&r.ds,vid,&route,type,dir,&r.stats);
-            while(advance(it)){
-                uint64 id=it->item.neighbor;
-                unsigned char mask=1u<<(id%8);
-                if(!id || id>n) GUARD_ERROR("BFS endpoint outside graph");
-                if(seen[id/8]&mask) continue;
-                if(tail>=n) GUARD_ERROR("BFS queue overflow");
-                seen[id/8]|=mask;
-                queue[tail++]=id;
+            while((len=stream_batch(&it->stream,&batch))!=0){
+                unsigned j;
+                for(j=0;j<len;j++){
+                    const Adj *a=batch+j;
+                    uint64 id=a->neighbor;
+                    unsigned char mask=1u<<(id%8);
+                    if(dir==2 && (a->td&1) && vid==id) continue;
+                    if(!edge_visible(&r.edges,&map,&a->root)) edge_fetch(it,a);
+                    if(!id || id>n) GUARD_ERROR("BFS endpoint outside graph");
+                    if(seen[id/8]&mask) continue;
+                    if(tail>=n) GUARD_ERROR("BFS queue overflow");
+                    seen[id/8]|=mask;
+                    queue[tail++]=id;
+                }
             }
             stream_free(&it->stream);
         }
@@ -461,6 +516,11 @@ Datum pgadj_last_scan(PG_FUNCTION_ARGS)
            ",\"edge_vm\":" UINT64_FORMAT "}",method,last.directories,last.branches,last.leaves,last.checks,
            last.probes,last.rows,spilled ? "true":"false",space_used,sizeof(Iter),
            visibility,vertex_fetches,vertex_hits,last.checks,edge_hits);
+#ifdef PGADJ_TEST
+    out[strlen(out)-1]=0;
+    out=psprintf("%s,\"terminal_pages\":" UINT64_FORMAT ",\"terminal_rows\":" UINT64_FORMAT "}",
+                 out,last.terminal_pages,last.terminal_rows);
+#endif
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(out)));
 }
 
@@ -490,3 +550,35 @@ Datum pgadj_dense_info(PG_FUNCTION_ARGS)
     method=NULL;
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(s.data)));
 }
+
+#ifdef PGADJ_TEST
+/* Compare the live-byte path with an independent PostgreSQL pin, including
+ * both directions across the 32672-block boundary. No graph DML required. */
+PG_FUNCTION_INFO_V1(pgadj_test_vm_probe);
+Datum
+pgadj_test_vm_probe(PG_FUNCTION_ARGS)
+{
+    HeapGate g={0};
+    EdgeMap map={0};
+    Buffer other=InvalidBuffer;
+    uint64 i;
+    admin_only();
+    g.heap=table_open(PG_GETARG_OID(0),AccessShareLock);
+    if(g.heap->rd_rel->relam!=HEAP_TABLE_AM_OID || IsolationIsSerializable())
+        GUARD_ERROR("probe requires ordinary heap and MVCC");
+    g.blocks=RelationGetNumberOfBlocks(g.heap);
+    g.enabled=true;
+    for(i=0;i<2*(uint64)g.blocks;i++){
+        BlockNumber blk=i<g.blocks ? i : 2*(uint64)g.blocks-i-1;
+        ItemPointerData tid;
+        if(!(i&1023)) CHECK_FOR_INTERRUPTS();
+        ItemPointerSet(&tid,blk,1);
+        if(edge_visible(&g,&map,&tid)!=VM_ALL_VISIBLE(g.heap,blk,&other))
+            GUARD_ERROR("VM probe disagrees with PostgreSQL");
+    }
+    if(BufferIsValid(g.vm)) ReleaseBuffer(g.vm);
+    if(BufferIsValid(other)) ReleaseBuffer(other);
+    table_close(g.heap,AccessShareLock);
+    PG_RETURN_INT64(g.hits);
+}
+#endif

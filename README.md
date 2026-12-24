@@ -1,8 +1,8 @@
-# pgadj 0.8-F2 · RXD 按类型和方向读取
+# pgadj 0.8-F3 · BFS 末层验证与批量展开
 
-PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。F2 读取约束与对照见 `docs/F2.md` 和 `results/F2/`，F1 的复用约束与验收见 `docs/F1.md`、`results/F1/`，E-VM 基线见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
+PostgreSQL 18 静态图索引实验。原生内核保持不变。vertex、edge 仍是普通持久化 Heap。两个 pgadj_bind 索引的构建回调取得点、边根 TID。NODE、RXD、DENSE 是三个独立的持久化 Relation。设计原稿位于 `docs/pgadj-0.8-design.md`，冻结哈希见 `docs/E10.lock`。F3 的实现与实测见 `docs/F3.md` 和 `results/F3/`。F2 读取约束与对照见 `docs/F2.md` 和 `results/F2/`，F1 的复用约束与验收见 `docs/F1.md`、`results/F1/`，E-VM 基线见 `results/E-VM/`，D 阶段实测见 `results/D/`，历史记录在 `results/`、`results/B/`、`results/C/`。
 
-**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D、E-VM、F1 和 F2 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
+**限隔离实验实例，使用全新数据库。** 需要管理员权限，注册数据库级 DDL 事件触发器。A、B、C、D、E-VM、F1、F2 和 F3 的扩展 SQL 均使用研发版本 0.8.0，未提供原地升级脚本或混用旧动态库的兼容性。旧库先用旧版解除图绑定，再在新实验库用业务表重建。禁止以旧版库文件直接替换新版。
 
 ## 在全新临时实例复测
 
@@ -24,8 +24,10 @@ bash tests/run.sh vmbench
 bash tests/run.sh vmcoverage
 bash tests/run.sh f1
 bash tests/run.sh f2
+bash tests/run.sh f3
 ```
 
+- f3 验证末层合批、顺序、可见性与故障回滚，跨 VM 页的测试夹具额外占用约 256 MiB。运行 `python3 tests/verify_f3.py` 离线复算结果。
 - f2 使用两种布局检查定向读取、槽边界、混合路由和 40 个异常路径。运行 `python3 tests/verify_f2.py` 离线复算性能数据。
 - f1 使用测试构建验证非零初始游标、跨类型复用、方向、深度、平行边、自环及可见性切换。输出 `build/f1.json`。
 - normal 不含故障注入符号，执行 A11、B11、C07。输出 `build/normal.json`。

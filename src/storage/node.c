@@ -1,5 +1,7 @@
 /* pgadj 0.8-D. Fixed-slot store for a frozen pair of heaps. No raw file I/O. */
 #include "rxd.h"
+#include "port/pg_bitutils.h"
+#include "port/pg_bswap.h"
 #include "catalog/pg_operator_d.h"
 #include "nodes/execnodes.h"
 #include "access/table.h"
@@ -133,8 +135,8 @@ node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
 {
     GraphHeader *h=header(p);
     PageHeader ph=(PageHeader)p;
-    unsigned i,n=0;
-    unsigned char *map=(unsigned char *)p+MAP_POS;
+    unsigned last;
+    uint64 lo,hi;
     if(!blk || !heap || meta->flags<C32 || meta->flags>W64 ||
        meta->marker>PG_INT64_MAX || (uint64)(blk-1)*SLOTS(meta->flags)>meta->marker ||
        PageIsNew(p) || PageGetPageSize(p)!=BLCKSZ || PageGetPageLayoutVersion(p)!=PG_PAGE_LAYOUT_VERSION ||
@@ -146,14 +148,18 @@ node_identity(Page p,const GraphHeader *meta,BlockNumber blk,Oid heap)
        h->nentries!=(uint64)(blk-1)*SLOTS(meta->flags) || h->system_id!=meta->system_id ||
        h->db!=meta->db || h->space!=meta->space || h->fileno!=meta->fileno ||
        h->creator_xid!=meta->creator_xid || h->count>SLOTS(meta->flags)) return false;
-    for(i=0;i<BITMAP_BYTES;i++){
-        unsigned bits=map[i];
-        unsigned last=Min(h->nentries+SLOTS(meta->flags),h->marker+1)-h->nentries;
-        unsigned allowed=i*8>=last ? 0 : (1U<<Min(8U,last-i*8))-1;
-        if(bits & ~allowed) return false;
-        while(bits){bits&=bits-1;n++;}
-    }
-    return n==h->count && (blk!=1 || !(map[0]&1));
+    /* Slots are numbered low bit first within each byte. Check unused
+     * tail bits even on full pages, and count occupancy in two words. */
+    last=Min(h->nentries+SLOTS(meta->flags),h->marker+1)-h->nentries;
+    lo=g64(p+MAP_POS);
+    hi=g64(p+MAP_POS+8);
+#ifdef WORDS_BIGENDIAN
+    lo=pg_bswap64(lo);
+    hi=pg_bswap64(hi);
+#endif
+    if((blk==1 && (lo&1)) ||
+       (last<64 ? (hi || (lo>>last)) : (hi>>(last-64)))) return false;
+    return pg_popcount64(lo)+pg_popcount64(hi)==h->count;
 }
 
 void
@@ -196,7 +202,7 @@ unpack_run(const char *q,int layout,unsigned k,uint64 maxvid,
         Adj *a=out+i;
         unpack_key(q,layout,k,maxvid,a);
         if(a->td!=td || (i && (a-1)->neighbor>=a->neighbor && adj_cmp(a-1,a)>=0))
-            GUARD_ERROR("bad RXD edge or order");
+            GUARD_ERROR("bad adjacency payload or order");
     }
 }
 
@@ -243,12 +249,18 @@ decode(Page p,Address a,int layout,Record *rec)
     memset(&rec->route,0,sizeof(Route));
     rec->route.xd=get_ref(r+16);
     rec->route.dense=get_ref(r+24);
+    /* With XD, all Inline bytes must be zero. Check the whole tail. */
+    if(rec->route.xd.block){
+        if(memcmp(r+X1_BYTES,zero,INLINE_MAX*l->edge_width))
+            GUARD_ERROR("invalid or unsorted Inline entry");
+        return true;
+    }
     for(i=0;i<INLINE_MAX;i++){
         const char *q=r+X1_BYTES+i*l->edge_width;
         Adj *e=&rec->route.in[i];
         if(!memcmp(q,zero,l->edge_width)) continue;
         adj_unpack(q,layout,header(p)->marker,e);
-        if(rec->route.xd.block || rec->route.n!=i || (i && adj_cmp(e-1,e)>=0))
+        if(rec->route.n!=i || (i && adj_cmp(e-1,e)>=0))
             GUARD_ERROR("invalid or unsorted Inline entry");
         rec->route.n++;
     }
@@ -563,6 +575,7 @@ Datum pgadj_test_fault(PG_FUNCTION_ARGS)
             case 9: ((PageHeader)p)->pd_lower=128; break;
             case 11: memcpy((char *)p+128+80,(char *)p+128+160,6); break;
             case 12: ((char *)p)[128+80+16]=1; break;
+            case 13: ((unsigned char *)p)[BLCKSZ-1]|=128; h->count++; break;
             default: GUARD_ERROR("unexpected test fault");
         }
         GenericXLogFinish(wal);
@@ -612,5 +625,75 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
     if(!graph_vm_hit(gate,&rec.root))
         (void)visible_root(vertex,rec.root,&rec,vid,NULL);
     *route=rec.route;
+    return true;
+}
+
+/* Batch a terminal frontier by NODE block, never by vertex heap block.
+ * The caller's FIFO is immutable. The linked buckets contain queue indexes
+ * plus one. They are reset only for touched blocks. Every slot still gets
+ * the full integrity checks and its own heap visibility decision. */
+bool
+validate_terminals(Relation node,GraphHeader *meta,HeapGate *gate,
+                   const uint64 *ids,unsigned n,Size budget,Stats *stats)
+{
+    const unsigned cap=Min(n,8192U);
+    const unsigned slots=SLOTS(meta->flags);
+    const unsigned blocks=meta->marker/slots+1;
+    const Size bytes=((Size)blocks+2*cap)*sizeof(uint32);
+    uint32 *heads,*links,*touched;
+    unsigned base;
+    if(n<32 || bytes>budget || blocks>cap*32U) return false;
+    heads=palloc0(bytes);
+    links=heads+blocks;
+    touched=links+cap;
+    for(base=0;base<n;base+=cap){
+        unsigned i,k,nt=0;
+        const uint64 *batch=ids+base;
+        for(i=0;i<Min(n-base,cap);i++){
+            uint64 id=batch[i];
+            unsigned bucket;
+            if(!id || id>meta->marker) GUARD_ERROR("invalid terminal VID");
+            bucket=id/slots;
+            if(!heads[bucket]) touched[nt++]=bucket;
+            links[i]=heads[bucket];
+            heads[bucket]=i+1;
+        }
+        for(k=0;k<nt;k++){
+            const uint32 bucket=touched[k];
+            BlockNumber blk=bucket+1;
+            Buffer b;
+            Page p;
+            Record rec;
+            struct { ItemPointerData root; uint16 label; uint64 id; } keys[100];
+            unsigned j,count=0;
+            CHECK_FOR_INTERRUPTS();
+            b=ReadBuffer(node,blk);
+            LockBuffer(b,BUFFER_LOCK_SHARE);
+            p=BufferGetPage(b);
+            if(!node_identity(p,meta,blk,RelationGetRelid(gate->heap)))
+                GUARD_ERROR("node identity, format or occupancy mismatch");
+            for(j=heads[bucket];j;j=links[j-1]){
+                uint64 id=batch[j-1];
+                unsigned slot=id-(uint64)bucket*slots;
+                Address a={blk,slot,GRAPH_HEADER_BYTES+slot*layouts[meta->flags].node_width};
+                if(count>=lengthof(keys) || !decode(p,a,meta->flags,&rec))
+                    GUARD_ERROR("missing BFS endpoint");
+                keys[count].root=rec.root;
+                keys[count].label=rec.label;
+                keys[count++].id=id;
+            }
+            UnlockReleaseBuffer(b);
+            heads[bucket]=0;
+            stats->terminal_pages++;
+            stats->terminal_rows+=count;
+            for(j=0;j<count;j++){
+                if(!graph_vm_hit(gate,&keys[j].root)){
+                    rec.label=keys[j].label;
+                    (void)visible_root(gate->heap,keys[j].root,&rec,keys[j].id,NULL);
+                }
+            }
+        }
+    }
+    pfree(heads);
     return true;
 }
