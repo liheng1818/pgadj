@@ -15,6 +15,20 @@
   "optional null"
  ],
  "distance_cases": 1152,
+ "optimizer": [
+  "UNWIND duplicates",
+  "empty list",
+  "bad list type",
+  "skip/limit",
+  "group multiplicity",
+  "optional collect",
+  "vm miss"
+ ],
+ "topk": [
+  "ties",
+  "absent seed",
+  "disconnected"
+ ],
  "cache": [
   "rollback",
   "generation changed",

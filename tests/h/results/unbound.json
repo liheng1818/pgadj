@@ -1,0 +1,19 @@
+{
+ "G8": "plpy.Error: pgadj Cypher: unknown vertex label Comment",
+ "IC10": "plpy.Error: pgadj Cypher: bounded BFS requires excluded seed and WITH DISTINCT endpoint",
+ "IC12": "plpy.Error: pgadj Cypher: bounded BFS requires excluded seed and WITH DISTINCT endpoint",
+ "IC14": "plpy.Error: pgadj Cypher: expected one shortestPath",
+ "IC2": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IC3": "plpy.Error: pgadj Cypher: unsupported operator IN",
+ "IC4": "plpy.Error: pgadj Cypher: unknown vertex label Post",
+ "IC5": "plpy.Error: pgadj Cypher: unknown or missing relationship type",
+ "IC6": "plpy.Error: pgadj Cypher: bounded BFS requires excluded seed and WITH DISTINCT endpoint",
+ "IC7": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IC8": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IC9": "plpy.Error: pgadj Cypher: bounded BFS requires excluded seed and WITH DISTINCT endpoint",
+ "IS2": "plpy.Error: pgadj Cypher: unknown or missing relationship type",
+ "IS4": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IS5": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IS6": "plpy.Error: pgadj Cypher: unknown vertex label Message",
+ "IS7": "plpy.Error: pgadj Cypher: unknown vertex label Message"
+}

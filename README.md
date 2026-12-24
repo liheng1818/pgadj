@@ -1,3 +1,9 @@
+# pgadj 0.8-H · PostgreSQL 中的只读 Cypher
+
+新增可选扩展 pgadj_cypher。服务端解析带参数的 Cypher，经图统计和候选路径选路后执行 G8 原生图算子。实验覆盖 SF1 子图 16 项。构建语句、私有测试库及使用限制见 [运行说明](tests/h/README.md)，各项时延见 [H 复测](docs/H.md)。
+
+---
+
 # pgadj 0.8-G8 · Dense 共页、单页直达和 NODE 属性内联
 
 PostgreSQL 18 冻结图实验。三项 Store 结构沿用 PostgreSQL 8 KiB 页面。新布局须在建图前显式开启，使用全新独立测试库。运行 bash tests/run.sh g8 验收。
