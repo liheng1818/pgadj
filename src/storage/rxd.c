@@ -5,6 +5,8 @@
 #include "utils/builtins.h"
 #include "utils/guc.h"
 
+int dense_layout;
+
 typedef struct Group {
     unsigned td;
     uint64 n;
@@ -110,6 +112,15 @@ flush_owner(Pool *xd,Pool *ds,PublishRoute publish,void *ctx,uint64 vid,
     rewind_run(run);
     for(i=0;i<ng;i++){
         if(g[i].dense){
+            if(dense_layout && dirs==2 && !di && !(g[i].td&1) && i+1<ng &&
+               g[i+1].dense && g[i+1].td==g[i].td+1 && g[i].packed==g[i+1].packed &&
+               g[i].n+g[i+1].n<=(BLCKSZ-GRAPH_HEADER_BYTES-16)/
+                   (g[i].packed ? 16 : edge_stride(&ds->meta,g[i].td))){
+                dense_pair(ds,vid,g[i].td,run,g[i].n,g[i+1].n,g[i].packed,groups);
+                i++;
+                di=2;
+                continue;
+            }
             groups[di]=dense_build(ds,vid,g[i].td,run,g[i].n,fill,g[i].packed);
             dense_verify(ds,vid,&groups[di++]);
         }else if(fits){
@@ -256,6 +267,7 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
      * is readable beyond ns. stream_rewind resets positions and started,
      * so stream_next opens a new Dense group before touching its leaf. */
     s->groups=NULL;
+    s->preloaded=false;
     s->ng=s->ns=s->nruns=s->run_index=0;
     s->ds=ds;
     s->vid=vid;
@@ -264,6 +276,12 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
     if(r->dense.block){
         unsigned count;
         s->groups=directory_read(ds,vid,r->dense,type,&count,stats);
+        if(count==2 && s->groups[0].first==s->groups[1].first){
+            if(s->groups[0].last!=s->groups[0].first || s->groups[1].last!=s->groups[1].first)
+                GUARD_ERROR("invalid shared leaf range");
+            dense_local(s,s->groups[0].first,s->groups[0].td,dir,true);
+            s->ng=0;
+        }
         r->dirs=count;
         dense_hit=type && count;
         for(i=0;i<count;i++){

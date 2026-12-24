@@ -119,6 +119,80 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill,bool pack
     return g;
 }
 
+/* One frozen leaf, two independently sorted key/value runs. Reserved[0:4]
+ * gives the OUT length. The caller checked that both groups fit, have
+ * the same key width and are the only Dense type of this owner. */
+void
+dense_pair(Pool *ds,uint64 vid,unsigned td,Run *run,unsigned out,unsigned in,
+           bool packed,DenseGroup *groups)
+{
+    char data[BODY];
+    unsigned key=packed ? 8 : layouts[ds->meta.flags].edge_width;
+    unsigned stride=key+(covered(&ds->meta,td)?8:0);
+    unsigned d,i,pos=0;
+    BlockNumber blk;
+    if(!out || !in || (td&1) || out+in>BODY/stride) GUARD_ERROR("bad Dense pair size");
+    for(d=0;d<2;d++){
+        unsigned n=d ? in : out;
+        for(i=0;i<n;i++){
+            Adj a;
+            run_take(run,&a,1);
+            if(a.td!=td+d) GUARD_ERROR("misrouted Dense pair");
+            if(packed) short_pack(data+pos+key*i,&a);
+            else adj_pack(data+pos+key*i,&ds->meta,&a);
+            if(stride>key) memcpy(data+pos+key*n+8*i,&a.prop,8);
+        }
+        pos+=n*stride;
+    }
+    blk=emit(ds,DPAIR_PAGE,vid,td,out+in,packed ? SHORT_LEAF : 0,out,data,pos);
+    groups[0]=(DenseGroup){td,blk,blk,blk,out};
+    groups[1]=(DenseGroup){td+1,blk,blk,blk,in};
+}
+
+/* Consume a shared leaf with one pin. Stream owns all scratch memory.
+ * No page address escapes. Raw packed and scalar consumers stay separate. */
+void
+dense_local(Stream *s,BlockNumber block,unsigned expected,int dir,bool pair)
+{
+    Buffer b=pool_get(s->ds,block,BUFFER_LOCK_SHARE);
+    Page p=BufferGetPage(b);
+    GraphHeader *h=header(p);
+    bool dual=h->kind==DPAIR_PAGE;
+    unsigned td=h->owner,cut=dual ? NEXT(h) : h->count;
+    unsigned key=IS_SHORT(h)?8:layouts[h->flags].edge_width;
+    unsigned stride=key+(covered(h,td)?8:0),i,off=0;
+    if(h->nentries!=s->vid || td!=expected ||
+       (!dual && (pair || h->kind!=DLEAF_PAGE || NEXT(h))) ||
+       !cut || (dual && (cut>=h->count || (td&1))) ||
+       h->count>BODY/stride || h->count>lengthof(s->cursor.page))
+        GUARD_ERROR("wrong Dense local owner or bounds");
+    if(pair && (s->groups[0].count!=cut || s->groups[1].count!=h->count-cut ||
+                s->groups[1].td!=td+1))
+        GUARD_ERROR("wrong Dense pair directory");
+    s->direct_leaf=s->stats->key_batches && IS_SHORT(h);
+    s->preloaded=true;
+    s->stats->leaves++;
+    for(i=0;i<(dual?2U:1U);i++){
+        unsigned n=i ? h->count-cut : cut;
+        const char *q=PAYLOAD(p)+(i ? stride*cut : 0),*values=NULL;
+        s->local[i]=(DenseGroup){td+i,block,block,block,n};
+        if(dir!=2 && ((td+i)&1)!=(unsigned)dir) continue;
+        if(s->stats->project && stride>key){
+            values=q+key*n;
+            s->stats->property_decodes+=n;
+        }
+        if(s->direct_leaf) memcpy(s->cursor.words+off,q,8*n);
+        else if(IS_SHORT(h)) short_group(q,h->marker,td+i,n,values,s->cursor.page+off);
+        else adj_unpack_group(q,h->flags,h->marker,td+i,n,values,s->cursor.page+off);
+        if(IS_SHORT(h)) s->stats->packed_keys+=n;
+        off+=n;
+    }
+    UnlockReleaseBuffer(b);
+    if(pair) pfree(s->groups);
+    s->groups=s->local;
+    s->ng=dual?2:1;
+}
+
 static void
 write_entry(char *d,DenseGroup *g)
 {
@@ -431,6 +505,13 @@ stream_batch(Stream *s,const Adj **items)
             }
             if(s->di==s->ng) return 0;
             c->group=s->groups[s->di++];
+            if(s->preloaded){
+                unsigned offset=s->di==1 ? 0 : s->groups[0].count;
+                *items=s->direct_leaf ? NULL : c->page+offset;
+                s->raw_start=offset;
+                s->raw_td=c->group.td;
+                return c->group.count;
+            }
             c->next=c->group.first;
             c->seen=0;
             c->has_prev=false;
@@ -471,7 +552,18 @@ stream_next(Stream *s,Adj *out)
             c->has_prev=false;
             c->next=c->group.first;
             s->started=true;
-            if(s->goal) seek(s);
+            if(s->preloaded){
+                unsigned lo=s->di==1 ? 0 : s->groups[0].count,hi=lo+c->group.count;
+                c->n=hi;
+                c->next=0;
+                if(s->goal){
+                    while(lo<hi){
+                        unsigned mid=lo+(hi-lo)/2;
+                        if(c->page[mid].neighbor<s->goal) lo=mid+1; else hi=mid;
+                    }
+                }
+                c->pos=lo;
+            }else if(s->goal) seek(s);
         }
         if(c->pos==c->n){
             if(!c->next){
@@ -492,7 +584,7 @@ stream_next(Stream *s,Adj *out)
 void
 stream_free(Stream *s)
 {
-    if(s->groups) pfree(s->groups);
+    if(s->groups && s->groups!=s->local) pfree(s->groups);
     s->groups=NULL;
 }
 

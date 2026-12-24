@@ -132,10 +132,14 @@ typedef struct Stream {
     Adj sparse[128];
     DenseCursor cursor;
     Stats *stats;
-    bool started,direct_leaf;
+    bool started,direct_leaf,preloaded;
+    DenseGroup local[2];
     unsigned nruns,run_index,raw_start,raw_td;
     struct {unsigned td,first,n;} runs[2];
 } Stream;
+extern int dense_layout;
+extern void dense_pair(Pool *,uint64,unsigned,Run *,unsigned,unsigned,bool,DenseGroup *);
+extern void dense_local(Stream *,BlockNumber,unsigned,int,bool);
 extern Buffer pool_get(Pool *,BlockNumber,int);
 extern BlockNumber pool_add(Pool *,int,unsigned,unsigned,uint64);
 extern void run_take(Run *,Adj *,unsigned);

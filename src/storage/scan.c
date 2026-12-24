@@ -54,6 +54,10 @@ void
 _PG_init(void)
 {
     pgadj_candidate_init();
+    static const struct config_enum_entry options[]={
+        {"classic",0,false},{"paired",1,false},{NULL,0,false}};
+    DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
+                             NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",
         "Use per-heap visibility maps for topology on a frozen graph.",
         NULL,&enable_vm,false,PGC_USERSET,0,NULL,NULL,NULL);
@@ -1217,7 +1221,7 @@ Datum pgadj_dense_info(PG_FUNCTION_ARGS)
     appendStringInfo(&s,"{\"directories\":%u,\"groups\":[",(unsigned)r.stats.directories);
     for(i=0;i<it->stream.ng;i++){
         DenseGroup *g=&it->stream.groups[i];
-        unsigned height=dense_verify(&r.ds,it->vid,g);
+        unsigned height=it->stream.preloaded ? 1 : dense_verify(&r.ds,it->vid,g);
         appendStringInfo(&s,"%s{\"type\":%u,\"dir\":\"%s\",\"root\":%u,\"first\":%u,"
                          "\"last\":%u,\"height\":%u,\"physical\":" UINT64_FORMAT "}",
                          i ? "," : "",g->td>>1,g->td&1 ? "IN":"OUT",g->root,g->first,g->last,height,g->count);

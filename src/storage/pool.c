@@ -52,6 +52,13 @@ pool_identity(Page p,const GraphHeader *m,BlockNumber blk)
        h->db!=m->db || h->space!=m->space || h->fileno!=m->fileno ||
        h->creator_xid!=m->creator_xid || m->flags<C32 || m->flags>W64) return false;
     dead=g64((char *)h->reserved);
+    if(h->kind==DPAIR_PAGE){
+        unsigned split=g32((char *)h->reserved),fmt=g32((char *)h->reserved+4);
+        return m->role==DENSE && h->nentries && h->nentries<=h->marker &&
+               h->owner>=2 && h->owner<=65534 && !(h->owner&1) &&
+               split && split<h->count && (fmt==0 || (fmt==SHORT_LEAF && covered(m,h->owner))) &&
+               h->count<=(fmt ? SHORT_CAP : GROUP_CAP(m,h->owner));
+    }
     if(h->kind>=DLEAF_PAGE && h->kind<=DDIR_LEAF){
         uint32 next=g32((char *)h->reserved),level=g32((char *)h->reserved+4);
         if(m->role!=DENSE || !h->nentries || h->nentries>h->marker || !h->count)
