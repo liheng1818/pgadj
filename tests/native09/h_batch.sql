@@ -7,13 +7,15 @@ INSERT INTO hubs SELECT i,1,i FROM generate_series(1,1202) i;
 INSERT INTO hubs VALUES(1203,2,1);
 INSERT INTO links SELECT i,1,i,1,i FROM generate_series(1,1201) i;
 INSERT INTO links VALUES (1202,1,2,1,1),(1203,2,1202,1,1),(1204,1202,1,1,1);
+-- The second source also reaches vertex 2, and reaches the first source.
+INSERT INTO links VALUES (1205,1203,2,1,1),(1206,1203,1,1,1);
 SELECT pgadj._build('fan','hubs'::regclass,'links'::regclass,NULL,'C32',1,'since',NULL,'{}',32768);
 INSERT INTO pgadj.vertex_model(graph_name,label,label_ids,key_name,properties,columns_)
   VALUES ('fan','Site','{1}','id','{id}','{id}'),
          ('fan','Other','{2}','id','{id}','{id}'),
          ('fan','AnySite','{1,2}','id','{id}','{id}');
 INSERT INTO pgadj.edge_model(graph_name,label,type_id,source_label,target_label,property_name,column_name)
-  VALUES ('fan','LINK',1,'Site','Site','since','since');
+  VALUES ('fan','LINK',1,'AnySite','Site','since','since');
 DO $test$
 DECLARE
     q text;
@@ -63,9 +65,12 @@ SELECT pg_temp.expect(n=2,'composite label retains both seeds with same business
 FROM pgadj.cypher('fan',$$MATCH (s:AnySite {id:1}) RETURN count(s)$$) AS t(n bigint);
 SELECT pg_temp.expect(n=1,'single label shares only one seed')
 FROM pgadj.cypher('fan',$$MATCH (s:Other {id:1}) RETURN count(s)$$) AS t(n bigint);
-SELECT pg_temp.expect(n=1200,'distinct across overlapping source labels')
+SELECT pg_temp.expect(n=1201,'shared endpoints counted once, source excluded per expansion')
 FROM pgadj.cypher('fan',$$MATCH (a:AnySite {id:1})-[:LINK*1..1]->(b) WHERE a<>b
   RETURN count(DISTINCT b)$$) AS t(n bigint);
+SELECT pg_temp.expect(n=1201 AND total=721801,'global dedup before property aggregation')
+FROM pgadj.cypher('fan',$$MATCH (a:AnySite {id:1})-[:LINK*1..1]->(b) WHERE a<>b
+  WITH DISTINCT b AS v RETURN count(*),sum(v.id)$$) AS t(n bigint,total bigint);
 ROLLBACK TO fragments;
 \echo PASS H6 single and composite labels over colliding business keys
 \echo PASS H1 batched Dense and sparse endpoints, visibility and budget fallback
