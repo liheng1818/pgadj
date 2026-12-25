@@ -2,6 +2,7 @@
  * by the executor, never by the per-tuple expression context. */
 #include "reach.h"
 #include "common/hashfn.h"
+#include "port/pg_bitutils.h"
 typedef struct Reach {
     Reader r;
     Reader *borrowed;  /* Optional pipeline reader, owned by GDatabase. */
@@ -13,6 +14,11 @@ typedef struct Reach {
     uint64 *small;
     Size seen_bytes;
     bool active;
+    /* Optional bounded scratch for the pipeline's sorted layers. */
+    Size route_budget;
+    Route *routes;
+    unsigned filled,pos;
+    uint64 route_keys,route_blocks,bitmap_sorts;
     ReachMetrics *metrics;
 } Reach;
 
@@ -137,11 +143,54 @@ pgadj_reach_open(Datum *args,int mode,ReachMetrics *metrics)
     return s;
 }
 
+/* Inputs are already unique. When their VID span is small, enumerate
+ * the set bits in ascending order instead of sorting with comparisons.
+ * Outside this density and memory bound keep the ordinary sort. */
+static void
+order_frontier(Reach *s,uint64 width)
+{
+    uint64 *ids=s->queue+s->head;
+    if(s->route_budget && width>=256){
+        uint64 lo=ids[0],hi=ids[0],words;
+        for(uint64 i=1;i<width;i++){
+            lo=Min(lo,ids[i]);
+            hi=Max(hi,ids[i]);
+        }
+        words=(hi-lo)/64+1;
+        if(words<=width/2 && words<=s->route_budget/sizeof(uint64)){
+            uint64 *bits=palloc0(words*sizeof(uint64)),n=0;
+            for(uint64 i=0;i<width;i++){
+                uint64 d=ids[i]-lo;
+                bits[d/64]|=UINT64CONST(1)<<(d%64);
+            }
+            for(uint64 i=0;i<words;i++){
+                uint64 x=bits[i];
+                while(x){
+                    ids[n++]=lo+64*i+pg_rightmost_one_pos64(x);
+                    x&=x-1;
+                }
+            }
+            pfree(bits);
+            if(n!=width) GUARD_ERROR("duplicate VID in BFS frontier");
+            s->bitmap_sorts++;
+            return;
+        }
+    }
+    qsort(ids,width,sizeof(uint64),vid_order);
+}
+
+#define REACH_ROUTES 100
 static bool
 next_source(Reach *s)
 {
     if(s->head==s->end){
         uint64 width=s->tail-s->end;
+        if(s->routes){
+            Assert(s->pos==s->filled);
+            pfree(s->routes);
+            s->routes=NULL;
+            s->filled=s->pos=0;
+        }
         if(++s->depth>=s->limit || !width) return false;
         /* Re-price with the observed frontier at a layer barrier. Sorting
          * never changes the set of visited vertices or the current depth. */
@@ -149,13 +198,36 @@ next_source(Reach *s)
             s->path=width<16 ? 1 : width>=256 ? 3 : 2;
         s->metrics->effective=s->path;
         if(s->path==3){
-            qsort(s->queue+s->head,width,sizeof(uint64),vid_order);
+            order_frontier(s,width);
+            if(width>=256 && s->route_budget>=REACH_ROUTES*sizeof(Route))
+                s->routes=palloc(REACH_ROUTES*sizeof(Route));
             s->metrics->ordered++;
         }
         s->end=s->tail;
     }
     CHECK_FOR_INTERRUPTS();
-    reset_iter(reach_reader(s),&s->it,s->queue[s->head++],s->kind,s->dir);
+    if(s->routes){
+        Reader *r=reach_reader(s);
+        Iter *it=&s->it;
+        stream_free(&it->stream);
+        if(s->pos==s->filled){
+            /* Decode one NODE page under its shared lock. No page
+             * pointer survives, and visit_vertex still checks every VID. */
+            int n=(int)Min(s->end-s->head,REACH_ROUTES);
+            s->filled=lookup_sorted_routes(r->node,&r->meta,&r->vertices,
+                                           s->queue+s->head,n,s->routes);
+            s->pos=0;
+            s->route_blocks++;
+            s->route_keys+=s->filled;
+        }
+        it->reader=r;
+        it->vid=s->queue[s->head++];
+        it->dir=s->dir;
+        r->stats.filter_type=s->kind;
+        r->stats.filter_dir=s->dir;
+        stream_init(&it->stream,&r->xd,&r->ds,it->vid,s->routes+s->pos++,
+                    s->kind,s->dir,&r->stats);
+    }else reset_iter(reach_reader(s),&s->it,s->queue[s->head++],s->kind,s->dir);
     s->active=true;
     return true;
 }
@@ -184,6 +256,7 @@ void
 pgadj_reach_close(Reach *s)
 {
     stream_free(&s->it.stream);
+    if(s->routes) pfree(s->routes);
     if(!s->borrowed) close_reader(&s->r,"reach",NULL);
 }
 

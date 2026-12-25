@@ -27,7 +27,7 @@ typedef struct GInfo {
     uint64 correlation_hits,correlation_builds,correlation_fallbacks,predicate_hits,predicate_misses;
     uint64 route_keys,route_blocks;
     uint64 reach_reuse,reach_visits,reach_cycles;
-    uint64 forwarded,counted,visited_bytes;
+    uint64 forwarded,counted,visited_bytes,bitmap_sorts;
     uint64 delete_inputs,detach_visits,delete_edge_keys,write_locks,write_batches;
     char *ops,*choices;
 } GInfo;

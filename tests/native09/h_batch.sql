@@ -27,6 +27,13 @@ BEGIN
     EXECUTE 'EXPLAIN (ANALYZE,FORMAT JSON) '||q INTO plan;
     PERFORM pg_temp.expect(jsonb_path_exists(plan::jsonb,
         '$.** ? (@."Adjacency batches" > 1 && @."Edge heap" > 1200)'),'batches check visibility');
+    PERFORM pg_temp.expect(jsonb_path_exists(plan::jsonb,
+        '$.** ? (@."Bitmap ordered frontiers" == 1 && @."Route keys" == 1200 && @."Route blocks" < 20)'),
+        'wide layer uses a single decode per NODE page');
+    SET LOCAL pgadj.enable_sorted_routes=off;
+    EXECUTE q INTO scalar;
+    PERFORM pg_temp.expect(batch=scalar,'sorted page groups vs independent lookups');
+    SET LOCAL pgadj.enable_sorted_routes=on;
     SET LOCAL pgadj.enable_endpoint_batches=off;
     EXECUTE q INTO scalar;
     PERFORM pg_temp.expect(batch=scalar AND cardinality(batch)=1201
@@ -51,3 +58,5 @@ BEGIN
 END $test$;
 ROLLBACK TO fragments;
 \echo PASS H1 batched Dense and sparse endpoints, visibility and budget fallback
+\echo PASS H3 compact membership and bitmap promotion
+\echo PASS H4 sorted route batches with bounded memory

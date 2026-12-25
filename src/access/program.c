@@ -146,6 +146,7 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Adjacency batches",storage.batches);
         STAT("Packed keys",storage.packed);
         STAT("Ordered frontiers",storage.ordered);
+        STAT("Bitmap ordered frontiers",bitmap_sorts);
         STAT("Vertex inline",storage.vertex_inline);
         STAT("Vertex heap",storage.vertex_heap);
         STAT("Edge inline",storage.edge_inline);

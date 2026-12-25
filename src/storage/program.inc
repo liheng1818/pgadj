@@ -50,6 +50,8 @@ gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,
         return -1;
     s=palloc0(sizeof(*s));
     s->borrowed=r;
+    if(pgadj_sorted_routes && pgadj_endpoint_batches)
+        s->route_budget=budget-(marker/8+1)-marker*sizeof(uint64);
     s->kind=kind;s->dir=dir;s->limit=limit;s->path=1;
     s->metrics=&metrics;
     db->last=0;
@@ -70,6 +72,9 @@ gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,
     n=(int)s->tail-1;
     stats->arcs+=metrics.edges;
     stats->ordered+=metrics.ordered;
+    db->info->route_keys+=s->route_keys;
+    db->info->route_blocks+=s->route_blocks;
+    db->info->bitmap_sorts+=s->bitmap_sorts;
     db->info->reach_visits+=s->head;
     db->info->reach_reuse+=metrics.edges-n;
     pgadj_reach_close(s);
