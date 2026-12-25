@@ -1,25 +1,25 @@
-name: Stage pgadj SNB benchmark datasets
+name: Stage and check the large benchmark archive
 on:
   push:
     branches: [data/ldbc-snb-v1]
-    paths: ['benchmarks/ldbc/relay.py', '.github/workflows/ldbc-release.yml']
+    paths: ['benchmarks/ldbc/ranges.py', '.github/workflows/ldbc-release.yml']
 permissions:
   contents: write
 jobs:
   stage:
     if: github.repository == 'liheng1818/pgadj'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        scale: [10, 100]
-    concurrency: pgadj-snb-v1-sf${{ matrix.scale }}
+        stripe: [0, 1, 2, 3]
+    concurrency: pgadj-snb-sf100-stripe-${{ matrix.stripe }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Stage original bytes and verify digests
+      - name: Transfer an independent stripe in 20 MiB requests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -u benchmarks/ldbc/relay.py ${{ matrix.scale }}
+        run: python3 -u benchmarks/ldbc/ranges.py 100 ${{ matrix.stripe }}
