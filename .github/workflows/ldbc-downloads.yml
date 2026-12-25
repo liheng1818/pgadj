@@ -1,0 +1,36 @@
+name: Attach verified download helpers
+on:
+  push:
+    branches: [data/ldbc-snb-v1]
+    paths: ['benchmarks/ldbc/sf*/download-sf*.py', 'benchmarks/ldbc/sf*/urls.txt']
+permissions:
+  contents: write
+jobs:
+  clients:
+    if: github.repository == 'liheng1818/pgadj'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Attach helpers to staged dataset releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for sf in 10 100; do
+            dir="benchmarks/ldbc/sf$sf"
+            tag="ldbc-snb-v1-sf$sf"
+            test -f "$dir/download-sf$sf.py" || continue
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true || continue
+            for f in SHA256SUMS SHA256SUMS.parts; do
+              gh release download "$tag" -p "$f" -O - | cmp - "$dir/$f"
+            done
+            for f in "download-sf$sf.py" urls.txt; do
+              if ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$f"; then
+                gh release upload "$tag" "$dir/$f"
+              fi
+              gh release download "$tag" -p "$f" -O - | cmp - "$dir/$f"
+            done
+          done

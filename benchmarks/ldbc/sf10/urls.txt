@@ -1,0 +1,8 @@
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part000
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part001
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part002
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part003
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part004
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part005
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part006
+https://github.com/liheng1818/pgadj/releases/download/ldbc-snb-v1-sf10/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst.part007
