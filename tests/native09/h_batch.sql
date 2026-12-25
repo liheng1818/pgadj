@@ -6,7 +6,7 @@ CREATE TABLE links(eid bigint PRIMARY KEY,src bigint NOT NULL,dst bigint NOT NUL
 INSERT INTO hubs SELECT i,1,i FROM generate_series(1,1202) i;
 INSERT INTO links SELECT i,1,i,1,i FROM generate_series(1,1201) i;
 INSERT INTO links VALUES (1202,1,2,1,1),(1203,2,1202,1,1),(1204,1202,1,1,1);
-SELECT pgadj._build('fan','hubs'::regclass,'links'::regclass,NULL,'C32',1,'since',NULL,'{}',9000);
+SELECT pgadj._build('fan','hubs'::regclass,'links'::regclass,NULL,'C32',1,'since',NULL,'{}',32768);
 INSERT INTO pgadj.vertex_model(graph_name,label,label_ids,key_name,properties,columns_)
   VALUES ('fan','Site','{1}','id','{id}','{id}');
 INSERT INTO pgadj.edge_model(graph_name,label,type_id,source_label,target_label,property_name,column_name)
@@ -32,6 +32,17 @@ BEGIN
     PERFORM pg_temp.expect(batch=scalar AND cardinality(batch)=1201
        AND batch[1]=2 AND batch[1201]=1202,'Dense and sparse batches match scalar');
     SET LOCAL pgadj.enable_endpoint_batches=on;
+    -- The same graph exercises compact membership and promotion.
+    EXECUTE 'EXPLAIN (ANALYZE,FORMAT JSON) '||q INTO plan;
+    PERFORM pg_temp.expect(jsonb_path_exists(plan::jsonb,
+        '$.** ? (@."Peak visited set bytes" == 4097)'), 'promotion to full bitmap');
+    q:=replace(q,'id:1','id:2');
+    EXECUTE 'EXPLAIN (ANALYZE,FORMAT JSON) '||q INTO plan;
+    EXECUTE q INTO scalar;
+    PERFORM pg_temp.expect(jsonb_path_exists(plan::jsonb,
+        '$.** ? (@."Peak visited set bytes" == 2048)') AND scalar=ARRAY[1,1202]::bigint[],
+        'short traversal uses compact set');
+    q:=replace(q,'id:2','id:1');
     SET LOCAL work_mem='64kB';
     EXECUTE 'EXPLAIN (ANALYZE,FORMAT JSON) '||q INTO plan;
     PERFORM pg_temp.expect(plan::text NOT LIKE '%DistinctEndpointBFS%', 'budget fallback');

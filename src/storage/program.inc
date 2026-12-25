@@ -24,7 +24,9 @@ struct GDatabase {
     int64 last;
     BlockNumber prev_block;
     int vatt,latt;
-    GRoot roots[4096];
+    /* Allocate cache lines in small chunks. Short traversals usually
+     * inspect very few vertex properties, often just the seed. */
+    GRoot *roots[64];
 };
 
 /* Return the unique, non-seed endpoint count. For a projection, pass the
@@ -72,7 +74,9 @@ gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,
     db->info->reach_reuse+=metrics.edges-n;
     pgadj_reach_close(s);
     pfree(s->queue);
-    pfree(s->seen);
+    db->info->visited_bytes=Max(db->info->visited_bytes,s->seen_bytes);
+    if(s->seen) pfree(s->seen);
+    if(s->small) pfree(s->small);
     pfree(s);
     r->stats.key_batches=saved_keys;
     r->stats.project=saved_project;
@@ -125,8 +129,11 @@ gx_root(GDatabase *db,int64 vid)
     Reader *r=&db->r;
     HeapGate *g=&r->vertices;
     Route route={0};
-    GRoot *v=&db->roots[vid%lengthof(db->roots)];
+    GRoot *v,**chunk;
     if(vid<1) GUARD_ERROR("invalid vertex");
+    chunk=&db->roots[(vid/64)%lengthof(db->roots)];
+    if(!*chunk) *chunk=MemoryContextAllocZero(db->owner,64*sizeof(GRoot));
+    v=*chunk+(vid%64);
     if(v->vid==vid) return v;
     g->text_root=&v->root;
     g->inline_prop=r->meta.vertex_attr!=0;

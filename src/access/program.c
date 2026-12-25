@@ -188,6 +188,7 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Rows materialized",materialized);
         STAT("Distinct rows streamed",forwarded);
         STAT("Endpoints counted directly",counted);
+        STAT("Peak visited set bytes",visited_bytes);
         STAT("Stage bytes sampled",peak);
         STAT("Syntax hits",syntax_hits);
         STAT("Pattern plan hits",plan_hits);

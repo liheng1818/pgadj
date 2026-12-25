@@ -1,6 +1,7 @@
 /* V7 reachability semantics on V8 frozen readers. A pull cursor is owned
  * by the executor, never by the per-tuple expression context. */
 #include "reach.h"
+#include "common/hashfn.h"
 typedef struct Reach {
     Reader r;
     Reader *borrowed;  /* Optional pipeline reader, owned by GDatabase. */
@@ -9,6 +10,8 @@ typedef struct Reach {
     uint64 head,end,tail,capacity,maxq;
     uint64 *queue;
     unsigned char *seen;
+    uint64 *small;
+    Size seen_bytes;
     bool active;
     ReachMetrics *metrics;
 } Reach;
@@ -32,13 +35,44 @@ reset_iter(Reader *r,Iter *it,uint64 id,int kind,int dir)
     stream_init(&it->stream,&r->xd,&r->ds,id,&route,kind,dir,&r->stats);
 }
 
+/* For a large VID space, start with an exact open-addressed set. All
+ * accepted VIDs (including the seed) are still in the FIFO, even after
+ * a layer sort. Promote once, before exceeding half the hash capacity. */
+#define REACH_SMALL 256
+static bool
+mark_small(Reach *s,uint64 v)
+{
+    if(s->tail<REACH_SMALL/2){
+        unsigned k=hash_bytes_uint32((uint32)v)&(REACH_SMALL-1);
+        while(s->small[k]){
+            if(s->small[k]==v) return false;
+            k=(k+1)&(REACH_SMALL-1);
+        }
+        s->small[k]=v;
+        return true;
+    }
+    pfree(s->small);
+    s->small=NULL;
+    s->seen_bytes=reach_reader(s)->meta.marker/8+1;
+    s->seen=palloc0(s->seen_bytes);
+    for(uint64 i=0;i<s->tail;i++){
+        uint64 id=s->queue[i];
+        s->seen[id/8]|=1u<<(id%8);
+    }
+    if(s->seen[v/8]&(1u<<(v%8))) return false;
+    s->seen[v/8]|=1u<<(v%8);
+    return true;
+}
+
 static bool
 enqueue(Reach *s,uint64 v)
 {
     unsigned char m=1u<<(v%8);
     if(!v || v>reach_reader(s)->meta.marker) GUARD_ERROR("invalid traversal endpoint");
-    if(s->seen[v/8]&m) return false;
-    s->seen[v/8]|=m;
+    if(likely(s->seen!=NULL)){
+        if(s->seen[v/8]&m) return false;
+        s->seen[v/8]|=m;
+    }else if(!mark_small(s,v)) return false;
     if(s->tail==s->capacity){
         uint64 n=Min(s->maxq,2*s->capacity);
         if(n<=s->capacity)
@@ -66,7 +100,13 @@ start_queue(Reach *s,const int64 *ids,int n)
     if(bytes+sizeof(uint64)>avail)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),errmsg("pgadj: visited set exceeds work_mem")));
     s->maxq=(avail-bytes)/sizeof(uint64);
-    s->seen=palloc0(bytes);
+    if(s->borrowed && bytes>REACH_SMALL*sizeof(uint64)){
+        s->seen_bytes=REACH_SMALL*sizeof(uint64);
+        s->small=palloc0(s->seen_bytes);
+    }else{
+        s->seen_bytes=bytes;
+        s->seen=palloc0(bytes);
+    }
     s->capacity=Min(s->maxq,128);
     s->queue=palloc(s->capacity*sizeof(uint64));
     for(int j=0;j<n;j++){
