@@ -27,19 +27,25 @@ struct GDatabase {
     GRoot roots[4096];
 };
 
-/* Reuse the native layer-at-a-time traversal without reopening the graph
- * or taking a second snapshot. The returned queue starts with the seed.
- * Decline before visiting any arc if even the worst frontier cannot fit. */
-uint64 *
-gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,int *n)
+/* Return the unique, non-seed endpoint count. For a projection, pass the
+ * new FIFO suffix before the next append or layer sort can invalidate it.
+ * The consumer cannot suspend this stream or take another graph snapshot.
+ * A negative result declines the plan before publishing any endpoints. */
+int
+gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,
+             GEndpointSink emit,void *arg)
 {
     Reader *r=&db->r;
-    uint64 marker=r->meta.marker,id,*result;
+    ExpandStats *stats=&db->info->storage;
+    uint64 marker=r->meta.marker,id,before=r->edges.hits+r->stats.checks;
     Size budget=Min((Size)MaxAllocSize,(Size)work_mem*1024);
     Reach *s;
     ReachMetrics metrics={0};
+    LiveMap map={0};
+    bool saved_keys=r->stats.key_batches,saved_project=r->stats.project;
+    int saved_prop=r->prop,n;
     if(marker/8+1>=budget || marker>(budget-marker/8-1)/sizeof(uint64))
-        return NULL;
+        return -1;
     s=palloc0(sizeof(*s));
     s->borrowed=r;
     s->kind=kind;s->dir=dir;s->limit=limit;s->path=1;
@@ -47,18 +53,31 @@ gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,int *n)
     db->last=0;
     r->stats.project=false;
     r->prop=0;
+    r->stats.key_batches=pgadj_endpoint_batches && kind==(coverage(&r->meta)&65535);
     start_queue(s,&vid,1);
-    while(pgadj_reach_next(s,&id)) {}
-    db->info->storage.arcs+=metrics.edges;
-    db->info->storage.ordered+=metrics.ordered;
+    if(pgadj_endpoint_batches){
+        uint64 pos=s->tail;
+        while(reach_fragment(s,&map,stats)){
+            if(emit) emit(arg,s->queue+pos,(int)(s->tail-pos));
+            pos=s->tail;
+        }
+        metrics.edges=r->edges.hits+r->stats.checks-before;
+    }else{
+        while(pgadj_reach_next(s,&id)) if(emit) emit(arg,&id,1);
+    }
+    n=(int)s->tail-1;
+    stats->arcs+=metrics.edges;
+    stats->ordered+=metrics.ordered;
     db->info->reach_visits+=s->head;
-    db->info->reach_reuse+=metrics.edges-metrics.rows;
-    *n=(int)s->tail;
-    result=s->queue;
+    db->info->reach_reuse+=metrics.edges-n;
     pgadj_reach_close(s);
+    pfree(s->queue);
     pfree(s->seen);
     pfree(s);
-    return result;
+    r->stats.key_batches=saved_keys;
+    r->stats.project=saved_project;
+    r->prop=saved_prop;
+    return n;
 }
 
 GDml
@@ -419,16 +438,21 @@ gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
 }
 
 void
-gx_close(GDatabase *db)
+gx_read_stats(GDatabase *db,ExpandStats *s)
 {
     Reader *r=&db->r;
-    ExpandStats *s=&db->info->storage;
     s->routes+=r->stats.node_visits;
     s->dense+=r->stats.dense_visits;
     s->xd+=r->stats.xd_visits;
     s->leaves+=r->stats.leaves;
     s->edge_heap+=r->stats.checks;
-    close_reader(r,"GraphExpandPipeline",NULL);
+}
+
+void
+gx_close(GDatabase *db)
+{
+    gx_read_stats(db,&db->info->storage);
+    close_reader(&db->r,"GraphExpandPipeline",NULL);
 }
 #include "range.inc"
 

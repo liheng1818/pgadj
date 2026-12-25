@@ -242,6 +242,11 @@ bool gx_next(GQuery *q,TupleTableSlot *slot)
     q->info->returned++;
     return true;
 }
+/* EXPLAIN runs before EndCustomScan, while entity reads still own the gate. */
+void gx_explain_stats(GQuery *q,ExpandStats *stats)
+{
+    if(q && q->db) gx_read_stats(q->db,stats);
+}
 void gx_end(GQuery *q)
 {
     if(q->db) gx_close(q->db);

@@ -1,3 +1,24 @@
+typedef struct GEndpointOutput {
+    GQuery *q;
+    GOutput *out;
+    GVertex *dst;
+    bool unique;
+} GEndpointOutput;
+
+static void
+ge_emit(void *arg,const uint64 *ids,int n)
+{
+    GEndpointOutput *e=arg;
+    for(int i=0;i<n;i++){
+        gcheck(e->q);
+        if(!gvertex(e->q,e->dst,ids[i])) continue;
+        /* A single BFS already emits every VID once. Multiple seeds
+         * still need a shared DISTINCT across the per-source sets. */
+        if(e->unique) gready(e->q,e->out,&e->q->env[e->dst->slot]);
+        else gaccept(e->q,e->out);
+    }
+}
+
 /* A distinct, non-source endpoint of a 1..N trail always has a simple
  * shortest witness. Expanding only its first visit therefore preserves
  * the endpoint set. A higher lower bound, a path/edge projection, a
@@ -33,21 +54,12 @@ ge_endpoints(GQuery *q,GOutput *out)
     for(int j=0;j<src->n;j++) if(src->vals[j]->op!=X_CONST) return false;
     seeds=gseeds(q,src,0,&count);
     for(int i=0;i<count;i++){
-        int n=0;
-        uint64 *queue;
+        GEndpointOutput emit={q,out,dst,count==1};
         if(!gvertex(q,src,seeds[i])) continue;
-        queue=gx_endpoints(q->db,seeds[i],r->types[0]->kind,r->dir,r->hi,&n);
-        if(!queue){
+        if(gx_endpoints(q->db,seeds[i],r->types[0]->kind,r->dir,r->hi,ge_emit,&emit)<0){
             pfree(seeds);
             return false;
         }
-        /* Deduplicate across matching sources, never exclude a vertex
-         * merely because it was also a seed in a different expansion. */
-        for(int j=1;j<n;j++){
-            gcheck(q);
-            if(gvertex(q,dst,queue[j])) gaccept(q,out);
-        }
-        pfree(queue);
     }
     if(seeds) pfree(seeds);
     gop(q,"DistinctEndpointBFS");

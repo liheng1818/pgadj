@@ -284,13 +284,13 @@ trail_next(GraphCursor *c,TupleTableSlot *out)
 /* Drain only one stream fragment at a time. New endpoints are already in
  * the frontier FIFO. Emit this suffix before advancing/sorting the layer.
  * No buffer, iterator pointer or projected tuple is stored in the queue. */
-static bool
-batch_next(GraphCursor *c,uint64 *id)
+static inline bool
+reach_fragment(Reach *s,LiveMap *map,ExpandStats *stats)
 {
-    Reach *s=&c->walk;
     Iter *it=&s->it;
-    Reader *r=&s->r;
-    while(c->delivered==s->tail){
+    Reader *r=reach_reader(s);
+    uint64 before=s->tail;
+    while(before==s->tail){
         const Adj *batch;
         unsigned len;
         if(!s->active && !next_source(s)) return false;
@@ -299,25 +299,34 @@ batch_next(GraphCursor *c,uint64 *id)
             s->active=false;
             continue;
         }
-        c->stats->batches++;
+        stats->batches++;
         if(!batch){
             const uint64 *words=it->stream.cursor.words+it->stream.raw_start;
             unsigned td=it->stream.raw_td;
             uint64 prev=0;
-            c->stats->packed+=len;
+            stats->packed+=len;
             for(unsigned j=0;j<len;j++){
-                uint64 v=visible_short_key(it,words+j,td,&prev,&c->map);
+                uint64 v=visible_short_key(it,words+j,td,&prev,map);
                 if(v) enqueue(s,v);
             }
         }else{
             for(unsigned j=0;j<len;j++){
                 const Adj *a=batch+j;
                 if(s->dir==2 && (a->td&1) && it->vid==a->neighbor) continue;
-                if(!edge_visible(&r->edges,&c->map,&a->root)) edge_fetch(it,a);
+                if(!edge_visible(&r->edges,map,&a->root)) edge_fetch(it,a);
                 enqueue(s,a->neighbor);
             }
         }
     }
+    return true;
+}
+
+static bool
+batch_next(GraphCursor *c,uint64 *id)
+{
+    Reach *s=&c->walk;
+    if(c->delivered==s->tail && !reach_fragment(s,&c->map,c->stats))
+        return false;
     *id=s->queue[c->delivered++];
     return true;
 }

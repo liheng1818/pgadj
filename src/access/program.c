@@ -26,6 +26,7 @@
 bool pgadj_correlate=true,pgadj_predicate_cache=true;
 bool pgadj_sorted_routes=true;
 bool pgadj_reach_sets=true;
+bool pgadj_endpoint_batches=true;
 bool pgadj_verify_estimates=false;
 bool pgadj_pattern_search=true,pgadj_plan_cache=true;
 bool pgadj_bidirectional=true,pgadj_factor=true,pgadj_batch_tid=true;
@@ -100,12 +101,15 @@ static void rescan(CustomScanState *node){
     finish(node);ExecScanReScan(&node->ss);
 }
 static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
-    GInfo *s=&((ProgramState *)node)->info;
+    ProgramState *state=(ProgramState *)node;
+    GInfo copy=state->info;
+    GInfo *s=&copy;
     List *meta=((CustomScan *)node->ss.ps.plan)->custom_private;
     ExplainPropertyText("Graph path",intVal(linitial(meta))?"Adaptive":"Forward",es);
     ExplainPropertyText("Graph planner",strVal(lsecond(meta)),es);
     ExplainPropertyText("Execution","C / typed slots / GraphExpand",es);
     if(es->analyze){
+        if(!state->writing) gx_explain_stats(state->q,&s->storage);
         ExplainPropertyText("Operators",s->ops?s->ops:"",es);
         ExplainPropertyText("Graph decisions",s->choices?s->choices:"",es);
 #define STAT(k,v) ExplainPropertyUInteger(k,NULL,s->v,es)
@@ -139,6 +143,9 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Dense routes",storage.dense);
         STAT("Dense leaves",storage.leaves);
         STAT("Edges examined",storage.arcs);
+        STAT("Adjacency batches",storage.batches);
+        STAT("Packed keys",storage.packed);
+        STAT("Ordered frontiers",storage.ordered);
         STAT("Vertex inline",storage.vertex_inline);
         STAT("Vertex heap",storage.vertex_heap);
         STAT("Edge inline",storage.edge_inline);
@@ -314,6 +321,8 @@ pgadj_program_init(void)
                              NULL,&pgadj_predicate_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",
                              NULL,&pgadj_sorted_routes,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_endpoint_batches","Read native BFS adjacency in validated batches.",
+                             NULL,&pgadj_endpoint_batches,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_reach_sets","Use reachability for membership-only collections and distinct endpoints.",
                              NULL,&pgadj_reach_sets,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_batch_tid","Order property reads by vertex heap TID.",
