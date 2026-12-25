@@ -19,4 +19,5 @@ BEGIN
   IF ok IS NOT TRUE THEN RAISE EXCEPTION 'failed: %',scenario; END IF;
 END $$;
 \ir b.sql
+\ir c.sql
 ROLLBACK;

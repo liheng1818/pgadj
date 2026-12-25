@@ -1,10 +1,19 @@
-/* Neither query arguments nor results pass through a JSON representation.
- * Heterogeneous list elements use a typed PostgreSQL composite. */
+/* Materialize only the requested PostgreSQL type at the API boundary. */
 static Datum gout(GV v,Oid type,bool *null)
 {
     Oid elem;
     *null=!v.tag;
     if(*null) return (Datum)0;
+    if(type==JSONBOID) return gx_jsonb(v);
+    if(type==INT4OID && v.tag==GINT)
+        return DirectFunctionCall1(int84,Int64GetDatum(v.i));
+    if(type==INT2OID && v.tag==GINT)
+        return DirectFunctionCall1(int82,Int64GetDatum(v.i));
+    if(type==NUMERICOID && gnum(v))
+        return v.tag==GINT?DirectFunctionCall1(int8_numeric,Int64GetDatum(v.i)):
+                          DirectFunctionCall1(float8_numeric,Float8GetDatum(v.d));
+    if(type==FLOAT4OID && gnum(v))
+        return DirectFunctionCall1(dtof,Float8GetDatum(gdbl(v)));
     if(type==INT8OID && v.tag==GINT) return Int64GetDatum(v.i);
     if(type==FLOAT8OID && gnum(v)) return Float8GetDatum(gdbl(v));
     if(type==BOOLOID && v.tag==GBOOL) return BoolGetDatum(v.i);
@@ -114,7 +123,6 @@ gb_branch(GQuery *q,List *clauses)
     foreach(cell,stages) out=grun(q,lfirst(cell),out);
     return out;
 }
-static void wparams(GQuery *,Jsonb *);
 static void gx_run_write(Datum *,TupleTableSlot *,GInfo *,GQuery *,List *);
 
 static bool gx_mutating(List *clauses)
@@ -145,7 +153,7 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info,bool unified,bool *writin
             gx_run_write(a,NULL,info,q,clauses);
             return q;
         }
-        wparams(q,DatumGetJsonbP(a[2]));
+        gx_params(q,DatumGetJsonbP(a[2]));
     }else{
         gparams(q,a[2],a[3],INT8OID);
         gparams(q,a[4],a[5],TEXTOID);

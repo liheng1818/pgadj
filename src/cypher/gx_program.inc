@@ -186,7 +186,10 @@ static GV gcopy(GV v)
     if(v.tag==GREL){GEdge *e=gxnew(GEdge,1);*e=*v.e;v.e=e;}
     if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH){
         GV dest=glist(v.tag,v.l->n);
-        dest.l->names=v.l->names;
+        if(v.tag==GMAP){
+            dest.l->names=gxnew(char *,dest.l->cap);
+            for(int i=0;i<v.l->n;i++) dest.l->names[i]=pstrdup(v.l->names[i]);
+        }
         for(int i=0;i<v.l->n;i++) gappend(dest.l,gcopy(v.l->v[i]));
         return dest;
     }
@@ -267,6 +270,7 @@ static GV gsubquery(GQuery *,GExpr *);
 static void gfeed(GQuery *,GOutput *,int);
 #include "gx_cache.inc"
 #include "gx_estimate.inc"
+#include "gx_values.inc"
 #include "gx_catalog.inc"
 #include "gx_bind.inc"
 #include "gx_search.inc"

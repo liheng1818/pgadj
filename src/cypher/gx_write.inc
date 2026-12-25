@@ -35,64 +35,6 @@ typedef struct WPlan {
     Relation v,e;
 } WPlan;
 
-static GV wparam(JsonbIterator **it,JsonbIteratorToken token,JsonbValue *v)
-{
-    check_stack_depth();
-    if(token==WJB_BEGIN_OBJECT){
-        GV map=glist(GMAP,v->val.object.nPairs);
-        map.l->names=gxnew(char *,map.l->cap);
-        while((token=JsonbIteratorNext(it,v,false))!=WJB_END_OBJECT){
-            int i=map.l->n;
-            char *key;
-            GV value;
-            gxneed(token==WJB_KEY && i<map.l->cap,"expected map key");
-            key=pnstrdup(v->val.string.val,v->val.string.len);
-            token=JsonbIteratorNext(it,v,false);
-            value=wparam(it,token,v);
-            /* Jsonb uses length-first order, Cypher compares sorted names. */
-            while(i && strcmp(key,map.l->names[i-1])<0){
-                map.l->names[i]=map.l->names[i-1];
-                map.l->v[i]=map.l->v[i-1];
-                i--;
-            }
-            map.l->names[i]=key;map.l->v[i]=value;map.l->n++;
-        }
-        return map;
-    }
-    if(token==WJB_BEGIN_ARRAY){
-        GV a=glist(GLIST,4);
-        while((token=JsonbIteratorNext(it,v,false))!=WJB_END_ARRAY)
-            gappend(a.l,wparam(it,token,v));
-        return a;
-    }
-    gxneed(token==WJB_VALUE || token==WJB_ELEM,"expected scalar or list parameter");
-    if(v->type==jbvNull) return gnull();
-    if(v->type==jbvBool) return gbool(v->val.boolean);
-    if(v->type==jbvString) return gtext(pnstrdup(v->val.string.val,v->val.string.len));
-    if(v->type==jbvNumeric){
-        char *str=DatumGetCString(DirectFunctionCall1(numeric_out,NumericGetDatum(v->val.numeric)));
-        if(strchr(str,'.')) return greal(DatumGetFloat8(DirectFunctionCall1(numeric_float8,NumericGetDatum(v->val.numeric))));
-        return gint(pg_strtoint64(str));
-    }
-    invalid("pgadj: unsupported parameter type");
-    return gnull();
-}
-
-static void wparams(GQuery *q,Jsonb *params)
-{
-    JsonbIterator *it=JsonbIteratorInit(&params->root);
-    JsonbValue v;
-    gxneed(JsonbIteratorNext(&it,&v,false)==WJB_BEGIN_OBJECT,"use a parameter map");
-    while(JsonbIteratorNext(&it,&v,false)==WJB_KEY){
-        int i=q->np++;
-        JsonbIteratorToken token;
-        gxneed(i<GX_SLOTS,"too many write parameters");
-        q->params[i]=pnstrdup(v.val.string.val,v.val.string.len);
-        token=JsonbIteratorNext(&it,&v,false);
-        q->param[i]=wparam(&it,token,&v);
-    }
-}
-
 static GStage *wpass(GQuery *q)
 {
     GStage *s=gxnew(GStage,1);
@@ -654,37 +596,6 @@ static GOutput *wmerge_rows(WPlan *p,WStep *w,GOutput *input)
     return out;
 }
 
-static void wjson(StringInfo out,GV v)
-{
-    check_stack_depth();
-    switch(v.tag){
-        case GNUL:appendStringInfoString(out,"null");break;
-        case GBOOL:appendStringInfoString(out,v.i?"true":"false");break;
-        case GINT:appendStringInfo(out,INT64_FORMAT,v.i);break;
-        case GREAL:appendStringInfo(out,"%.17g",v.d);break;
-        case GSTR:escape_json(out,v.s);break;
-        case GMAP:
-            appendStringInfoChar(out,'{');
-            for(int i=0;i<v.l->n;i++){
-                if(i) appendStringInfoChar(out,',');
-                escape_json(out,v.l->names[i]);
-                appendStringInfoChar(out,':');
-                wjson(out,v.l->v[i]);
-            }
-            appendStringInfoChar(out,'}');
-            break;
-        case GLIST:
-            appendStringInfoChar(out,'[');
-            for(int i=0;i<v.l->n;i++){
-                if(i) appendStringInfoChar(out,',');
-                wjson(out,v.l->v[i]);
-            }
-            appendStringInfoChar(out,']');
-            break;
-        default:invalid("pgadj: RETURN scalar properties or lists");
-    }
-}
-
 #include "gx_write_lock.inc"
 
 static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
@@ -694,7 +605,7 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
     q->tmp=AllocSetContextCreate(q->root,"pgadj write eval",ALLOCSET_DEFAULT_SIZES);
     p->q=q;q->info=info;info->linear=true;
     initStringInfo(&q->ops);initStringInfo(&q->choices);
-    wparams(q,DatumGetJsonbP(args[2]));
+    gx_params(q,DatumGetJsonbP(args[2]));
     gmodel(q,args[0]);
     p->binding=gx_validated_binding(q->db);
     steps=wbind(q,clauses);
@@ -795,7 +706,7 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
         appendStringInfoString(&result,i?",[":"[");
         for(int j=0;j<o->stage->nout;j++){
             if(j) appendStringInfoChar(&result,',');
-            wjson(&result,o->rows[i]->v[j]);
+            gx_json(&result,o->rows[i]->v[j]);
         }
         appendStringInfoChar(&result,']');
     }
