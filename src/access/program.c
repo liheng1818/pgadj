@@ -314,7 +314,7 @@ pgadj_program_init(void)
                              NULL,&pgadj_predicate_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",
                              NULL,&pgadj_sorted_routes,true,PGC_USERSET,0,NULL,NULL,NULL);
-    DefineCustomBoolVariable("pgadj.enable_reach_sets","Share unbounded suffix reachability for membership-only collections.",
+    DefineCustomBoolVariable("pgadj.enable_reach_sets","Use reachability for membership-only collections and distinct endpoints.",
                              NULL,&pgadj_reach_sets,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_batch_tid","Order property reads by vertex heap TID.",
                              NULL,&pgadj_batch_tid,true,PGC_USERSET,0,NULL,NULL,NULL);

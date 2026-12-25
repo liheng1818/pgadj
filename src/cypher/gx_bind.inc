@@ -240,9 +240,20 @@ static GExpr *gbind(GQuery *q,Node *n)
         Node *sub=s->subselect;
         int save=q->ns;
         if(s->subLinkType==ARRAY_SUBLINK) return gbind(q,sub);
-        gxneed(s->subLinkType==EXISTS_SUBLINK && is_ag_node(sub,cypher_sub_pattern),"unsupported subquery");
+        gxneed(s->subLinkType==EXISTS_SUBLINK,"unsupported subquery");
         e=gexpr(X_EXISTS,0);
-        e->sub=gbmatch(q,((cypher_sub_pattern *)sub)->pattern,NULL,false);
+        if(is_ag_node(sub,cypher_sub_pattern))
+            e->sub=gbmatch(q,((cypher_sub_pattern *)sub)->pattern,NULL,false);
+        else{
+            cypher_sub_query *sq=(cypher_sub_query *)sub;
+            cypher_match *m;
+            gxneed(is_ag_node(sub,cypher_sub_query) && sq->kind==CSP_EXISTS &&
+                   list_length(sq->query)==1 && is_ag_node(linitial(sq->query),cypher_match),
+                   "EXISTS requires one MATCH clause");
+            m=linitial(sq->query);
+            gxneed(!m->optional,"optional MATCH in EXISTS is not supported");
+            e->sub=gbmatch(q,m->pattern,m->where,false);
+        }
         q->ns=save;
         return e;
     }

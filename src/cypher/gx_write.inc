@@ -317,8 +317,8 @@ static int wmatch_label(WPlan *p,const char *name,int64 id)
         GLabel *actual=p->newlabels[id-p->startv-1];
         if(!wcontains(l,actual->ids[0]) || (l->filteratt && l!=actual)) return -1;
     }else{
-        GVertex v={.fresh=true,.label=l};
-        if(!gvertex(p->q,&v,id)) return -1;
+        /* A type check must not bind the endpoint into the caller's slot 0. */
+        if(!ge_label(p->q,id,gx_label(p->q->db,id),l)) return -1;
     }
     return l->filteratt?3:l->n==1?2:1;
 }

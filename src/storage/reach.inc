@@ -3,6 +3,7 @@
 #include "reach.h"
 typedef struct Reach {
     Reader r;
+    Reader *borrowed;  /* Optional pipeline reader, owned by GDatabase. */
     Iter it;
     int kind,dir,limit,depth,path;
     uint64 head,end,tail,capacity,maxq;
@@ -11,6 +12,11 @@ typedef struct Reach {
     bool active;
     ReachMetrics *metrics;
 } Reach;
+
+static inline Reader *reach_reader(Reach *s)
+{
+    return s->borrowed ? s->borrowed : &s->r;
+}
 
 static void
 reset_iter(Reader *r,Iter *it,uint64 id,int kind,int dir)
@@ -30,7 +36,7 @@ static bool
 enqueue(Reach *s,uint64 v)
 {
     unsigned char m=1u<<(v%8);
-    if(!v || v>s->r.meta.marker) GUARD_ERROR("invalid traversal endpoint");
+    if(!v || v>reach_reader(s)->meta.marker) GUARD_ERROR("invalid traversal endpoint");
     if(s->seen[v/8]&m) return false;
     s->seen[v/8]|=m;
     if(s->tail==s->capacity){
@@ -56,7 +62,7 @@ start_queue(Reach *s,const int64 *ids,int n)
 {
     Size avail=Min((Size)MaxAllocSize,(Size)work_mem*1024);
     Size bytes;
-    bytes=s->r.meta.marker/8+1;
+    bytes=reach_reader(s)->meta.marker/8+1;
     if(bytes+sizeof(uint64)>avail)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),errmsg("pgadj: visited set exceeds work_mem")));
     s->maxq=(avail-bytes)/sizeof(uint64);
@@ -65,7 +71,7 @@ start_queue(Reach *s,const int64 *ids,int n)
     s->queue=palloc(s->capacity*sizeof(uint64));
     for(int j=0;j<n;j++){
         if(ids[j]<=0) GUARD_ERROR("expected positive VID");
-        if(ids[j]<=s->r.meta.marker) enqueue(s,ids[j]);
+        if(ids[j]<=reach_reader(s)->meta.marker) enqueue(s,ids[j]);
     }
     s->end=s->tail;
     s->metrics->opens++;
@@ -109,7 +115,7 @@ next_source(Reach *s)
         s->end=s->tail;
     }
     CHECK_FOR_INTERRUPTS();
-    reset_iter(&s->r,&s->it,s->queue[s->head++],s->kind,s->dir);
+    reset_iter(reach_reader(s),&s->it,s->queue[s->head++],s->kind,s->dir);
     s->active=true;
     return true;
 }
@@ -126,7 +132,7 @@ pgadj_reach_next(Reach *s,uint64 *out)
                 if(!s->depth) s->metrics->degree++;
                 *out=id;
                 s->metrics->rows++;
-                s->r.stats.rows++;
+                reach_reader(s)->stats.rows++;
                 return true;
             }
             s->active=false;
@@ -138,7 +144,7 @@ void
 pgadj_reach_close(Reach *s)
 {
     stream_free(&s->it.stream);
-    close_reader(&s->r,"reach",NULL);
+    if(!s->borrowed) close_reader(&s->r,"reach",NULL);
 }
 
 PG_FUNCTION_INFO_V1(pgadj_reach8);

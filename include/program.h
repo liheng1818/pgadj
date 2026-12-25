@@ -56,6 +56,7 @@ extern int gx_label(GDatabase *,int64);
 extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
+extern uint64 *gx_endpoints(GDatabase *,int64,int,int,int,int *);
 extern GEdge *gx_expand(GDatabase *,int64,int,int,int,int *);
 typedef struct GArcCursor GArcCursor;
 extern GArcCursor *gx_cursor_open(GDatabase *,int64,int,int,int,int64);

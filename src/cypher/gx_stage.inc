@@ -200,12 +200,13 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_reduce.inc"
 #include "gx_factor.inc"
 #include "gx_reachset.inc"
+#include "gx_endpoints.inc"
 static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
 {
     MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
     MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
     MemoryContext old=MemoryContextSwitchTo(ctx);
-    bool reduced,alternate=false,reach=false;
+    bool reduced,alternate=false,reach=false,endpoints=false;
     uint64 arcs=q->info->storage.arcs,visits=q->info->storage.vertex_heap;
     uint64 estimate=q->info->estimate;
     int phase=q->info->stages+1;
@@ -225,8 +226,10 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     gb_share(s);
     reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
     if(!reduced && !input && s->membership) reach=gr_execute(q,o);
-    if(!reduced && !reach && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
-    if(!reduced && !reach && !alternate){
+    if(!reduced && !reach && !input && pgadj_reach_sets)
+        endpoints=ge_endpoints(q,o);
+    if(!reduced && !reach && !endpoints && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
+    if(!reduced && !reach && !alternate && !endpoints){
         GTidBatch *batch=gb_columns(q,s,input);
         MemoryContextReset(arena);
         for(int i=0;!o->done && i<(input?input->n:1);i++){
@@ -263,7 +266,7 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     MemoryContextSwitchTo(old);
     gf_note(q," route=%s estimate=" UINT64_FORMAT " arcs=" UINT64_FORMAT
             " vertexHeap=" UINT64_FORMAT " output=%d]",
-            reduced?"reduction":reach?"reach-set":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
+            reduced?"reduction":reach?"reach-set":endpoints?"endpoint-bfs":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
             q->info->estimate-estimate,q->info->storage.arcs-arcs,
             q->info->storage.vertex_heap-visits,o->n);
     {

@@ -27,6 +27,40 @@ struct GDatabase {
     GRoot roots[4096];
 };
 
+/* Reuse the native layer-at-a-time traversal without reopening the graph
+ * or taking a second snapshot. The returned queue starts with the seed.
+ * Decline before visiting any arc if even the worst frontier cannot fit. */
+uint64 *
+gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,int *n)
+{
+    Reader *r=&db->r;
+    uint64 marker=r->meta.marker,id,*result;
+    Size budget=Min((Size)MaxAllocSize,(Size)work_mem*1024);
+    Reach *s;
+    ReachMetrics metrics={0};
+    if(marker/8+1>=budget || marker>(budget-marker/8-1)/sizeof(uint64))
+        return NULL;
+    s=palloc0(sizeof(*s));
+    s->borrowed=r;
+    s->kind=kind;s->dir=dir;s->limit=limit;s->path=1;
+    s->metrics=&metrics;
+    db->last=0;
+    r->stats.project=false;
+    r->prop=0;
+    start_queue(s,&vid,1);
+    while(pgadj_reach_next(s,&id)) {}
+    db->info->storage.arcs+=metrics.edges;
+    db->info->storage.ordered+=metrics.ordered;
+    db->info->reach_visits+=s->head;
+    db->info->reach_reuse+=metrics.edges-metrics.rows;
+    *n=(int)s->tail;
+    result=s->queue;
+    pgadj_reach_close(s);
+    pfree(s->seen);
+    pfree(s);
+    return result;
+}
+
 GDml
 gx_validated_binding(GDatabase *db)
 {

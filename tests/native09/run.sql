@@ -12,4 +12,5 @@ END $$;
 \ir d.sql
 \ir e.sql
 \ir f.sql
+\ir g.sql
 ROLLBACK;
