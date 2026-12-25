@@ -1,14 +1,17 @@
 -- A real Dense source, a second hop, parallel edges and a self-loop.
 SAVEPOINT fragments;
-CREATE TABLE hubs(vid bigint PRIMARY KEY,label_id int NOT NULL,id bigint UNIQUE);
+CREATE TABLE hubs(vid bigint PRIMARY KEY,label_id int NOT NULL,id bigint,UNIQUE(id,label_id));
 CREATE TABLE links(eid bigint PRIMARY KEY,src bigint NOT NULL,dst bigint NOT NULL,
                    type_id int NOT NULL,since bigint);
 INSERT INTO hubs SELECT i,1,i FROM generate_series(1,1202) i;
+INSERT INTO hubs VALUES(1203,2,1);
 INSERT INTO links SELECT i,1,i,1,i FROM generate_series(1,1201) i;
 INSERT INTO links VALUES (1202,1,2,1,1),(1203,2,1202,1,1),(1204,1202,1,1,1);
 SELECT pgadj._build('fan','hubs'::regclass,'links'::regclass,NULL,'C32',1,'since',NULL,'{}',32768);
 INSERT INTO pgadj.vertex_model(graph_name,label,label_ids,key_name,properties,columns_)
-  VALUES ('fan','Site','{1}','id','{id}','{id}');
+  VALUES ('fan','Site','{1}','id','{id}','{id}'),
+         ('fan','Other','{2}','id','{id}','{id}'),
+         ('fan','AnySite','{1,2}','id','{id}','{id}');
 INSERT INTO pgadj.edge_model(graph_name,label,type_id,source_label,target_label,property_name,column_name)
   VALUES ('fan','LINK',1,'Site','Site','since','since');
 DO $test$
@@ -56,7 +59,15 @@ BEGIN
     EXECUTE q INTO scalar;
     PERFORM pg_temp.expect(batch=scalar,'fallback retains results');
 END $test$;
+SELECT pg_temp.expect(n=2,'composite label retains both seeds with same business ID')
+FROM pgadj.cypher('fan',$$MATCH (s:AnySite {id:1}) RETURN count(s)$$) AS t(n bigint);
+SELECT pg_temp.expect(n=1,'single label shares only one seed')
+FROM pgadj.cypher('fan',$$MATCH (s:Other {id:1}) RETURN count(s)$$) AS t(n bigint);
+SELECT pg_temp.expect(n=1200,'distinct across overlapping source labels')
+FROM pgadj.cypher('fan',$$MATCH (a:AnySite {id:1})-[:LINK*1..1]->(b) WHERE a<>b
+  RETURN count(DISTINCT b)$$) AS t(n bigint);
 ROLLBACK TO fragments;
+\echo PASS H6 single and composite labels over colliding business keys
 \echo PASS H1 batched Dense and sparse endpoints, visibility and budget fallback
 \echo PASS H3 compact membership and bitmap promotion
 \echo PASS H4 sorted route batches with bounded memory

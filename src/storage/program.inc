@@ -244,6 +244,12 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
         Datum d;
         CHECK_FOR_INTERRUPTS();
         db->info->seed_rows++;
+        /* Keys can overlap across labels. Reject unrelated rows while
+         * the visible tuple is already in hand. Keep gvertex's checks. */
+        if(att && label>0){
+            Datum raw=slot_getattr(slot,db->latt,&null);
+            if(null || DatumGetInt32(raw)!=label) continue;
+        }
         if(text_att){
             Datum raw=slot_getattr(slot,text_att,&null);
             bool same=false;

@@ -277,7 +277,8 @@ static int64 *gseeds(GQuery *q,GVertex *v,int probe,int *n)
         a=geval(q,v->seek[probe]);
         if(!a.tag) return NULL;
         gxneed(a.tag==GINT,"expected integer seed key");
-        return gx_seeds(q->db,v->label->key,a.i,0,n,0,NULL);
+        return gx_seeds(q->db,v->label->key,a.i,
+                        v->label->n==1?v->label->ids[0]:0,n,0,NULL);
     }
     gxneed(v->label->n==1,"unkeyed composite label scan not supported");
     /* A label probe already has a visible heap slot. Test an exact

@@ -38,44 +38,67 @@ static int gextra_column(Oid heap)
     if(att<=0 || get_atttype(heap,att)!=JSONBOID) return 0;
     return att;
 }
+/* Resolve each catalog column once per relation scan. Values are borrowed
+ * from the active slot only. Copy the label IDs and decoded names before
+ * advancing, so no catalog tuple or mapping survives its query snapshot. */
+static inline Datum
+gm_value(Relation r,TupleTableSlot *slot,AttrNumber *att,const char *name,Oid type)
+{
+    bool null;
+    Datum value;
+    if(!*att){
+        *att=field(r,name);
+        require(TupleDescAttr(RelationGetDescr(r),*att-1)->atttypid==type,
+                "pgadj: invalid catalog attribute %s",name);
+    }
+    value=slot_getattr(slot,*att,&null);
+    require(!null,"pgadj: invalid catalog attribute %s",name);
+    return value;
+}
+
 static void gmodel(GQuery *q,Datum graph)
 {
     ExpandSpec spec={0};
     for(int k=0;k<3;k++){
         Relation r=catalog_open(k==0?"registry":k==1?"vertex_model":"edge_model");
         TupleTableSlot *slot=table_slot_create(r,NULL);
+        struct {
+            AttrNumber v,e,generation,label,label_ids,properties,columns_,filter_column;
+            AttrNumber key_name,list_fields,filter_value,column_name,logical_type;
+            AttrNumber type_id,source_label,target_label,property_name;
+        } attrs={0};
         ScanKeyData sk;
         TableScanDesc scan;
         text_key(&sk,r,k?"graph_name":"name",graph);
         scan=table_beginscan(r,GetActiveSnapshot(),1,&sk);
         while(table_scan_getnextslot(scan,ForwardScanDirection,slot)){
-#define FIELD(n,t) read_field(r,slot,n,t)
+#define FIELD(n,t) gm_value(r,slot,&attrs.n,#n,t)
 #define GTEXT(n) TextDatumGetCString(FIELD(n,TEXTOID))
             if(k==0){
-                spec.heap=DatumGetObjectId(FIELD("v",OIDOID));
-                spec.edges=DatumGetObjectId(FIELD("e",OIDOID));
-                spec.generation=DatumGetInt64(FIELD("generation",INT8OID));
+                spec.heap=DatumGetObjectId(FIELD(v,OIDOID));
+                spec.edges=DatumGetObjectId(FIELD(e,OIDOID));
+                spec.generation=DatumGetInt64(FIELD(generation,INT8OID));
                 q->db=gx_open(&spec,q->info);
                 q->graph=spec;
                 q->vertex_props=gextra_column(spec.heap);
                 q->edge_props=gextra_column(spec.edges);
             }else if(k==1){
-                ArrayType *a=DatumGetArrayTypeP(FIELD("label_ids",INT4ARRAYOID));
+                ArrayType *a=DatumGetArrayTypePCopy(FIELD(label_ids,INT4ARRAYOID));
                 int n,m,nlists=0;
-                char **keys=names(DatumGetArrayTypeP(FIELD("properties",TEXTARRAYOID)),&n);
-                char **cols=names(DatumGetArrayTypeP(FIELD("columns_",TEXTARRAYOID)),&m);
-                char *filter=GTEXT("filter_column"),*key=GTEXT("key_name");
-                ArrayType *lists=DatumGetArrayTypeP(FIELD("list_fields",TEXTARRAYOID));
+                char **keys=names(DatumGetArrayTypeP(FIELD(properties,TEXTARRAYOID)),&n);
+                char **cols=names(DatumGetArrayTypeP(FIELD(columns_,TEXTARRAYOID)),&m);
+                char *filter=GTEXT(filter_column),*key=GTEXT(key_name);
+                ArrayType *lists=DatumGetArrayTypeP(FIELD(list_fields,TEXTARRAYOID));
                 char **split=ARR_NDIM(lists)?names(lists,&nlists):NULL;
                 GLabel *l;
                 gxneed(n==m && q->nlabels<GX_SLOTS && ARR_NDIM(a)==1 && !ARR_HASNULL(a),"invalid model");
                 l=&q->labels[q->nlabels++];
-                l->name=GTEXT("label");
+                l->name=GTEXT(label);
                 l->ids=(int *)ARR_DATA_PTR(a);
                 l->n=ARR_DIMS(a)[0];
                 if(*filter){
                     l->filteratt=get_attnum(spec.heap,filter);
-                    l->filter=GTEXT("filter_value");
+                    l->filter=GTEXT(filter_value);
                     gxneed(l->filteratt>0 && get_atttype(spec.heap,l->filteratt)==TEXTOID,"invalid discriminator");
                 }
                 for(int i=0;i<n;i++){
@@ -97,14 +120,14 @@ static void gmodel(GQuery *q,Datum graph)
                 }
             }else{
                 GType *t;
-                char *attr=GTEXT("column_name");
+                char *attr=GTEXT(column_name);
                 gxneed(q->ntypes<GX_SLOTS,"too many types");
                 t=&q->types[q->ntypes++];
-                t->name=GTEXT("logical_type");
-                if(!*t->name) t->name=GTEXT("label");
-                t->kind=DatumGetInt32(FIELD("type_id",INT4OID));
-                t->src=GTEXT("source_label");t->dst=GTEXT("target_label");
-                t->field=GTEXT("property_name");
+                t->name=GTEXT(logical_type);
+                if(!*t->name) t->name=GTEXT(label);
+                t->kind=DatumGetInt32(FIELD(type_id,INT4OID));
+                t->src=GTEXT(source_label);t->dst=GTEXT(target_label);
+                t->field=GTEXT(property_name);
                 if(*attr){
                     t->att=get_attnum(spec.edges,attr);
                     gxneed(t->att>0 && get_atttype(spec.edges,t->att)==INT8OID,"invalid edge property");
