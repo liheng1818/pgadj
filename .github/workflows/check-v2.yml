@@ -23,7 +23,7 @@ jobs:
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /tmp/pgdg.gpg
           sudo install -m 0644 /tmp/pgdg.gpg /usr/share/keyrings/pgdg-bench.gpg
           echo 'deb [signed-by=/usr/share/keyrings/pgdg-bench.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgadj-pgdg.list
-          sudo apt-get -o Dir::Etc::sourcelist="sources.list.d/pgadj-pgdg.list" -o Dir::Etc::sourceparts="-" update
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-server-dev-18
           make -j2 PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config
           sudo make install PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config
