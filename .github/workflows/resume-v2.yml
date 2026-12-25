@@ -1,0 +1,39 @@
+name: Complete remaining SF100 parts
+on:
+  push:
+    branches: [data/ldbc-snb-v2]
+    paths: ['.github/workflows/resume-v2.yml']
+permissions:
+  contents: write
+jobs:
+  resume:
+    if: github.repository == 'liheng1818/pgadj'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        remainder: [3,7,11]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resume incomplete SF100 byte ranges in reverse order
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: benchmarks/ldbc-v2
+        run: |
+          python3 -u - 100 ${{ matrix.remainder }} <<'PY'
+          import sys
+          from pathlib import Path
+          import mirror as m
+          remainder = int(sys.argv[2])
+          pieces = m.pieces
+          def tail(key, size):
+              for index, item in reversed(list(enumerate(pieces(key, size)))):
+                  if index >= 39 and index % 12 == remainder:
+                      yield item
+          m.pieces = tail
+          m.sf = "resume"
+          m.run(0)
+          PY
