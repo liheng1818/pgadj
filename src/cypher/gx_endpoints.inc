@@ -5,8 +5,8 @@ typedef struct GEndpointOutput {
     bool unique;
 } GEndpointOutput;
 
-static void
-ge_emit(void *arg,const uint64 *ids,int n)
+static bool
+ge_emit(void *arg,const uint64 *ids,int n,int depth)
 {
     GEndpointOutput *e=arg;
     for(int i=0;i<n;i++){
@@ -17,6 +17,7 @@ ge_emit(void *arg,const uint64 *ids,int n)
         if(e->unique) gready(e->q,e->out,&e->q->env[e->dst->slot]);
         else gaccept(e->q,e->out);
     }
+    return false;
 }
 
 /* A non-null, unique vertex stream can contribute its cardinality to

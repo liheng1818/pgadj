@@ -16,4 +16,5 @@ END $$;
 \ir h_batch.sql
 \ir h_fusion.sql
 \ir h_mapping.sql
+\ir i_distance.sql
 ROLLBACK;

@@ -217,6 +217,7 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_factor.inc"
 #include "gx_reachset.inc"
 #include "gx_endpoints.inc"
+#include "gx_distances.inc"
 /* Fuse adjacent operators on the bound slots. Keep any order/limit
  * barrier on the producer. Consumers that traverse, evaluate subqueries
  * or invoke arbitrary expressions still run after full materialization. */
@@ -266,6 +267,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     MemoryContextSwitchTo(arena);
     gf_note(q," [#%d input=%d",phase,input?input->n:1);
     reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
+    if(!reduced && input && pgadj_distance_fusion) reach=gi_distances(q,o,input);
     if(!reduced && !input && s->membership) reach=gr_execute(q,o);
     if(!reduced && !reach && !input && pgadj_reach_sets)
         endpoints=ge_endpoints(q,o) || ge_distinct_aggregate(q,o);
@@ -312,7 +314,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     MemoryContextSwitchTo(old);
     gf_note(q," route=%s estimate=" UINT64_FORMAT " arcs=" UINT64_FORMAT
             " vertexHeap=" UINT64_FORMAT " output=%d]",
-            reduced?"reduction":reach?"reach-set":endpoints?"endpoint-bfs":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
+            reduced?"reduction":reach?(input?"distance-set":"reach-set"):endpoints?"endpoint-bfs":alternate?"frontier":o->stream?"limit":q->info->linear?"linear":"forward",
             q->info->estimate-estimate,q->info->storage.arcs-arcs,
             q->info->storage.vertex_heap-visits,o->n);
     {

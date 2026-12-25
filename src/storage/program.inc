@@ -62,12 +62,14 @@ gx_endpoints(GDatabase *db,int64 vid,int kind,int dir,int limit,
     if(pgadj_endpoint_batches){
         uint64 pos=s->tail;
         while(reach_fragment(s,&map,stats)){
-            if(emit) emit(arg,s->queue+pos,(int)(s->tail-pos));
+            if(emit && emit(arg,s->queue+pos,(int)(s->tail-pos),s->depth+1))
+                s->limit=s->depth+1;
             pos=s->tail;
         }
         metrics.edges=r->edges.hits+r->stats.checks-before;
     }else{
-        while(pgadj_reach_next(s,&id)) if(emit) emit(arg,&id,1);
+        while(pgadj_reach_next(s,&id))
+            if(emit && emit(arg,&id,1,s->depth+1)) s->limit=s->depth+1;
     }
     n=(int)s->tail-1;
     stats->arcs+=metrics.edges;

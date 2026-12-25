@@ -20,7 +20,7 @@ typedef struct GInfo {
     uint64 ir_edges,ir_matches,semi_hits,semi_builds,exact_edges,verified;
     bool linear;
     uint64 alternatives,denied,sample_min,sample_max,sample_capped,cache_hits,cache_misses,heap_updates;
-    uint64 pairs,distance_only;
+    uint64 pairs,distance_only,wave_hits,wave_stops;
     uint64 syntax_hits,plan_hits,invalidations,candidates,reorders,budget_skips;
     uint64 tid_windows,tid_keys,tid_bytes,heap_runs,common,factored,products,materialized,peak;
     uint64 pruned_cols,skipped_payloads,seeks,streams,stops;
@@ -60,7 +60,9 @@ extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
 extern bool pgadj_endpoint_batches,pgadj_distinct_fusion;
-typedef void (*GEndpointSink)(void *,const uint64 *,int);
+extern bool pgadj_distance_fusion;
+/* True asks the reader to finish this breadth layer, including ties. */
+typedef bool (*GEndpointSink)(void *,const uint64 *,int,int);
 extern int gx_endpoints(GDatabase *,int64,int,int,int,GEndpointSink,void *);
 extern GEdge *gx_expand(GDatabase *,int64,int,int,int,int *);
 typedef struct GArcCursor GArcCursor;
