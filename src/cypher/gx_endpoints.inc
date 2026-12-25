@@ -65,6 +65,12 @@ ge_endpoints(GQuery *q,GOutput *out)
        r->slot>=0 || r->predicate || !src->fresh || !dst->fresh ||
        !src->seek[0] || src->seek[1] || dst->n || src->anchors) return false;
     key=s->cols[0].expr;test=m->where;
+    /* Both endpoints are bound non-null vertices in this inner MATCH. */
+    if(pgadj_traversal_filters && test && test->op==X_NOT && test->n==1 &&
+       test->a[0]->op==X_OP && gxstr(test->a[0]->name,"=")){
+        GExpr *ne=gexpr(X_OP,2);
+        ne->name="<>";ne->a=test->a[0]->a;test=ne;
+    }
     if(!key || key->op!=X_VAR || key->slot!=dst->slot ||
        !test || test->op!=X_OP || !gxstr(test->name,"<>") || test->n!=2 ||
        test->a[0]->op!=X_VAR || test->a[1]->op!=X_VAR ||

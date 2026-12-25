@@ -80,11 +80,13 @@ typedef struct GVertex {
     GExpr *seek[2],*anchors;
     char *text;
     int textatt;
+    int attempts;
+    int64 *tested; /* signed VID encodes the outcome of a local test */
 } GVertex;
 typedef struct GRel {
     int slot,dir,lo,hi,n;
     bool payload;
-    GExpr *predicate;
+    GExpr *predicate,*edge_test;
     GType **types;
 } GRel;
 struct GPath {
@@ -154,7 +156,7 @@ struct GQuery {
     StringInfoData ops,choices;
     MemoryContext root,tmp,batch;
     struct GBatchEntry *cache;
-    Size space;
+    Size space,binding_bytes;
     uint64 paired_keys,truth_bytes;
     GOutput *out;
     /* Write results are flattened before leaving the writer snapshot. */

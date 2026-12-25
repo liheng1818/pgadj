@@ -34,7 +34,7 @@ static bool gfilter(GQuery *q,GExpr *e)
     return ok;
 }
 
-static bool gvertex(GQuery *q,GVertex *v,int64 id)
+static bool gvertex_test(GQuery *q,GVertex *v,int64 id)
 {
     GV key=gnode(id);
     bool ok=true;
@@ -69,6 +69,36 @@ static bool gvertex(GQuery *q,GVertex *v,int64 id)
     }
     q->env[v->slot]=key;
     return true;
+}
+
+/* Only fresh variables whose constraints depend on this VID alone.
+ * The exact key and per-binding scope prevent alias or collision reuse.
+ * Do not share results between scans, commands or DML substeps. */
+static bool
+gvertex(GQuery *q,GVertex *v,int64 id)
+{
+    const Size bytes=2048*sizeof(int64);
+    if(v->tested){
+        int64 *slot=&v->tested[(uint64)id%2048];
+        bool ok;
+        if(*slot==id || *slot==-id){
+            q->info->binding_hits++;
+            if(*slot<0) return false;
+            q->env[v->slot]=gnode(id);
+            return true;
+        }
+        ok=gvertex_test(q,v,id);
+        *slot=ok?id:-id;
+        return ok;
+    }
+    if(pgadj_traversal_filters && !q->writing && v->fresh &&
+       ((v->label && v->label->filteratt) || v->n) && v->attempts<32 &&
+       ++v->attempts==32 && q->binding_bytes+bytes<=(Size)work_mem*64){
+        for(int i=0;i<v->n;i++) if(v->vals[i]->op!=X_CONST) return gvertex_test(q,v,id);
+        v->tested=MemoryContextAllocZero(q->root,bytes);
+        q->binding_bytes+=bytes;
+    }
+    return gvertex_test(q,v,id);
 }
 
 static int64 other_end(GEdge *e,int64 id){return id==e->src?e->dst:e->src;}
@@ -125,6 +155,10 @@ static void gsegment(GWalk *w,int pi,int seg,int depth,int64 from,GUsed *used,GU
             if(prev) continue;
             gxneed(depth<GX_DEPTH,"path exceeds execution depth guard");
             if(r->slot>=0) q->env[r->slot]=(GV){.tag=GREL,.e=e};
+            if(r->edge_test && !gfilter(q,r->edge_test)){
+                q->info->edge_rejects++;
+                continue;
+            }
             gsegment(w,pi,seg,depth+1,u.dst,&u,base);
         }
         if(cursor) gx_cursor_close(cursor);

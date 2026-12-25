@@ -79,6 +79,31 @@ static void gd_match(GQuery *q,GMatch *m)
         }
     }
 }
+/* A fixed relationship can reject a row before either endpoint
+ * property access or a subsequent expansion. Only deterministic, mapped
+ * integer comparisons are safe here. Keep the original WHERE as a recheck. */
+static void
+gd_edge_tests(GQuery *q,GMatch *m)
+{
+    GExpr *w=m->where;
+    if(!w || w->op!=X_OP || w->n!=2 || m->optional || m->unwind ||
+       !(gxstr(w->name,"<") || gxstr(w->name,"<=") || gxstr(w->name,">") ||
+         gxstr(w->name,">=") || gxstr(w->name,"=") || gxstr(w->name,"<>"))) return;
+    for(int j=0;j<m->n;j++){
+        GPath *p=m->p+j;
+        GRel *r=p->r;
+        if(p->shortest || p->n!=1 || r->slot<0 || r->lo!=1 || r->hi!=1 || !r->payload) continue;
+        for(int k=0;k<2;k++){
+            GExpr *x=w->a[k],*c=w->a[1-k];
+            bool mapped=true;
+            if(c->op!=X_CONST || c->constant.tag!=GINT || x->op!=X_PROP ||
+               x->a[0]->op!=X_VAR || x->a[0]->slot!=r->slot) continue;
+            for(int t=0;t<r->n;t++)
+                if(!r->types[t]->att || !gxstr(x->name,r->types[t]->field)) mapped=false;
+            if(mapped){r->edge_test=w;gop(q,"EdgePropertyFilter");}
+        }
+    }
+}
 static void gd_plan(GQuery *q,List *stages)
 {
     for(int k=list_length(stages)-1;k>=0;k--){
@@ -105,6 +130,7 @@ static void gd_plan(GQuery *q,List *stages)
         for(int i=s->nm-1;i>=0;i--){
             gd_match(q,s->m[i]);
             gp_order(q,s->m[i]);
+            if(!q->writing && pgadj_traversal_filters) gd_edge_tests(q,s->m[i]);
         }
     }
 }

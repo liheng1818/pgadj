@@ -17,4 +17,5 @@ END $$;
 \ir h_fusion.sql
 \ir h_mapping.sql
 \ir i_distance.sql
+\ir i_filter.sql
 ROLLBACK;
