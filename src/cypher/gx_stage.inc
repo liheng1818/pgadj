@@ -168,7 +168,10 @@ static void gaccept(GQuery *q,GOutput *o)
     }
     for(int i=0;i<s->n;i++){
         GColumn *c=s->cols+i;
-        if(c->share){v[i]=v[c->share-1];q->info->common++;}
+        if(c->late){
+            v[i]=q->env[c->expr->a[0]->slot];
+            q->info->deferred++;
+        }else if(c->share){v[i]=v[c->share-1];q->info->common++;}
         else if(c->window) v[i]=c->window[q->offset];
         else if(c->agg==AG_DERIVED) v[i]=gnull();
         else if(!c->agg) v[i]=geval(q,c->expr);
@@ -218,6 +221,7 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_reachset.inc"
 #include "gx_endpoints.inc"
 #include "gx_distances.inc"
+#include "gx_late.inc"
 /* Fuse adjacent operators on the bound slots. Keep any order/limit
  * barrier on the producer. Consumers that traverse, evaluate subqueries
  * or invoke arbitrary expressions still run after full materialization. */
@@ -259,6 +263,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     q->batch=AllocSetContextCreate(ctx,"pgadj adjacency batch",ALLOCSET_DEFAULT_SIZES);
     q->cache=NULL;q->paired_keys=q->truth_bytes=0;
     o->multi=input && input->n>1;
+    if(pgadj_late_topk && !q->writing) gi_late_plan(q,s);
     if(sink){
         o->sink=goutput(ctx,sink);
         if(s->n==1) o->sink->unique_slot=s->cols[0].slot+1;
@@ -311,6 +316,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
         o->n-=drop;
         memmove(o->rows,o->rows+drop,o->n*sizeof(GRow *));
     }
+    if(s->late) gi_late_resolve(q,o);
     MemoryContextSwitchTo(old);
     gf_note(q," route=%s estimate=" UINT64_FORMAT " arcs=" UINT64_FORMAT
             " vertexHeap=" UINT64_FORMAT " output=%d]",

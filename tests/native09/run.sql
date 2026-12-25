@@ -19,4 +19,5 @@ END $$;
 \ir i_distance.sql
 \ir i_filter.sql
 \ir i_reverse.sql
+\ir i_late.sql
 ROLLBACK;

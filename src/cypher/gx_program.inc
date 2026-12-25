@@ -108,13 +108,14 @@ struct GMatch {
 typedef struct GColumn {
     char *name;
     int slot,agg,share;
+    bool late;
     GV *window;
     GExpr *expr;
 } GColumn;
 struct GStage {
     GExpr *leading;
     int nm,n,nout,nsort,limit,skip;
-    bool distinct,aggregate,membership;
+    bool distinct,aggregate,membership,late;
     GMatch **m;
     GExpr *where,**sort;
     GColumn *cols;
