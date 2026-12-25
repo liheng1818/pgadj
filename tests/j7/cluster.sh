@@ -45,7 +45,7 @@ if [[ "$mode" == init || "$mode" == restart ]];then
  test ! -e "$PGDATA/postmaster.pid"
 
  cp ../../build/pgadj.so "$lib/"
- cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql "$ext/"
+ cp ../../pgadj.control ../../sql/pgadj--0.9.0.sql "$ext/"
  taskset -c 0,1 "$bin/pg_ctl" -w -D "$PGDATA" -l "$root/build/server.log" start
 fi
 if [[ "$mode" == init ]];then python3 -B -u load_core.py;elif [[ "$mode" != restart ]];then python3 -B -u "$@";fi

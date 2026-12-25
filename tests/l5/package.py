@@ -22,6 +22,8 @@ groups = [
     "Makefile",
     "pgadj.control",
     "tests/release",
+    "tests/native09",
+    "docs/0.9.md",
     "docs/cypher-api.md",
     "tests/build.sh",
     "tests/i",

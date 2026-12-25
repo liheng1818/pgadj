@@ -37,9 +37,11 @@ for part in lib share;do
 done
 test ! -e "$lib/pgadj.so" && test ! -e "$lib/prior.so" || exit 1
 cp "${K_SMALL_LIB:-../../../build/pgadj.so}" "$lib/pgadj.so"
-test ! -e "$ext/pgadj.control" && test ! -e "$ext/pgadj--0.8.0.sql" || exit 1
 base=${L_EXTENSION_ROOT:-../../..}
-cp "$base/pgadj.control" "$base/sql/pgadj--0.8.0.sql" "$ext/"
+version=$(awk -F"'" '/^default_version/ {print $2}' "$base/pgadj.control")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+test ! -e "$ext/pgadj.control" && test ! -e "$ext/pgadj--$version.sql" || exit 1
+cp "$base/pgadj.control" "$base/sql/pgadj--$version.sql" "$ext/"
 "$bin/postgres" --version
 "$bin/initdb" --wal-segsize=1 --no-locale --encoding=UTF8 -A trust -D "$PGDATA" > "$PGHOST/init.log"
 cat >> "$PGDATA/postgresql.conf" <<CONF

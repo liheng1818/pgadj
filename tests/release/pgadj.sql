@@ -7,10 +7,11 @@ LOAD 'pgadj';
 -- No secondary extension or PL/Python may be required by these entry points.
 DO $$
 BEGIN
-  IF EXISTS (SELECT FROM pg_extension WHERE extname IN ('pgadj_cypher', 'plpython3u', 'age'))
+  IF (SELECT extversion FROM pg_extension WHERE extname='pgadj') IS DISTINCT FROM '0.9.0'
+     OR EXISTS (SELECT FROM pg_extension WHERE extname IN ('pgadj_cypher', 'plpython3u', 'age'))
      OR (SELECT count(*) FROM pg_proc p JOIN pg_language l ON p.prolang=l.oid
          WHERE p.pronamespace='pgadj'::regnamespace AND l.lanname='c'
-         AND p.proname IN ('cypher_native','cypher_write')) <> 4 THEN
+         AND p.proname IN ('cypher','cypher_native','cypher_write')) <> 5 THEN
     RAISE EXCEPTION 'expected only the native pgadj entry points';
   END IF;
 END $$;

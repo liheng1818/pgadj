@@ -1,5 +1,5 @@
 comment = 'Native Cypher and adjacency indexes on PostgreSQL 18 vertex and edge heaps'
-default_version = '0.8.0'
+default_version = '0.9.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false
 superuser = true

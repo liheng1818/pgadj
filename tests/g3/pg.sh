@@ -26,7 +26,7 @@ cp -a --reflink=auto "$PG18_PREFIX/share/postgresql/18/." "$PGHOST/usr/share/pos
 cp build/{pgadj,g1base,g2base}.so "$lib/"
 sed 's@libdir/pgadj@libdir/g2base@g' build/two/pgadj.control > "$ext/prior.control"
 cp build/two/sql/pgadj--0.8.0.sql "$ext/prior--0.8.0.sql"
-cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql "$ext/"
+cp ../../pgadj.control ../../sql/pgadj--0.9.0.sql "$ext/"
 "$bin/postgres" --version
 "$bin/initdb" --no-locale --encoding=UTF8 -A trust -D "$PGDATA" > "$PGHOST/init.log"
 cat >> "$PGDATA/postgresql.conf" <<CONF

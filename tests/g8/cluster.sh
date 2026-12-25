@@ -35,8 +35,8 @@ for part in lib share;do
 done
 test ! -e "$lib/pgadj.so" && test ! -e "$lib/prior.so" || exit 1
 cp ../../build/pgadj.so "$lib/"
-test ! -e "$ext/pgadj.control" && test ! -e "$ext/pgadj--0.8.0.sql" || exit 1
-cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql "$ext/"
+test ! -e "$ext/pgadj.control" && test ! -e "$ext/pgadj--0.9.0.sql" || exit 1
+cp ../../pgadj.control ../../sql/pgadj--0.9.0.sql "$ext/"
 if [[ "$mode" != [ABC] ]];then
     sha256sum -c results/libraries.txt
     test ! -e "$lib/pgadj7.so" && test ! -e "$ext/pgadj--g7.sql" || exit 1

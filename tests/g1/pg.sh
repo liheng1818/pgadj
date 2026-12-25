@@ -25,7 +25,7 @@ mkdir -p "$lib" "$ext"
 cp -a --reflink=auto "$PG18_PREFIX/lib/postgresql/18/." "$PGHOST/usr/lib/postgresql/18/"
 cp -a --reflink=auto "$PG18_PREFIX/share/postgresql/18/." "$PGHOST/usr/share/postgresql/18/"
 cp build/pgadj.so "$lib/"
-cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql "$ext/"
+cp ../../pgadj.control ../../sql/pgadj--0.9.0.sql "$ext/"
 "$bin/postgres" --version
 "$bin/initdb" --no-locale --encoding=UTF8 -A trust -D "$PGDATA" > "$PGHOST/init.log"
 cat >> "$PGDATA/postgresql.conf" <<CONF

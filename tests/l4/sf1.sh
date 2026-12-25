@@ -12,7 +12,6 @@ sed 's@cd "$(dirname "$0")"@cd "$(dirname "$0")/.."@;s@PYTHONPATH=$PWD/../i@PYTH
 sed -i "s@exec taskset -c 0,1 bash cluster.sh@exec taskset -c 0,1 bash build/cluster.sh@" build/cluster.sh
 if [[ -n ${L_EXTENSION_ROOT:-} ]]; then
     : "${K_RECHECK_LIB:?set K_RECHECK_LIB to the matching pgadj.so}"
-    sed -i 's@cp ../../pgadj.control ../../sql/pgadj--0.8.0.sql@cp "$L_EXTENSION_ROOT/pgadj.control" "$L_EXTENSION_ROOT/sql/pgadj--0.8.0.sql"@' build/cluster.sh
 fi
 bash build/cluster.sh init 2>&1 |tee build/newload.log
 bash build/cluster.sh ../i/verify_input.py |tee results/source.log
