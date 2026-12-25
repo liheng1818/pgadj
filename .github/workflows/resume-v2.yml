@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        remainder: [3,7,11]
+        remainder: [11]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -25,13 +25,12 @@ jobs:
         run: |
           python3 -u - 100 ${{ matrix.remainder }} <<'PY'
           import sys
-          from pathlib import Path
           import mirror as m
           remainder = int(sys.argv[2])
           pieces = m.pieces
           def tail(key, size):
               for index, item in reversed(list(enumerate(pieces(key, size)))):
-                  if index >= 39 and index % 12 == remainder:
+                  if index % 12 == remainder:
                       yield item
           m.pieces = tail
           m.sf = "resume"
