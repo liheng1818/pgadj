@@ -272,6 +272,7 @@ set_ref(char *p,GraphRef r)
 }
 
 #include "version.inc"
+#include "locator.inc"
 
 static bool
 decode(Page p,Address a,int layout,Record *rec,Route *route,Stats *project)
@@ -285,9 +286,9 @@ decode(Page p,Address a,int layout,Record *rec,Route *route,Stats *project)
         return false;
     }
     memcpy(&rec->root,r,6);
-    check_tid(&rec->root);
+    { ItemPointerData plain=untag(rec->root);check_tid(&plain); }
     memcpy(&rec->label,r+6,2);
-    if(!rec->label || (!header(p)->vertex_attr && memcmp(r+8,zero,8))) GUARD_ERROR("invalid label or version reference");
+    if(!rec->label || (!invalidated(rec->root) && !header(p)->vertex_attr && memcmp(r+8,zero,8))) GUARD_ERROR("invalid label or version reference");
     /* stream_init initializes counters; never read beyond n.
      * Decode into caller storage instead of zeroing and copying 128 B. */
     route->n=0;
@@ -556,6 +557,7 @@ graph_build_nodes(Relation t,Relation i,IndexInfo *info,Oid node,int64 graph,int
     if(role==EDGE_BIND && extra[0]){
         ctx.extra=extra;
         ctx.gate.heap=table_open(vertex,AccessShareLock);
+        ctx.gate.blocks=RelationGetNumberOfBlocks(ctx.gate.heap);
     }
     if(role==VERTEX_BIND) allocate_nodes(&ctx);
     else{
@@ -643,7 +645,7 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     GraphHeader meta;
     Buffer b;
     Record rec;
-    bool found;
+    bool found,dirty;
     ItemPointerData visible;
     unsigned i;
     StringInfoData s;
@@ -672,6 +674,14 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
         found=decode(k_view(b,a,vid,&scratch),a,layout,&rec,&rec.route,NULL);
     }
     UnlockReleaseBuffer(b);
+    dirty=found && invalidated(rec.root);
+    if(dirty){
+        Relation heap=table_open(vertex,AccessShareLock);
+        HeapGate gate={.heap=heap,.blocks=RelationGetNumberOfBlocks(heap),.node=r};
+        rec.root=resolve_candidate(&gate,rec.root,vid,rec.label);
+        locator_close(&gate);
+        table_close(heap,NoLock);
+    }
     relation_close(r,NoLock);
     if(found) edges=route_read(&sparse,&ds,vid,&rec.route,type,dir,&n);
     relation_close(ds.r,NoLock);
@@ -687,6 +697,7 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     appendStringInfo(&s,"{\"vid\":" INT64_FORMAT ",\"block\":%u,\"slot\":%u,\"offset\":%u,\"label_id\":%u",
                      vid,a.blk,a.slot,a.off,rec.label);
     append_tids(&s,&rec.root,&visible);
+    appendStringInfo(&s,",\"cover_invalid\":%s",dirty?"true":"false");
     appendStringInfo(&s,",\"rxd\":[%u,%u,%u],\"dense\":[%u,%u,%u],"
                      "\"slot_bytes\":%u,\"used\":%u,\"groups\":%u,\"dense_groups\":%u,\"edges\":[",
                      rec.route.xd.block,rec.route.xd.slot,rec.route.xd.gen,
@@ -792,28 +803,7 @@ vertex_keys(HeapGate *gate)
 TupleTableSlot *
 fetch_vertex_slot(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
 {
-    bool again=false,dead=false,isnull;
-    Datum v;
-    if(!gate->vscan){
-        /* A visibility miss can occur inside a nested MATCH, even on an
-         * untouched VID that shares a heap page with a new tuple.  The
-         * handle and slot must survive stream/aggregate arena resets. */
-        MemoryContext old=CurrentMemoryContext;
-        if(gate->fetch_owner) MemoryContextSwitchTo(gate->fetch_owner);
-        vertex_keys(gate);
-        gate->vscan=table_index_fetch_begin(gate->heap);
-        gate->vslot=table_slot_create(gate->heap,NULL);
-        MemoryContextSwitchTo(old);
-        gate->fetch_inits++;
-    }
-    table_index_fetch_reset(gate->vscan);
-    if(!table_index_fetch_tuple(gate->vscan,&root,GetActiveSnapshot(),gate->vslot,&again,&dead) ||
-       again || dead)
-        GUARD_ERROR("frozen graph root is not uniquely visible");
-    v=slot_getattr(gate->vslot,gate->vid_att,&isnull);
-    if(isnull || DatumGetInt64(v)!=vid) GUARD_ERROR("root points to a different heap key");
-    v=slot_getattr(gate->vslot,gate->label_att,&isnull);
-    if(isnull || DatumGetInt32(v)!=label) GUARD_ERROR("root points to a different heap key");
+    (void)resolve_candidate(gate,root,vid,label);
     return gate->vslot;
 }
 
@@ -842,6 +832,15 @@ copy_hot(Page p,Address a,VertexValue *dst)
 static inline void
 visit_vertex(HeapGate *gate,ItemPointerData root,uint64 id,uint16 label,VertexValue *dst)
 {
+    if(invalidated(root)){
+        /* Existence/label/adjacency come from the snapshot topology.
+         * A topology-only walk never follows a property history link. */
+        if(gate->project_att){
+            gate->fetches++;
+            fetch_vertex(gate,root,id,label,dst);
+        }
+        return;
+    }
     if(gate->project_att && !gate->inline_prop){
         if(ItemPointerGetBlockNumber(&root)>=gate->blocks) GUARD_ERROR("root outside heap");
         gate->fetches++;
@@ -875,11 +874,11 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
         VertexRoot *dst=gate->text_root;
         dst->tid=rec.root;
         dst->label=rec.label;
-        if(route->xd.block)
+        if(route->xd.block && !invalidated(rec.root))
             memcpy(dst->tail,(char *)view+a.off+X1_BYTES,48);
         else s16(dst->tail,0);
     }
-    if(found && gate->inline_prop) copy_hot(view,a,&gate->current);
+    if(found && gate->inline_prop && !invalidated(rec.root)) copy_hot(view,a,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
     if(!gate->text_root)
@@ -992,10 +991,10 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
                     VertexRoot *dstrow=&gate->layer_roots[base+j-1];
                     dstrow->tid=rec.root;
                     dstrow->label=rec.label;
-                    if(dest->xd.block) memcpy(dstrow->tail,(char *)view+a.off+X1_BYTES,48);
+                    if(dest->xd.block && !invalidated(rec.root)) memcpy(dstrow->tail,(char *)view+a.off+X1_BYTES,48);
                     else s16(dstrow->tail,0);
                 }
-                if(gate->inline_prop) copy_hot(view,a,&gate->layer_values[keys[count].pos]);
+                if(gate->inline_prop && !invalidated(rec.root)) copy_hot(view,a,&gate->layer_values[keys[count].pos]);
                 keys[count++].id=id;
             }
             UnlockReleaseBuffer(b);
@@ -1020,4 +1019,5 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
     return true;
 }
 
+#include "refresh.inc"
 #include "mutation.inc"

@@ -1,8 +1,5 @@
-/* A monotone bit in the spare NODE tail means that a version may exist.
- * It is a hint only. Failed transactions can leave a bit set. Membership,
- * root, inline values, and the two immutable route refs come from the SAME
- * snapshot as the visible heap row. Unmarked VIDs keep direct addressing.
- * Hash probes recheck both keys, including hash collisions and other graphs. */
+/* The monotone bit refers ONLY to changes in membership/routing.
+ * Property changes do not create images in this auxiliary table. */
 #include "executor/spi.h"
 #include "access/genam.h"
 #include "catalog/namespace.h"
@@ -18,12 +15,26 @@ static void
 apply_image(Page p,Address a,const char *data,int len)
 {
     unsigned width=layouts[header(p)->flags].node_width;
-    if(len!=(int)width+1 || ((unsigned char)data[0])>2) GUARD_ERROR("malformed slot image");
-    memcpy(p+a.off,data+1,width);
-    if(data[0]) OCTET(p,MAP_POS,a)|=OBIT(a);
-    else OCTET(p,MAP_POS,a)&=~OBIT(a);
-    if(data[0]==2) OCTET(p,NULL_POS,a)|=OBIT(a);
-    else OCTET(p,NULL_POS,a)&=~OBIT(a);
+    char *r=p+a.off;
+    bool was_xd=get_ref(r+16).block!=0;
+    if(len==2 && !g16(data)){
+        memset(r,0,width);
+        OCTET(p,MAP_POS,a)&=~OBIT(a);
+        return;
+    }
+    if((len!=18 && len!=(int)width-14) || !g16(data))
+        GUARD_ERROR("malformed topology image");
+    /* Keep the independently published candidate and coverage. Never
+     * interpret an old inline adjacency as a new text property tail. */
+    s16(r+6,g16(data));
+    memcpy(r+16,data+2,16);
+    if(len==18){
+        if(!was_xd || !get_ref(r+16).block) memset(r+32,0,width-32);
+    }else{
+        if(get_ref(r+16).block) GUARD_ERROR("unexpected topology payload");
+        memcpy(r+32,data+18,width-32);
+    }
+    OCTET(p,MAP_POS,a)|=OBIT(a);
 }
 
 static void
@@ -54,15 +65,25 @@ k_version(Page p,Address a,int64 id)
     table_close(tab,AccessShareLock);
 }
 /* Caller holds a pin and shared content lock. Never acquire catalog or
- * heap locks with the NODE content lock held. Original bytes are immutable. */
+ * heap locks with the NODE content lock held. All slot bytes are copied under the lock. */
 static inline Page
 k_view(Buffer b,Address a,int64 id,PGAlignedBlock *scratch)
 {
     Page p=BufferGetPage(b);
-    if(!(OCTET(p,CHANGED_POS,a)&OBIT(a))) return p;
+    if(!(OCTET(p,CHANGED_POS,a)&OBIT(a))){
+        if((OCTET(p,MAP_POS,a)&OBIT(a)) || !g16(p+a.off+4)) return p;
+        /* A reserved VID may have an unpublished candidate after an
+         * INSERT abort or between candidate and membership publication. */
+        if(!(g16(p+a.off+4)&PGADJ_DIRTY)) return p;
+        memcpy(scratch->data,p,BLCKSZ);
+        memset(scratch->data+a.off,0,layouts[header(p)->flags].node_width);
+        return scratch->data;
+    }
     memcpy(scratch->data,p,BLCKSZ);
     LockBuffer(b,BUFFER_LOCK_UNLOCK);
     k_version(scratch->data,a,id);
+    if(!(OCTET(scratch->data,MAP_POS,a)&OBIT(a)))
+        memset(scratch->data+a.off,0,layouts[header(scratch->data)->flags].node_width);
     LockBuffer(b,BUFFER_LOCK_SHARE);
     return scratch->data;
 }

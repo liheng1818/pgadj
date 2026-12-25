@@ -1,0 +1,277 @@
+/* L: the binding index already belongs to the vertex heap. Its data pages
+ * keep only prior roots and a VID (for recheck and VACUUM). No XIDs, property
+ * values, route copies or user-defined visibility rules. A WAL-logged append
+ * precedes publication of the tagged candidate in NODE. An aborted publication
+ * is safe: table AM tests each candidate against the caller's snapshot.
+ * Record numbers are 1-based, never recycled within one graph generation. */
+#include "access/visibilitymap.h"
+#include "utils/snapmgr.h"
+typedef struct LocatorMeta {
+    uint64 entries;
+    uint64 swept;
+    Oid peer;
+    uint32 magic;
+} LocatorMeta;
+typedef struct Locator {
+    uint64 vid, prev;
+    ItemPointerData tid;
+    uint16 pad;
+} Locator;
+#define LOC_MAGIC 0x4c303831U
+#define LOC_CAP ((BLCKSZ-GRAPH_HEADER_BYTES)/sizeof(Locator))
+#define LOC_META(p) ((Locator *)((char *)(p)+GRAPH_HEADER_BYTES))
+#define LOC_INFO(p) ((LocatorMeta *)((char *)(p)+GRAPH_HEADER_BYTES+sizeof(GraphLayout)))
+StaticAssertDecl(sizeof(Locator)==24,"TID log entry");
+static void
+link_peer(Relation r,Oid peer)
+{
+    Buffer buf=ReadBuffer(r,0);
+    GenericXLogState *wal=GenericXLogStart(r);
+    Page p;
+    LockBuffer(buf,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,buf,0);
+    *LOC_INFO(p)=(LocatorMeta){.peer=peer,.magic=LOC_MAGIC};
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(buf);
+}
+void
+pgadj_link_vertex(Relation vi,Oid nodeid)
+{
+    Relation node=open_part(nodeid,NODE,RowExclusiveLock);
+    link_peer(vi,nodeid);
+    link_peer(node,RelationGetRelid(vi));
+    relation_close(node,NoLock);
+}
+static LocatorMeta
+locator_meta(Relation r)
+{
+    Buffer b=ReadBuffer(r,0);
+    LocatorMeta m;
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    m=*LOC_INFO(BufferGetPage(b));
+    UnlockReleaseBuffer(b);
+    if(m.magic!=LOC_MAGIC || !OidIsValid(m.peer) || m.swept>m.entries ||
+       m.entries>(uint64)MaxBlockNumber*LOC_CAP) GUARD_ERROR("invalid vertex binding descriptor");
+    return m;
+}
+bool
+pgadj_tid_log_valid(Relation vi,const GraphHeader *h)
+{
+    Buffer b=ReadBuffer(vi,0);
+    Page p;
+    uint64 pages,physical;
+    bool ok;
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    p=BufferGetPage(b);
+    pages=(LOC_INFO(p)->entries+LOC_CAP-1)/LOC_CAP;
+    physical=RelationGetNumberOfBlocks(vi)-1;
+    ok=LOC_INFO(p)->magic==LOC_MAGIC && LOC_INFO(p)->swept<=LOC_INFO(p)->entries &&
+       header(p)->generation==h->generation && pages<=MaxBlockNumber &&
+       physical>=pages && physical<=pages+1;
+    if(ok && physical>pages){
+        Buffer tail=ReadBuffer(vi,physical);
+        LockBuffer(tail,BUFFER_LOCK_SHARE);
+        ok=PageIsNew(BufferGetPage(tail));
+        UnlockReleaseBuffer(tail);
+    }
+    UnlockReleaseBuffer(b);
+    return ok;
+}
+static void
+check_locator(Page page,Relation vi,BlockNumber blk,uint64 gen)
+{
+    GraphHeader *h=header(page);
+    if(PageIsNew(page) || PageGetPageSize(page)!=BLCKSZ || h->magic!=GRAPH_MAGIC ||
+       h->kind!=TID_LOG_PAGE || h->role!=VERTEX_BIND || h->generation!=gen ||
+       h->block!=blk || h->count>LOC_CAP || h->self!=RelationGetRelid(vi) ||
+       h->fileno!=vi->rd_locator.relNumber) GUARD_ERROR("wrong TID history page");
+}
+static uint64
+append_locator(Relation vi,uint64 gen,Locator entry)
+{
+    Buffer m=ReadBuffer(vi,0),b;
+    BlockNumber blk;
+    uint64 pos;
+    unsigned off;
+    GenericXLogState *wal=GenericXLogStart(vi);
+    Page meta,p;
+    LockBuffer(m,BUFFER_LOCK_EXCLUSIVE);
+    meta=GenericXLogRegisterBuffer(wal,m,0);
+    pos=LOC_INFO(meta)->entries;
+    if(LOC_INFO(meta)->magic!=LOC_MAGIC || header(meta)->generation!=gen ||
+       pos>=(uint64)MaxBlockNumber*LOC_CAP || entry.prev>pos)
+        GUARD_ERROR("bad TID history sequence");
+    blk=1+pos/LOC_CAP;off=pos%LOC_CAP;
+    b=ReadBuffer(vi,!off && RelationGetNumberOfBlocks(vi)==blk ? P_NEW : blk);
+    LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+    if(BufferGetBlockNumber(b)!=blk) GUARD_ERROR("unexpected TID history page");
+    p=GenericXLogRegisterBuffer(wal,b,off?0:GENERIC_XLOG_FULL_IMAGE);
+    if(!off){
+        if(!PageIsNew(BufferGetPage(b))) GUARD_ERROR("nonempty TID history tail");
+        PageInit(p,BLCKSZ,0);
+        ((PageHeader)p)->pd_lower=BLCKSZ;
+        *header(p)=*header(meta);
+        header(p)->kind=TID_LOG_PAGE;header(p)->count=0;header(p)->block=blk;
+    }else check_locator(p,vi,blk,gen);
+    if(header(p)->count!=off) GUARD_ERROR("TID history gap");
+    LOC_META(p)[off]=entry;
+    header(p)->count++;
+    LOC_INFO(meta)->entries=pos+1;
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+    UnlockReleaseBuffer(m);
+    return pos+1;
+}
+static Locator
+old_locator(Relation vi,uint64 gen,uint64 pos)
+{
+    BlockNumber blk;
+    unsigned off;
+    Buffer b;
+    Page p;
+    Locator e;
+    if(!pos || pos>(uint64)MaxBlockNumber*LOC_CAP) GUARD_ERROR("TID history address out of range");
+    blk=1+(pos-1)/LOC_CAP;off=(pos-1)%LOC_CAP;
+    b=ReadBuffer(vi,blk);
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    p=BufferGetPage(b);
+    check_locator(p,vi,blk,gen);
+    if(header(p)->count<=off) GUARD_ERROR("unpublished TID history entry");
+    e=LOC_META(p)[off];
+    UnlockReleaseBuffer(b);
+    if(e.prev>=pos || e.pad) GUARD_ERROR("invalid TID history link");
+    return e;
+}
+static ItemPointerData
+untag(ItemPointerData t)
+{
+    t.ip_posid&=~PGADJ_DIRTY;
+    return t;
+}
+
+/* Graph writers serialize. VACUUM cannot refresh in the presence of a
+ * heap writer. Avoid holding a NODE content lock while touching the log. */
+static void
+invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid)
+{
+    Address a=address(meta->flags,id);
+    Buffer b=ReadBuffer(node,a.blk);
+    Locator old={.vid=id};
+    Page p;
+    char *r;
+    GenericXLogState *wal;
+    uint64 link;
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    p=BufferGetPage(b);
+    if(!node_identity(p,meta,a.blk,meta->nentries)) GUARD_ERROR("invalid NODE for TID publication");
+    r=p+a.off;
+    memcpy(&old.tid,r,6);
+    if(invalidated(old.tid)){
+        old.prev=g64(r+8);
+        old.tid=untag(old.tid);
+    }
+    LockBuffer(b,BUFFER_LOCK_UNLOCK);
+    link=append_locator(vi,meta->generation,old);
+    wal=GenericXLogStart(node);
+    LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+    p=GenericXLogRegisterBuffer(wal,b,0);
+    r=p+a.off;
+    tid.ip_posid|=PGADJ_DIRTY;
+    memcpy(r,&tid,6);
+    s64(r+8,link);
+    /* While dirty the scalar word is a history reference. Readers must
+     * also disregard any old text/NULL tags. The route bytes are intact. */
+    GenericXLogFinish(wal);
+    UnlockReleaseBuffer(b);
+}
+
+static void
+locator_open(HeapGate *gate)
+{
+    if(!gate->vscan){
+        MemoryContext old=CurrentMemoryContext;
+        if(gate->fetch_owner) MemoryContextSwitchTo(gate->fetch_owner);
+        vertex_keys(gate);
+        gate->vscan=table_index_fetch_begin(gate->heap);
+        gate->vslot=table_slot_create(gate->heap,NULL);
+        MemoryContextSwitchTo(old);
+        gate->fetch_inits++;
+    }
+}
+static void
+locator_close(HeapGate *gate)
+{
+    if(gate->vscan){
+        ExecDropSingleTupleTableSlot(gate->vslot);
+        table_index_fetch_end(gate->vscan);
+    }
+}
+
+/* Old aborted roots can have been recycled or truncated. Never chase
+ * ctid manually. Only table AM plus both key checks can select a row. */
+static bool
+candidate(HeapGate *gate,ItemPointerData tid,uint64 vid,uint16 label,Snapshot snap)
+{
+    bool again=false,dead=false,null;
+    Datum v;
+    if(!ItemPointerIsValid(&tid)) return false;
+    check_tid(&tid);
+    if(ItemPointerGetBlockNumber(&tid)>=gate->blocks) return false;
+    table_index_fetch_reset(gate->vscan);
+    if(!table_index_fetch_tuple(gate->vscan,&tid,snap,gate->vslot,&again,&dead) || dead)
+        return false;
+    v=slot_getattr(gate->vslot,gate->vid_att,&null);
+    if(null || DatumGetInt64(v)!=vid) return false;
+    v=slot_getattr(gate->vslot,gate->label_att,&null);
+    return !null && (!label || DatumGetInt32(v)==label);
+}
+static bool
+walk_locators(HeapGate *gate,Relation vi,uint64 gen,uint64 link,uint64 vid,
+              uint16 label,Snapshot snap,ItemPointerData *resolved)
+{
+    while(link){
+        Locator e=old_locator(vi,gen,link);
+        if(e.vid!=vid) GUARD_ERROR("TID history owner mismatch");
+        if(candidate(gate,e.tid,vid,label,snap)){*resolved=e.tid;return true;}
+        link=e.prev;
+        CHECK_FOR_INTERRUPTS();
+    }
+    return false;
+}
+static ItemPointerData
+resolve_candidate(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
+{
+    Snapshot snap=GetActiveSnapshot();
+    ItemPointerData resolved=untag(root);
+    locator_open(gate);
+    if(candidate(gate,resolved,vid,label,snap)) return resolved;
+    if(invalidated(root) && gate->node){
+        Relation node=gate->node,vi;
+        Buffer b=ReadBuffer(node,0);
+        GraphHeader m;
+        Address a;
+        Page p;
+        uint64 link;
+        bool ok;
+        LockBuffer(b,BUFFER_LOCK_SHARE);
+        m=*header(BufferGetPage(b));
+        UnlockReleaseBuffer(b);
+        a=address(m.flags,vid);
+        b=ReadBuffer(node,a.blk);
+        LockBuffer(b,BUFFER_LOCK_SHARE);
+        p=BufferGetPage(b);
+        if(!node_identity(p,&m,a.blk,RelationGetRelid(gate->heap))) GUARD_ERROR("wrong locator NODE");
+        memcpy(&root,p+a.off,6);
+        link=invalidated(root)?g64(p+a.off+8):0;
+        UnlockReleaseBuffer(b);
+        resolved=untag(root);
+        if(candidate(gate,resolved,vid,label,snap)) return resolved;
+        if(!gate->vi) gate->vi=locator_meta(node).peer;
+        vi=index_open(gate->vi,AccessShareLock);
+        ok=walk_locators(gate,vi,m.generation,link,vid,label,snap,&resolved);
+        index_close(vi,AccessShareLock);
+        if(ok) return resolved;
+    }
+    GUARD_ERROR("vertex root is not visible or its identity changed");
+    return resolved;
+}

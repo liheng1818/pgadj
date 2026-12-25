@@ -1,0 +1,18 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS K3 base 12.741 8.207 20000 1
+PASS K3 pre100 13.112 8.988 19688 157
+PASS K3 post100 13.138 8.388 20000 1
+PASS K3 pre1000 18.407 10.519 17974 1014
+PASS K3 post1000 17.411 9.513 20000 1
+PASS K3 pre10000 69.133 28.119 1498 9252
+PASS K3 post10000 62.862 25.636 20000 1
+PASS K3 compact 12.284 8.052 20000 1
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   996
+Blocks scanned:  4165
+Bad checksums:  0
+Data checksum version: 1

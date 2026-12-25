@@ -75,6 +75,9 @@ gx_root(GDatabase *db,int64 vid)
     g->text_root=NULL;
     g->inline_prop=false;
     v->vid=vid;
+    /* The route was checked against this snapshot. Defer all property
+     * work, including old-root resolution, until an attribute is read. */
+    if(invalidated(v->root.tid)){v->visible=false;return v;}
     v->visible=visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&v->root.tid));
     if(!v->visible) (void)gx_slot(db,v);
     return v;

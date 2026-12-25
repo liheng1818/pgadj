@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L6 four typed properties, DDL rollback, guards, stable NODE/file identities
+PASS L7 old snapshot sees NULL, new sees 12800-byte property
+PASS L8 shrink, unset, compact and reload property metadata
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3061
+Bad checksums:  0
+Data checksum version: 1

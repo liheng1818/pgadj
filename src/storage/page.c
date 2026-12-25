@@ -191,6 +191,7 @@ pgadj_validate(PG_FUNCTION_ARGS)
     h=check_page(r,0,PG_GETARG_INT64(1),PG_GETARG_INT64(2),role,owner);
     if(h.vertex_attr!=vattr || coverage(&h)!=cov || h.flags!=PG_GETARG_INT32(5) || h.marker!=PG_GETARG_INT64(6) ||
        (h.flags && ((role==RXD || role==DENSE) ? pgadj_pool_size(r,&h)<h.count :
+          role==VERTEX_BIND ? !pgadj_tid_log_valid(r,&h) :
           RelationGetNumberOfBlocks(r)-1!=(role==NODE ? node_last(h.flags,h.marker) : 0))))
         GUARD_ERROR("layout, high water mark or relation length mismatch");
     relation_close(r,NoLock);

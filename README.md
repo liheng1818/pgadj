@@ -1,3 +1,9 @@
+# pgadj 0.8-L · 固定 NODE 与 Heap MVCC
+
+方案 C 将属性版本留在 PostgreSQL 18 Heap。顶点换根时使 NODE 内联副本失效，由绑定索引保留历史 TID，VACUUM 满足可见性条件后恢复覆盖。支持事务性新增有类型的可空顶点属性。拓扑更新仍保留独立路由版本。同图写事务串行，仅供新建测试库。参见[存储和接口](tests/l/README.md)及[方案 C 验收与 SF1 结果](docs/L.md)。
+
+---
+
 # pgadj 0.8-K · 受控动态图更新
 
 在 PostgreSQL 18 的点边 Heap 上支持属性修改、点边插入删除、级联删除、MVCC 快照与显式压实。三个原生 Store 之外，引入已修改 NODE 槽的版本表和 Hash 索引。写入通过管理员 SQL API，同图的写事务排队。Cypher 仍提供只读子集。请在新建测试库中使用。参见[实现、边界与复现](tests/k/README.md)及[SF1 和写入结果](docs/K.md)。

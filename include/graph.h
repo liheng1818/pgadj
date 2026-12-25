@@ -11,7 +11,7 @@
 #error "pgadj 0.8 requires PostgreSQL 18 with 8 KiB blocks"
 #endif
 enum GraphRole { NODE=1, RXD=2, DENSE=3, VERTEX_BIND=4, EDGE_BIND=5 };
-enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, RXD_PAGE=3, DDIR_PAGE=4, DLEAF_PAGE=5, DINTERNAL_PAGE=6, DDIR_ROOT=7, DDIR_LEAF=8, DPAIR_PAGE=9, TEST_BOUNDARY_PAGE=250 };
+enum GraphPageKind { META_PAGE=1, NODE_PAGE=2, RXD_PAGE=3, DDIR_PAGE=4, DLEAF_PAGE=5, DINTERNAL_PAGE=6, DDIR_ROOT=7, DDIR_LEAF=8, DPAIR_PAGE=9, TID_LOG_PAGE=10, TEST_BOUNDARY_PAGE=250 };
 #define GRAPH_MAGIC 0x50474138U
 #define GRAPH_FORMAT 1
 #define GRAPH_HEADER_BYTES 128
@@ -86,6 +86,9 @@ static inline bool covered(const GraphHeader *h,unsigned td) {
 static inline unsigned edge_stride(const GraphHeader *h,unsigned td) {
     return layouts[h->flags].edge_width+(covered(h,td) ? 8 : 0);
 }
+extern bool pgadj_tid_log_valid(Relation,const GraphHeader *);
+extern void pgadj_link_vertex(Relation,Oid);
+extern void pgadj_vacuum_inline(Relation,Relation);
 extern bool pgadj_capture(Relation,Relation,Datum *,bool *,ItemPointer);
 extern void graph_meta_init(Relation r, int64 graph, int64 gen, int role, Oid owner, uint64 entries, int layout, int64 maxvid, uint32 cover, uint32 vertex_attr);
 extern uint32 pgadj_pool_size(Relation,GraphHeader *);

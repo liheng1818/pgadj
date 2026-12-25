@@ -1,4 +1,4 @@
-comment = 'pgadj 0.8-K native graph reads and managed transactional mutations for PostgreSQL 18'
+comment = 'pgadj 0.8-L fixed NODE and MVCC-aware vertex property reads for PostgreSQL 18'
 default_version = '0.8.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false

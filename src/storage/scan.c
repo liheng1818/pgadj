@@ -168,7 +168,7 @@ bind_reader(Reader *r,Datum *cols,bool topology)
     }
     if(r->vertex->rd_rel->relrowsecurity || r->edge->rd_rel->relrowsecurity)
         GUARD_ERROR("RLS is not supported for frozen traversal");
-    r->vertices=(HeapGate){.heap=r->vertex,.fetch_owner=CurrentMemoryContext,.blocks=RelationGetNumberOfBlocks(r->vertex),
+    r->vertices=(HeapGate){.heap=r->vertex,.node=r->node,.fetch_owner=CurrentMemoryContext,.blocks=RelationGetNumberOfBlocks(r->vertex),
                           .vm=InvalidBuffer,.enabled=topology && enable_vm};
     r->edges=(HeapGate){.heap=r->edge,.blocks=RelationGetNumberOfBlocks(r->edge),
                        .vm=InvalidBuffer,.enabled=topology && enable_vm};
@@ -637,7 +637,7 @@ emit_direct(Reader *r,ReturnSetInfo *rs,VertexRoot root,uint64 vid,int depth,
     TupleTableSlot *slot;
     ProjectedRow v={0};
     int a;
-    if(ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
+    if(!invalidated(root.tid) && ItemPointerGetBlockNumber(&root.tid)>=r->vertices.blocks)
         GUARD_ERROR("root outside heap");
     if(emit_tail(r,rs,&root,vid,depth,p,pos)) return;
     slot=fetch_vertex_slot(&r->vertices,root.tid,vid,root.label);
@@ -696,8 +696,11 @@ emit_heap_layer(Reader *r,ReturnSetInfo *rs,const uint64 *ids,unsigned n,int dep
         const VertexRoot *roots=g->layer_roots+base;
         for(i=0;i<len;i++){
             BlockNumber blk=ItemPointerGetBlockNumber(&roots[i].tid);
-            if(blk>=g->blocks) GUARD_ERROR("root outside heap");
             row[i].ready=false;
+            /* A tagged candidate can be invisible to this snapshot. Put
+             * it through the direct resolver in the output pass. */
+            if(invalidated(roots[i].tid)) continue;
+            if(blk>=g->blocks) GUARD_ERROR("root outside heap");
             if(g->enabled && tail_matches(roots[i].tail,p)) continue;
             miss++;
             if(!heads[blk]) touched[nt++]=blk;

@@ -1,0 +1,18 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L4 base 12.713 8.124 20000 1
+PASS L4 pre100 14.273 8.169 19688 157
+PASS L4 post100 12.025 7.481 20000 1
+PASS L4 pre1000 12.63 7.845 17974 1014
+PASS L4 post1000 13.029 8.001 20000 1
+PASS L4 pre10000 12.977 8.779 1498 9252
+PASS L4 post10000 13.107 7.774 20000 1
+PASS L4 compact 12.218 8.005 20000 1
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  4090
+Bad checksums:  0
+Data checksum version: 1

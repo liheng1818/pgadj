@@ -53,6 +53,8 @@ build(Relation t,Relation i,IndexInfo *info)
     else
         out->heap_tuples=table_index_build_scan(t,i,info,true,true,count_root,&roots,NULL);
     graph_meta_init(i,active->graph,active->gen,active->role,active->heap,roots,active->layout,active->maxvid,active->cover,active->vertex_attr);
+    if(active->layout && active->role==VERTEX_BIND)
+        pgadj_link_vertex(i,active->node);
     out->index_tuples=0; /* no planner paths yet */
     return out;
 }
@@ -66,6 +68,8 @@ static void deny_empty(Relation i){GUARD_ERROR("no unlogged graph binding");}
 static IndexBulkDeleteResult *
 clean(IndexVacuumInfo *info,IndexBulkDeleteResult *s)
 {
+    if(!info->analyze_only && info->heaprel)
+        pgadj_vacuum_inline(info->index,info->heaprel);
     if(!s) s=palloc0(sizeof(*s));
     s->num_pages=RelationGetNumberOfBlocks(info->index);
     s->num_index_tuples=0;
@@ -74,7 +78,10 @@ clean(IndexVacuumInfo *info,IndexBulkDeleteResult *s)
 static IndexBulkDeleteResult *
 bulk(IndexVacuumInfo *info,IndexBulkDeleteResult *s,IndexBulkDeleteCallback cb,void *state)
 {
-    return clean(info,s);
+    /* Bulk delete can run many times before the visibility map is ready. */
+    if(!s) s=palloc0(sizeof(*s));
+    s->num_pages=RelationGetNumberOfBlocks(info->index);
+    return s;
 }
 static bool valid(Oid op){return true;}
 static void cost(struct PlannerInfo *r,struct IndexPath *p,double n,Cost *a,Cost *b,

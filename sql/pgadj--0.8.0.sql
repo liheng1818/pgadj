@@ -41,12 +41,12 @@ CREATE TABLE pgadj.registry(
 );
 REVOKE ALL ON TABLE pgadj.registry FROM PUBLIC;
 
--- Sparse MVCC directory for replacement NODE slots. A hash probe needs
+-- Sparse MVCC directory for topology only (label, route, optional inline arcs). A hash probe needs
 -- an exact recheck of the generation and VID. The graph writer serializes
 -- first insertion. Ordinary VACUUM can remove obsolete slot versions.
 CREATE TABLE pgadj.slot_history(
     gen bigint NOT NULL REFERENCES pgadj.registry(generation) ON DELETE CASCADE,
-    vid bigint NOT NULL CHECK(vid>0), image bytea NOT NULL CHECK(octet_length(image) IN (81,105))
+    vid bigint NOT NULL CHECK(vid>0), image bytea NOT NULL CHECK(octet_length(image) IN (2,18,66,90))
 ) WITH (fillfactor=80);
 CREATE INDEX slot_by_vid ON pgadj.slot_history USING hash(vid);
 REVOKE ALL ON pgadj.slot_history FROM PUBLIC;
@@ -720,3 +720,49 @@ CREATE FUNCTION pgadj.compact(g text) RETURNS jsonb LANGUAGE sql VOLATILE STRICT
 SET search_path=pg_catalog,pgadj AS $$ SELECT pgadj.reserve_vertices(g,0) $$;
 REVOKE ALL ON FUNCTION pgadj.mutate(text,text,bigint[],text,text,regclass),
  pgadj.detach_delete(text,bigint[]),pgadj.reserve_vertices(text,bigint),pgadj.compact(text) FROM PUBLIC;
+
+-- Add one typed, nullable Heap property. The existing DDL guard stays
+-- enabled: pre-authorize precisely the expected pg_attribute signature.
+-- No default, rewrite, relation replacement or implicit new cover.
+CREATE FUNCTION pgadj.add_vertex_property(g text, model text, prop text, typ regtype)
+RETURNS void LANGUAGE plpgsql VOLATILE STRICT PARALLEL UNSAFE
+SET search_path=pg_catalog,pgadj AS $$
+DECLARE
+ r pgadj.registry;
+ m pgadj.vertex_model;
+ expected text;
+BEGIN
+ IF NOT current_setting('is_superuser')::boolean OR current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'pgadj: administrator and READ COMMITTED required' USING ERRCODE='25000'; END IF;
+ IF typ::oid NOT IN (20,23,25,16) OR prop='' OR octet_length(prop)>63 OR prop IN ('vid','label_id')
+ THEN RAISE EXCEPTION 'pgadj: expected a new named text, bigint, integer or boolean property' USING ERRCODE='22023'; END IF;
+ PERFORM pg_advisory_xact_lock(1415009,hashtext(g));
+ LOCK TABLE pgadj.registry IN SHARE ROW EXCLUSIVE MODE;
+ SELECT * INTO STRICT r FROM pgadj.registry WHERE name=g;
+ PERFORM pgadj._lock_pair(r.v,r.e,'ACCESS EXCLUSIVE');
+ PERFORM pgadj._bound(g);
+ LOCK TABLE pgadj.vertex_model IN SHARE ROW EXCLUSIVE MODE;
+ SELECT * INTO STRICT m FROM pgadj.vertex_model WHERE graph_name=g AND label=model;
+ IF EXISTS (SELECT FROM pgadj.vertex_model WHERE graph_name=g AND prop=ANY(properties))
+    OR EXISTS (SELECT FROM pg_attribute WHERE attrelid=r.v AND NOT attisdropped AND attname=prop)
+ THEN RAISE EXCEPTION 'pgadj: duplicate property' USING ERRCODE='42701'; END IF;
+ SELECT string_agg(concat_ws('/',attrelid,attnum,attname,atttypid,atttypmod,attnotnull,
+                   attisdropped,attgenerated,attcollation),',' ORDER BY attrelid,attnum)
+ INTO expected FROM (
+    SELECT attrelid,attnum,attname,atttypid,atttypmod,attnotnull,attisdropped,attgenerated,attcollation
+    FROM pg_attribute WHERE attrelid IN (r.v,r.e) AND attnum>0
+    UNION ALL
+    SELECT r.v,(c.relnatts+1)::int2,prop::name,typ::oid,-1,false,false,''::"char",t.typcollation
+    FROM pg_class c,pg_type t WHERE c.oid=r.v AND t.oid=typ::oid
+ ) a;
+ UPDATE pgadj.registry SET signature=expected WHERE name=g;
+ EXECUTE format('ALTER TABLE ONLY %s ADD COLUMN %I %s',r.v::regclass,prop,typ);
+ IF pgadj._signature(r.v,r.e) IS DISTINCT FROM expected OR pgadj._files(r) IS DISTINCT FROM r.file_ids
+ THEN RAISE EXCEPTION 'pgadj: property addition changed storage' USING ERRCODE='55000'; END IF;
+ DELETE FROM pgadj.vertex_model WHERE graph_name=g AND label=model;
+ m.properties:=array_append(m.properties,prop);
+ m.columns_:=array_append(m.columns_,prop);
+ INSERT INTO pgadj.vertex_model(graph_name,label,label_ids,key_name,properties,columns_,filter_column,filter_value,list_fields)
+ VALUES (m.graph_name,m.label,m.label_ids,m.key_name,m.properties,m.columns_,m.filter_column,m.filter_value,m.list_fields);
+END $$;
+REVOKE ALL ON FUNCTION pgadj.add_vertex_property(text,text,text,regtype) FROM PUBLIC;

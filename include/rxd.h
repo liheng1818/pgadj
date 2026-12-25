@@ -184,7 +184,13 @@ typedef struct VertexRoot {
     char tail[48];
 } VertexRoot;
 
+/* The high bit never reaches table AM. Tagged roots carry a candidate
+ * TID, never an authoritative inline value or a heap visibility proof. */
+#define PGADJ_DIRTY 0x8000U
+static inline bool invalidated(ItemPointerData t) {return (t.ip_posid & PGADJ_DIRTY)!=0;}
 typedef struct HeapGate {
+    Relation node;
+    Oid vi;
     Relation heap;
     BlockNumber blocks;
     Buffer vm;

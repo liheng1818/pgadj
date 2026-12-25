@@ -95,7 +95,7 @@ typedef struct KBuild {
     Pool xd,ds;
     KOwner *owner;
     Record record;
-    AttrNumber extra[3];
+    Relation vi;
 } KBuild;
 
 static void
@@ -106,33 +106,19 @@ k_publish(void *arg,uint64 vid,Route *route)
     GraphHeader *m=&ctx->meta;
     unsigned width=layouts[m->flags].node_width;
     Address a=address(m->flags,vid);
-    bytea *image=palloc0(VARHDRSZ+width+1);
-    char *out=VARDATA(image),*r=out+1;
+    int len=k->owner->deleted?2:(route->n?width-14:18);
+    bytea *image=palloc0(VARHDRSZ+len);
+    char *out=VARDATA(image),raw[104]={0},*r=raw;
     Oid types[]={INT8OID,INT8OID,BYTEAOID};
     Datum vals[]={Int64GetDatum(k->w->gen),Int64GetDatum(vid),PointerGetDatum(image)};
     Buffer buf;
     Page p;
-    SET_VARSIZE(image,VARHDRSZ+width+1);
+    SET_VARSIZE(image,VARHDRSZ+len);
     if(!k->owner->deleted){
-        Record *rec=&k->record;
-        TupleTableSlot *slot=fetch_vertex_slot(&ctx->gate,rec->root,vid,rec->label);
         unsigned pos=X1_BYTES,end=width;
-        *out=1;
-        memcpy(r,&rec->root,6);
-        s16(r+6,rec->label);
-        if(m->vertex_attr){
-            bool null;
-            Datum value=slot_getattr(slot,m->vertex_attr,&null);
-            if(null) *out=2;
-            else s64(r+8,DatumGetInt64(value));
-        }
+        s16(out,k->record.label);
         set_ref(r+16,route->xd);
         set_ref(r+24,route->dense);
-        if(route->xd.block && ctx->extra){
-            encode_tail(ctx,slot);
-            memcpy(r+X1_BYTES,ctx->tail,48);
-        }
-        ExecClearTuple(slot);
         for(unsigned j=0;j<route->n;j++){
             Adj *edge=route->in+j;
             if(route->xd.block || pos+edge_stride(m,edge->td)>end)
@@ -141,6 +127,7 @@ k_publish(void *arg,uint64 vid,Route *route)
             pos+=layouts[m->flags].edge_width;
             if(covered(m,edge->td)){end-=8;s64(r+end,edge->prop);}
         }
+        memcpy(out+2,r+16,len-2);
     }
     /* The only in-place change is an idempotent hint. Precommit readers
      * see the old version even if the backend dies after WAL insertion. */
@@ -183,6 +170,10 @@ k_apply_owner(KBuild *k,KOwner *o)
     Route *route=&rec->route;
     bool present;
     if(o->vid>m->marker) GUARD_ERROR("VID outside reserved NODE range");
+    if(o->vertex && w->mode==2){
+        invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid);
+        return;
+    }
     memset(rec,0,sizeof(*rec));
     k->owner=o;
     b=ReadBuffer(ctx->store,a.blk);
@@ -200,6 +191,7 @@ k_apply_owner(KBuild *k,KOwner *o)
         }else{
             if(present && rec->label!=o->label) GUARD_ERROR("label changed during property update");
             rec->root=o->tid;rec->label=o->label;
+            invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid);
         }
         k_publish(k,o->vid,route);
     }else{
@@ -246,45 +238,33 @@ k_finish(KWrite *w)
 {
     KBuild k={.w=w};
     Builder *ctx=&k.builder;
-    Relation vi;
     HASH_SEQ_STATUS seq;
     KOwner *o;
     MemoryContext work,prev;
-    int start;
     if(!hash_get_num_entries(w->owners)) return;
     ctx->store=open_part(w->node,NODE,RowExclusiveLock);
     ctx->meta=check_page(ctx->store,0,w->graph,w->gen,NODE,InvalidOid);
-    ctx->gate.heap=table_open(w->v,AccessShareLock);
-    ctx->gate.blocks=RelationGetNumberOfBlocks(ctx->gate.heap);
-    vi=index_open(w->vi,AccessShareLock);
-    start=2+(ctx->meta.vertex_attr!=0);
-    if(vi->rd_index->indnatts==start+3){
-        for(int j=0;j<3;j++) k.extra[j]=vi->rd_index->indkey.values[start+j];
-        ctx->extra=k.extra;
+    k.vi=index_open(w->vi,RowExclusiveLock);
+    if(w->target==w->e){
+        pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
+        pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
+        k.xd.live=k.ds.live=true;
     }
-    index_close(vi,NoLock);
-    pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
-    pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
-    k.xd.live=k.ds.live=true;
-    vertex_keys(&ctx->gate);
-    ctx->gate.vscan=table_index_fetch_begin(ctx->gate.heap);
-    ctx->gate.vslot=table_slot_create(ctx->gate.heap,NULL);
     work=AllocSetContextCreate(CurrentMemoryContext,"pgadj dirty owner",ALLOCSET_DEFAULT_SIZES);
     hash_seq_init(&seq,w->owners);
     while((o=hash_seq_search(&seq))){
         CHECK_FOR_INTERRUPTS();
         prev=MemoryContextSwitchTo(work);
         k_apply_owner(&k,o);
-        table_index_fetch_reset(ctx->gate.vscan);
         MemoryContextSwitchTo(prev);
         MemoryContextReset(work);
     }
     MemoryContextDelete(work);
-    ExecDropSingleTupleTableSlot(ctx->gate.vslot);
-    table_index_fetch_end(ctx->gate.vscan);
-    table_close(ctx->gate.heap,NoLock);
-    relation_close(k.xd.r,NoLock);
-    relation_close(k.ds.r,NoLock);
+    index_close(k.vi,NoLock);
+    if(w->target==w->e){
+        relation_close(k.xd.r,NoLock);
+        relation_close(k.ds.r,NoLock);
+    }
     relation_close(ctx->store,NoLock);
 }
 

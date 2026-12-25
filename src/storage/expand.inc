@@ -195,7 +195,7 @@ endpoint(GraphCursor *c,uint64 id,int label,bool emit,TupleTableSlot *out)
     if(!lookup_route(r->node,&r->meta,g,id,&route)) GUARD_ERROR("unbound endpoint");
     g->text_root=NULL;
     covered_row=emit && c->props && tail_covers(c->spec,root.tail);
-    if((emit && c->props && !covered_row) || !graph_vm_hit(g,&root.tid)){
+    if((emit && c->props && !covered_row) || (!invalidated(root.tid) && !graph_vm_hit(g,&root.tid))){
         slot=fetch_vertex_slot(g,root.tid,id,root.label);
         c->stats->vertex_heap++;
     }
