@@ -1,0 +1,24 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+18.7 (Debian 18.7-1.pgdg13+5)
+loaded 71966 61761
+cycle 0
+cycle 10
+cycle 20
+cycle 30
+cycle 40
+cycle 50
+batch 1
+batch 10
+batch 100
+batch 1000
+batch 10000
+PASS pgstage 570
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   990
+Blocks scanned:  7637
+Bad checksums:  0
+Data checksum version: 1

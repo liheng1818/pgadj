@@ -31,5 +31,6 @@ src/storage/scan.o src/storage/scan.bc: src/storage/program.inc src/storage/rang
 src/access/program.o src/access/program.bc src/cypher/point.o src/cypher/point.bc: include/program.h
 src/cypher/point.o src/cypher/point.bc: $(wildcard src/cypher/gx_*.inc)
 
+src/storage/dense.o src/storage/dense.bc: src/storage/dense_edit.inc
 src/storage/node.o src/storage/node.bc: src/storage/version.inc src/storage/mutation.inc src/storage/locator.inc src/storage/refresh.inc
 $(OBJS) $(OBJS:.o=.bc): include/graph.h include/rxd.h

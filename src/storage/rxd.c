@@ -293,7 +293,7 @@ stream_init(Stream *s,Pool *xd,Pool *ds,uint64 vid,Route *r,int type,int dir,Sta
             }
         }else
             s->groups=directory_read(ds,vid,r->dense,type,&count,stats);
-        if(!s->preloaded && count==2 && s->groups[0].first==s->groups[1].first){
+        if(!s->preloaded && count==2 && s->groups[0].first && s->groups[0].first==s->groups[1].first){
             if(s->groups[0].last!=s->groups[0].first || s->groups[1].last!=s->groups[1].first)
                 GUARD_ERROR("invalid shared leaf range");
             dense_local(s,s->groups[0].first,s->groups[0].td,dir,true);

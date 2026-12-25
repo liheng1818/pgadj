@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'edges': {'hot': 0, 'owners': 10002, 'changed': 30002, 'scanned_arcs': 60004}, 'vertices': {'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 0}}
+{'edges': {'hot': 0, 'owners': 10002, 'changed': 30002, 'scanned_arcs': 60004}, 'vertices': {'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 0}}
+PASS 30002 edges; crossing 2048-owner chunks, shared endpoints, loop, rollback and old reader
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   996
+Blocks scanned:  4268
+Bad checksums:  0
+Data checksum version: 1

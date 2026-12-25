@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+PASS crossed NODE and history pages, old snapshot, NULL-safe TID equality, rollback, VACUUM
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  3997
+Bad checksums:  0
+Data checksum version: 1

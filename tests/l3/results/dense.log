@@ -1,0 +1,17 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS initial height {'dir': 'OUT', 'last': 45, 'root': 46, 'type': 37, 'first': 1, 'height': 2, 'physical': 20000}
+insert 447
+update 439
+delete 447
+PASS old snapshot, parallel keys, forward/reverse TIDs, rollback
+PASS short-to-full leaf split {'dir': 'IN', 'last': 70, 'root': 81, 'type': 23, 'first': 0, 'height': 2, 'physical': 10001}
+PASS vacuum after path copy
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  3923
+Bad checksums:  0
+Data checksum version: 1

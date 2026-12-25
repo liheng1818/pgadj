@@ -117,6 +117,9 @@ typedef struct Stats {
 } Stats;
 typedef struct DenseCursor {
     DenseGroup group;
+    /* For immutable path copies, leaf order belongs to the new root. */
+    BlockNumber parent[8];
+    unsigned pos_in_parent[8],nchild[8],depth;
     BlockNumber next;
     unsigned pos,n;
     uint64 seen,goal;
@@ -151,6 +154,7 @@ extern void run_take(Run *,Adj *,unsigned);
 extern DenseGroup dense_build(Pool *,uint64,unsigned,Run *,uint64,int,bool);
 extern GraphRef directory_write(Pool *,uint64,DenseGroup *,unsigned);
 extern DenseGroup *directory_read(Pool *,uint64,GraphRef,int,unsigned *,Stats *);
+extern bool dense_edit(Pool *,uint64,Route *,Adj *,int,int64 *);
 extern unsigned dense_verify(Pool *,uint64,DenseGroup *);
 extern void stream_init(Stream *,Pool *,Pool *,uint64,Route *,int,int,Stats *);
 extern void stream_rewind(Stream *,uint64);

@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS F6 typed column addition preserves unrelated certificates, HOT 0
+PASS F7 topology change, same VID and label with different key, name and scalar
+PASS F8 rollback to savepoint does not re-enable any certificate prematurely
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  3964
+Bad checksums:  0
+Data checksum version: 1

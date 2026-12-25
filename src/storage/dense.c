@@ -250,10 +250,13 @@ entries(Pool *ds,const char *data,unsigned n,unsigned prev,unsigned high,
     for(;i<n;i++){
         const char *d=data+i*24;
         DenseGroup g={g32(d),g32(d+4),g32(d+8),g32(d+12),g64(d+16)};
-        if(g.td<=prev || g.td<2 || g.td>65535 || !g.count || !g.first ||
+        /* first == 0 names a versioned root whose children form
+         * the immutable scan order. The old sibling links are private
+         * to their original snapshots. */
+        if(g.td<=prev || g.td<2 || g.td>65535 || !g.count || !g.last ||
            g.first>g.last || g.last>ds->meta.count || !g.root || g.root>ds->meta.count ||
            ((g.first==g.last) ? g.root!=g.first : g.root<=g.last) ||
-           g.count>(uint64)(g.last-g.first+1)*SHORT_CAP)
+           g.count>(uint64)(g.first?g.last-g.first+1:g.root-1)*SHORT_CAP)
             GUARD_ERROR("invalid Dense directory entry");
         prev=g.td;
         if(type && (g.td>>1)!=type) break;
@@ -339,7 +342,9 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
     bool packed=IS_SHORT(h);
     unsigned depth=LEVEL(h),w=packed ? 8 : layouts[h->flags].edge_width,i,n=h->count;
     BlockNumber next=NEXT(h);
-    if(level>=0 && (level!=depth || n<(depth ? BRANCH_CAP(h->flags) : packed ? SHORT_CAP : GROUP_CAP(h,h->owner))/2))
+    if(!v->g->first && level<0 && depth==0)
+        GUARD_ERROR("invalid copied root height");
+    if(level>=0 && (level!=depth || (v->g->first && n<(depth ? BRANCH_CAP(h->flags) : packed ? SHORT_CAP : GROUP_CAP(h,h->owner))/2)))
         GUARD_ERROR("invalid Dense child depth or occupancy");
     memcpy(payload,PAYLOAD(p),n*(w+(depth ? 8 : 0)));
     UnlockReleaseBuffer(b);
@@ -361,7 +366,9 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
             v->last=a;
         }
     }
-    if(!depth){
+    if(!depth && !v->g->first){
+        if((v->seen==v->g->count)!=(blk==v->g->last)) GUARD_ERROR("wrong copied tail");
+    }else if(!depth){
         if(blk!=v->next || ((blk==v->g->last)!=(next==0)))
             GUARD_ERROR("leaf chain and root traversal disagree");
         v->next=next;
@@ -378,6 +385,8 @@ dense_verify(Pool *ds,uint64 vid,DenseGroup *g)
     return level+1;
 }
 
+static BlockNumber copied_next(Stream *s);
+
 static void
 load_leaf(Stream *s,Buffer b)
 {
@@ -385,18 +394,22 @@ load_leaf(Stream *s,Buffer b)
     Page p=BufferGetPage(b);
     GraphHeader *h=header(p);
     unsigned l=h->flags;
-    if(h->kind!=DLEAF_PAGE || h->block<c->group.first || h->block>c->group.last ||
-       ((h->block==c->group.last)!=(NEXT(h)==0)) || NEXT(h)>c->group.last)
+    if(h->kind!=DLEAF_PAGE ||
+       (c->group.first ? (h->block<c->group.first || h->block>c->group.last ||
+         ((h->block==c->group.last)!=(NEXT(h)==0)) || NEXT(h)>c->group.last)
+         : (!c->depth || c->next!=h->block)))
         GUARD_ERROR("bad Dense leaf or link");
     s->stats->leaves++;
     c->n=h->count;
     c->pos=0;
-    c->next=NEXT(h);
+    if(c->group.first) c->next=NEXT(h);
+
     s->direct_leaf=s->stats->key_batches && IS_SHORT(h);
     if(s->direct_leaf){
         Adj first;
         memcpy(c->words,PAYLOAD(p),8*c->n);
         UnlockReleaseBuffer(b);
+        if(!c->group.first) c->next=copied_next(s);
         /* Cross-page validation uses the same keys as the scalar cursor. */
         short_unpack((char *)c->words,c->group.td,s->ds->meta.marker,&first);
         if(c->has_prev && adj_cmp(&c->prev,&first)>=0) GUARD_ERROR("unordered packed siblings");
@@ -417,9 +430,69 @@ load_leaf(Stream *s,Buffer b)
         }else adj_unpack_group(PAYLOAD(p),l,h->marker,c->group.td,c->n,props,c->page);
     }
     UnlockReleaseBuffer(b);
+    if(!c->group.first) c->next=copied_next(s);
     if(c->has_prev && adj_cmp(&c->prev,c->page)>=0) GUARD_ERROR("Dense sibling order mismatch");
     c->has_prev=true;
     c->prev=c->page[c->n-1];
+}
+
+/* Both seek and sequential iteration bind to exactly one root from
+ * slot_history. No pin survives this function. */
+static BlockNumber
+copied_descend(Stream *s,BlockNumber blk,unsigned d,unsigned start,uint64 target)
+{
+    DenseCursor *c=&s->cursor;
+    for(;;){
+        Buffer b=group_page(s->ds,blk,s->vid,c->group.td);
+        Page p=BufferGetPage(b);
+        GraphHeader *h=header(p);
+        unsigned w=layouts[h->flags].edge_width,n=h->count;
+        unsigned lo=start,hi=n;
+        const char *q;
+        BlockNumber child;
+        if(!d) c->depth=LEVEL(h);
+        if(h->kind!=DINTERNAL_PAGE || d>=lengthof(c->parent) ||
+           LEVEL(h)+d!=c->depth || start>=n)
+            GUARD_ERROR("bad Dense branch path");
+        if(target){
+            while(lo<hi){
+                Adj a;
+                unsigned mid=lo+(hi-lo)/2;
+                adj_unpack(PAYLOAD(p)+mid*(w+8),h->flags,h->marker,&a);
+                if(a.neighbor<target) lo=mid+1; else hi=mid;
+            }
+            if(lo==n){UnlockReleaseBuffer(b);return 0;}
+        }
+        c->parent[d]=blk;
+        c->nchild[d]=n;
+        c->pos_in_parent[d]=lo;
+        q=PAYLOAD(p)+lo*(w+8);
+        child=g32(q+w);
+        if(!child || child>=blk || g32(q+w+4)) GUARD_ERROR("bad Dense branch child");
+        s->stats->branches++;
+        UnlockReleaseBuffer(b);
+        if(++d==c->depth) return child;
+        blk=child;
+        start=0;
+    }
+}
+
+static BlockNumber
+copied_start(Stream *s,uint64 target)
+{
+    return copied_descend(s,s->cursor.group.root,0,0,target);
+}
+
+static BlockNumber
+copied_next(Stream *s)
+{
+    DenseCursor *c=&s->cursor;
+    for(int d=(int)c->depth-1;d>=0;d--){
+        unsigned next=c->pos_in_parent[d]+1;
+        if(next<c->nchild[d]) return copied_descend(s,c->parent[d],d,next,0);
+    }
+    if(c->next!=c->group.last) GUARD_ERROR("bad Dense final child");
+    return 0;
 }
 
 /* lower_bound((neighbor,-infinity,-infinity)). Never use an arbitrary
@@ -430,6 +503,11 @@ seek(Stream *s)
     DenseCursor *c=&s->cursor;
     BlockNumber blk=c->group.root;
     int level=-1;
+    if(!c->group.first){
+        c->next=blk=copied_start(s,s->goal);
+        if(!blk){c->next=0;return;}
+        level=0;
+    }
     while(true){
         Buffer b=group_page(s->ds,blk,s->vid,c->group.td);
         Page p=BufferGetPage(b);
@@ -512,7 +590,7 @@ stream_batch(Stream *s,const Adj **items)
                 s->raw_td=c->group.td;
                 return c->group.count;
             }
-            c->next=c->group.first;
+            c->next=c->group.first?c->group.first:copied_start(s,0);
             c->seen=0;
             c->has_prev=false;
             s->started=true;
@@ -564,6 +642,7 @@ stream_next(Stream *s,Adj *out)
                 }
                 c->pos=lo;
             }else if(s->goal) seek(s);
+            else if(!c->group.first) c->next=copied_start(s,0);
         }
         if(c->pos==c->n){
             if(!c->next){
@@ -587,6 +666,8 @@ stream_free(Stream *s)
     if(s->groups && s->groups!=s->local) pfree(s->groups);
     s->groups=NULL;
 }
+
+#include "dense_edit.inc"
 
 #ifdef PGADJ_TEST
 /* Uncommitted disposable generations only. Target named, fixed fields. */

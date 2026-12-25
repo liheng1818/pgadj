@@ -1,0 +1,23 @@
+{
+  "baseline_git": "83e4ab99bc9ab9073d3de4e0adcbc24209eced92",
+  "neo_git": "60ecacb5367523cd13217e86342047e25c557632",
+  "ldbc_git": "cf9eb70be5016f05da0d81944a1c8892c85ebfe5",
+  "neo_block_jar": "163697665fa37ffecfab735f88e59148dcd0a820693966585ee803d9d864e1e8",
+  "postgres": "18.7",
+  "L2_so": "4a09b96154dba05d6402c687e362a7bee22db2df0b6d7e66672076d2c1dfd7a2",
+  "L3_so": "cc4f0e0597a1a114a3b2968dc51dcf43729e3d51bbdfe5bf80fc2ad3db4fa05b",
+  "python": "3.12.14",
+  "drivers": {
+    "psycopg2": "2.9.13 (dt dec pq3 ext lo64)",
+    "neo4j": "6.4.1"
+  },
+  "source": {
+    "src/storage/dense.c": "f89d404ef0d19dc279b552e59aa9dd8e425faab46afa2673f99a885621220089",
+    "src/storage/dense_edit.inc": "9cced4f69b504e8aaef8b0352975dd20445c0f163397d785db38967a1551f999",
+    "src/storage/locator.inc": "836e8ada3340f03b8d6aed59201daf51239fbe7a56a5fffd4c39963cbb47486c",
+    "src/storage/mutation.inc": "400ed673640dcd16c4eb823e075950d5e4f2531b71e876086292f61f8f9befca",
+    "src/storage/rxd.c": "09f767458b69e94a219fd18edf369527deed28c372c19217d42b5227edecefdb",
+    "include/rxd.h": "439e332a4e4be495af053922a68fd410825a3228a6dbaaa60738539aa77e8650",
+    "Makefile": "005fd26afd38af56b4d6f561e22e602147acf7e18f9fd1b97f933d7df94aa92b"
+  }
+}

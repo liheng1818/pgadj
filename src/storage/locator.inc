@@ -87,7 +87,7 @@ check_locator(Page page,Relation vi,BlockNumber blk,uint64 gen)
        h->fileno!=vi->rd_locator.relNumber) GUARD_ERROR("wrong TID history page");
 }
 static uint64
-append_locator(Relation vi,uint64 gen,Locator entry)
+append_locators(Relation vi,uint64 gen,const Locator *entries,unsigned n,unsigned *taken)
 {
     Buffer m=ReadBuffer(vi,0),b;
     BlockNumber blk;
@@ -99,9 +99,12 @@ append_locator(Relation vi,uint64 gen,Locator entry)
     meta=GenericXLogRegisterBuffer(wal,m,0);
     pos=LOC_INFO(meta)->entries;
     if(LOC_INFO(meta)->magic!=LOC_MAGIC || header(meta)->generation!=gen ||
-       pos>=(uint64)MaxBlockNumber*LOC_CAP || entry.prev>pos)
+       pos>=(uint64)MaxBlockNumber*LOC_CAP)
         GUARD_ERROR("bad TID history sequence");
     blk=1+pos/LOC_CAP;off=pos%LOC_CAP;
+    *taken=Min(n,LOC_CAP-off);
+    for(unsigned j=0;j<*taken;j++)
+        if(entries[j].prev>pos) GUARD_ERROR("invalid previous locator");
     b=ReadBuffer(vi,!off && RelationGetNumberOfBlocks(vi)==blk ? P_NEW : blk);
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     if(BufferGetBlockNumber(b)!=blk) GUARD_ERROR("unexpected TID history page");
@@ -114,9 +117,9 @@ append_locator(Relation vi,uint64 gen,Locator entry)
         header(p)->kind=TID_LOG_PAGE;header(p)->count=0;header(p)->block=blk;
     }else check_locator(p,vi,blk,gen);
     if(header(p)->count!=off) GUARD_ERROR("TID history gap");
-    LOC_META(p)[off]=entry;
-    header(p)->count++;
-    LOC_INFO(meta)->entries=pos+1;
+    memcpy(LOC_META(p)+off,entries,*taken*sizeof(Locator));
+    header(p)->count+=*taken;
+    LOC_INFO(meta)->entries=pos+*taken;
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
     UnlockReleaseBuffer(m);
@@ -169,20 +172,20 @@ packed_scalar(const char *word)
 
 /* Graph writers serialize. VACUUM cannot refresh in the presence of a
  * heap writer. Avoid holding a NODE content lock while touching the log. */
-static void
-invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid,uint16 keep)
+typedef struct CoverChange {
+    uint64 vid;
+    ItemPointerData tid;
+    uint16 keep;
+    uint64 packed;
+    unsigned off;
+} CoverChange;
+
+static Locator
+previous_cover(const char *r,CoverChange *c)
 {
-    Address a=address(meta->flags,id);
-    Buffer b=ReadBuffer(node,a.blk);
-    Locator old={.vid=id};
-    Page p;
-    char *r;
-    GenericXLogState *wal;
-    uint64 link,packed=0;
-    LockBuffer(b,BUFFER_LOCK_SHARE);
-    p=BufferGetPage(b);
-    if(!node_identity(p,meta,a.blk,meta->nentries)) GUARD_ERROR("invalid NODE for TID publication");
-    r=p+a.off;
+    Locator old={.vid=c->vid};
+    uint16 keep=c->keep;
+    uint64 packed=0;
     memcpy(&old.tid,r,6);
     /* No publication, including a rolled-back change, can bring a
      * certificate back. Only a safe VACUUM or rebuild resets this chain. */
@@ -197,19 +200,60 @@ invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPoint
         old.prev=history_link(r+8);
         old.tid=untag(old.tid);
     }
+    c->keep=keep;
+    c->packed=packed;
+    return old;
+}
+
+/* Cover and history never share a buffer lock. A crash between append and
+ * publication can leave unreachable history, never a link to unwritten data. */
+static void
+invalidate_page(Relation node,Relation vi,GraphHeader *meta,CoverChange *set,unsigned n)
+{
+    Address a=address(meta->flags,set[0].vid);
+    Buffer b=ReadBuffer(node,a.blk);
+    Locator old[100];
+    GenericXLogState *wal;
+    uint64 link=0;
+    Page p;
+    if(n>lengthof(old)) GUARD_ERROR("too many NODE changes");
+    LockBuffer(b,BUFFER_LOCK_SHARE);
+    p=BufferGetPage(b);
+    if(!node_identity(p,meta,a.blk,meta->nentries)) GUARD_ERROR("invalid NODE for TID publication");
+    for(unsigned j=0;j<n;j++){
+        Address cur=address(meta->flags,set[j].vid);
+        if(cur.blk!=a.blk || (j && set[j-1].vid>=set[j].vid))
+            GUARD_ERROR("unordered NODE changes");
+        set[j].off=cur.off;
+        old[j]=previous_cover(p+cur.off,set+j);
+    }
     LockBuffer(b,BUFFER_LOCK_UNLOCK);
-    link=append_locator(vi,meta->generation,old);
+    for(unsigned j=0;j<n;){
+        unsigned taken;
+        uint64 base=append_locators(vi,meta->generation,old+j,n-j,&taken);
+        if(!j) link=base;
+        if(base!=link+j || !taken) GUARD_ERROR("discontinuous TID history");
+        j+=taken;
+    }
     wal=GenericXLogStart(node);
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     p=GenericXLogRegisterBuffer(wal,b,0);
-    r=p+a.off;
-    tid.ip_posid|=PGADJ_DIRTY|keep;
-    memcpy(r,&tid,6);
-    s64(r+8,link|packed);
-    /* Both the candidate and its certificates are published in one WAL
-     * record. Text bytes, lengths, NULL bit and routing remain intact. */
+    for(unsigned j=0;j<n;j++){
+        ItemPointerData tid=set[j].tid;
+        char *r=p+set[j].off;
+        tid.ip_posid|=PGADJ_DIRTY|set[j].keep;
+        memcpy(r,&tid,6);
+        s64(r+8,(link+j)|set[j].packed);
+    }
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
+}
+
+static void
+invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid,uint16 keep)
+{
+    CoverChange c={.vid=id,.tid=tid,.keep=keep};
+    invalidate_page(node,vi,meta,&c,1);
 }
 
 static void

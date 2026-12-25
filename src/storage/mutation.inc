@@ -98,7 +98,36 @@ typedef struct KBuild {
     KOwner *owner;
     Record record;
     Relation vi;
+    Datum *vids,*images;
+    unsigned pending;
 } KBuild;
+
+/* Each VID appears once in the owner hash. Serialize the first insertion
+ * with the existing generation lock, without indexing the history twice. */
+#define PUBLISH_MAX 2048
+static void
+k_flush(KBuild *k)
+{
+    Oid types[]={INT8OID,INT8ARRAYOID,BYTEAARRAYOID};
+    Datum vals[3];
+    unsigned n=k->pending;
+    if(!n) return;
+    vals[0]=Int64GetDatum(k->w->gen);
+    vals[1]=PointerGetDatum(construct_array(k->vids,n,INT8OID,8,FLOAT8PASSBYVAL,TYPALIGN_DOUBLE));
+    vals[2]=PointerGetDatum(construct_array(k->images,n,BYTEAOID,-1,false,TYPALIGN_INT));
+    if(SPI_execute_with_args(
+        "WITH batch AS MATERIALIZED (SELECT unnest($2) vid,unnest($3) image), "
+        "changed AS (UPDATE pgadj.slot_history h SET image=b.image FROM batch b "
+        "WHERE h.gen=$1 AND h.vid=b.vid RETURNING h.vid), "
+        "added AS (INSERT INTO pgadj.slot_history SELECT $1,b.vid,b.image FROM batch b "
+        "WHERE NOT EXISTS(SELECT 1 FROM changed c WHERE c.vid=b.vid) RETURNING vid) "
+        "SELECT vid FROM changed UNION ALL SELECT vid FROM added",
+        3,types,vals,NULL,false,0)!=SPI_OK_SELECT || SPI_processed!=n)
+        GUARD_ERROR("invalid batch publication");
+    SPI_freetuptable(SPI_tuptable);
+    for(unsigned i=0;i<n;i++) pfree(DatumGetPointer(k->images[i]));
+    k->pending=0;
+}
 
 static void
 k_publish(void *arg,uint64 vid,Route *route)
@@ -109,7 +138,7 @@ k_publish(void *arg,uint64 vid,Route *route)
     unsigned width=layouts[m->flags].node_width;
     Address a=address(m->flags,vid);
     int len=k->owner->deleted?2:(route->n?width-14:18);
-    bytea *image=palloc0(VARHDRSZ+len);
+    bytea *image=MemoryContextAllocZero(k->images?k->w->ctx:CurrentMemoryContext,VARHDRSZ+len);
     char *out=VARDATA(image),raw[104]={0},*r=raw;
     Oid types[]={INT8OID,INT8OID,BYTEAOID};
     Datum vals[]={Int64GetDatum(k->w->gen),Int64GetDatum(vid),PointerGetDatum(image)};
@@ -144,12 +173,54 @@ k_publish(void *arg,uint64 vid,Route *route)
         GenericXLogFinish(log);
     }
     UnlockReleaseBuffer(buf);
+    if(k->images){
+        unsigned i=k->pending++;
+        k->vids[i]=Int64GetDatum(vid);
+        k->images[i]=PointerGetDatum(image);
+        if(k->pending==PUBLISH_MAX) k_flush(k);
+        return;
+    }
     if(SPI_execute_with_args("UPDATE pgadj.slot_history SET image=$3 WHERE gen=$1 AND vid=$2",
                              3,types,vals,NULL,false,0)!=SPI_OK_UPDATE || SPI_processed>1)
         GUARD_ERROR("invalid slot history");
     if(!SPI_processed && SPI_execute_with_args("INSERT INTO pgadj.slot_history VALUES ($1,$2,$3)",
                                  3,types,vals,NULL,false,0)!=SPI_OK_INSERT)
         GUARD_ERROR("cannot publish graph change");
+}
+
+/* Updating the root TID or a covered value cannot change type weights.
+ * A small type on a hub must not rebuild the unrelated Dense trees. */
+static void
+k_publish_sparse(void *arg,uint64 vid,Route *sparse)
+{
+    KBuild *k=arg;
+    if(sparse->dense.block) GUARD_ERROR("unexpected sparse promotion on update");
+    sparse->dense=k->record.route.dense;
+    k_publish(k,vid,sparse);
+}
+
+static bool
+k_sparse_update(KBuild *k,KOwner *o,Route *route)
+{
+    Route part=*route;
+    Stats stats={.project=true,.filter_dir=2};
+    Adj *d=&o->changes->edge;
+    Stream *s;
+    if(!part.xd.block && !part.n) return false;
+    part.dense=(GraphRef){0};
+    s=palloc(sizeof(Stream));
+    stream_init(s,&k->xd,&k->ds,o->vid,&part,0,2,&stats);
+    k->w->arcs+=s->ns;
+    for(unsigned j=0;j<s->ns;j++){
+        Adj *a=s->sparse+j;
+        if(a->td!=d->td || a->eid!=d->eid) continue;
+        if(a->neighbor!=d->neighbor) GUARD_ERROR("wrong sparse endpoint");
+        *a=*d;
+        if(!covered(&k->xd.meta,d->td)) a->prop=PROP_ESCAPE;
+        pack_owner(&k->xd,&k->ds,o->vid,s->sparse,s->ns,k_publish_sparse,k);
+        return true;
+    }
+    return false;
 }
 
 static int
@@ -196,6 +267,23 @@ k_apply_owner(KBuild *k,KOwner *o)
             invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid,0);
         }
         k_publish(k,o->vid,route);
+    }else if(w->mode==3 && o->changes && !o->changes->next && route->n &&
+             !route->xd.block && !route->dense.block){
+        Adj *d=&o->changes->edge;
+        unsigned j=0;
+        while(j<route->n && (route->in[j].td!=d->td || route->in[j].eid!=d->eid)) j++;
+        if(j==route->n || route->in[j].neighbor!=d->neighbor)
+            GUARD_ERROR("missing inline incidence");
+        w->arcs+=route->n;
+        route->n--;
+        memmove(route->in+j,route->in+j+1,(route->n-j)*sizeof(Adj));
+        k_publish(k,o->vid,route);
+    }else if(w->mode==2 && o->changes && !o->changes->next && route->dense.block &&
+             k_sparse_update(k,o,route)){
+        return;
+    }else if(o->changes && !o->changes->next && route->dense.block &&
+             dense_edit(&k->ds,o->vid,route,&o->changes->edge,w->mode,&w->arcs)){
+        k_publish(k,o->vid,route);
     }else{
         HASHCTL ctrl={.keysize=2*sizeof(uint64),.entrysize=2*sizeof(uint64),.hcxt=CurrentMemoryContext};
         HTAB *drop=hash_create("replaced graph edges",16,&ctrl,HASH_BLOBS|HASH_ELEM|HASH_CONTEXT);
@@ -235,6 +323,37 @@ k_apply_owner(KBuild *k,KOwner *o)
     }
 }
 
+static int
+k_cover_order(const void *left,const void *right)
+{
+    const CoverChange *a=left,*b=right;
+    return a->vid<b->vid?-1:a->vid>b->vid;
+}
+
+static void
+k_cover_pages(KBuild *k)
+{
+    KWrite *w=k->w;
+    Builder *ctx=&k->builder;
+    HASH_SEQ_STATUS seq;
+    KOwner *o;
+    CoverChange *changes=palloc_array(CoverChange,hash_get_num_entries(w->owners));
+    unsigned n=0;
+    hash_seq_init(&seq,w->owners);
+    while((o=hash_seq_search(&seq)))
+        changes[n++]=(CoverChange){.vid=o->vid,.tid=o->tid,.keep=w->keep};
+    qsort(changes,n,sizeof(CoverChange),k_cover_order);
+    for(unsigned j=0;j<n;){
+        BlockNumber blk=address(ctx->meta.flags,changes[j].vid).blk;
+        unsigned end=j+1;
+        CHECK_FOR_INTERRUPTS();
+        while(end<n && address(ctx->meta.flags,changes[end].vid).blk==blk) end++;
+        invalidate_page(ctx->store,k->vi,&ctx->meta,changes+j,end-j);
+        j=end;
+    }
+    pfree(changes);
+}
+
 static void
 k_finish(KWrite *w)
 {
@@ -264,11 +383,21 @@ k_finish(KWrite *w)
             w->keep|=i<start ? KEEP_SCALAR : (KEEP_NUMBER<<(i-start));
         }
         table_close(rel,NoLock);
+        if(hash_get_num_entries(w->owners)>1){
+            k_cover_pages(&k);
+            index_close(k.vi,NoLock);
+            relation_close(ctx->store,NoLock);
+            return;
+        }
     }
     if(w->target==w->e){
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
         k.xd.live=k.ds.live=true;
+    }
+    if(hash_get_num_entries(w->owners)>=16 && (w->target==w->e || w->mode!=2)){
+        k.vids=palloc_array(Datum,PUBLISH_MAX);
+        k.images=palloc_array(Datum,PUBLISH_MAX);
     }
     work=AllocSetContextCreate(CurrentMemoryContext,"pgadj dirty owner",ALLOCSET_DEFAULT_SIZES);
     hash_seq_init(&seq,w->owners);
@@ -279,6 +408,7 @@ k_finish(KWrite *w)
         MemoryContextSwitchTo(prev);
         MemoryContextReset(work);
     }
+    k_flush(&k);
     MemoryContextDelete(work);
     index_close(k.vi,NoLock);
     if(w->target==w->e){
