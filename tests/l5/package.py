@@ -21,8 +21,8 @@ groups = [
     "sql",
     "Makefile",
     "pgadj.control",
-    "pgadj_cypher.control",
-    "cypher",
+    "tests/release",
+    "docs/cypher-api.md",
     "tests/build.sh",
     "tests/i",
     "tests/j",
@@ -64,8 +64,6 @@ groups = [
 for x in git("ls-files", "-z", *groups).decode().strip("\0").split("\0"):
     assert "/build/" not in x
     items[prefix + x] = (root / x).read_bytes()
-for x in ["sql/pgadj_cypher--0.8.0.sql"]:
-    items[prefix + x] = (root / x).read_bytes()
 items[prefix + "L5-engine.patch"] = git(
     "diff",
     "3024c08",
@@ -77,8 +75,6 @@ items[prefix + "L5-engine.patch"] = git(
     "Makefile",
     "tests/build.sh",
     "pgadj.control",
-    "pgadj_cypher.control",
-    "cypher",
 )
 items["SHA256SUMS"] = "".join(
     hashlib.sha256(v).hexdigest() + "  " + k + "\n" for k, v in sorted(items.items())

@@ -1,1 +1,4 @@
 *.csv whitespace=cr-at-eol
+# Only the old benchmark harnesses use this companion extension.
+/cypher export-ignore
+/pgadj_cypher.control export-ignore

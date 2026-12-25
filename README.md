@@ -1,3 +1,29 @@
+# pgadj · PostgreSQL 18 原生图索引与 Cypher
+
+点和边存放在 PostgreSQL Heap。pgadj 使用 NODE、Relationship XD 和 Dense 三个 Store 保存邻接索引。应用通过 PostgreSQL 驱动传入 Cypher 原文，读查询使用 `pgadj.cypher_native`，含写子句的查询使用 `pgadj.cypher_write`。
+
+## 默认构建
+
+使用 PostgreSQL 18 的 `pg_config`、PGXS 和相应编译工具链。在新的实验实例上安装。
+
+```bash
+make
+make install
+```
+
+```sql
+CREATE EXTENSION pgadj;
+LOAD 'pgadj';
+```
+
+每个新连接先执行 `LOAD 'pgadj'`。默认只构建和安装 C 扩展 `pgadj`，无需 `PGADJ_CORE_ONLY`、Python、PL/Python 或 AGE。建图与管理仍使用 PostgreSQL 的 SQL 和 PL/pgSQL。当前原生读写入口要求超级用户，写入要求可写的 READ COMMITTED 事务。
+
+[与 Apache AGE 的接口对照和示例](docs/cypher-api.md) · [从建图到读写的完整 SQL](tests/release/pgadj.sql) · [无 Python 构建验收](tests/release/build.sh)
+
+旧的 `cypher/` 和 `pgadj_cypher.control` 仅供 Git 检出中的历史实验使用，已从正式构建、安装和源码归档中移除。历史测试驱动仍可使用 Python。以下各阶段的说明记录当时的实现和测试条件。
+
+---
+
 # pgadj 0.8-L5 · 并发 Cypher 写入、跨页维护和在线回收
 
 本轮在 PostgreSQL 18 上保留点边 Heap 与 NODE、Relationship XD、Dense 三个 Store。批量属性更新按日志页和 NODE 页发布。遍历后更新可在锁定并重读目标后并发提交。Dense 跨页批量编辑复用未改动的叶页。XD 和目录槽、分支、目录页及 TID 历史按安全条件再次分配。
@@ -76,7 +102,7 @@
 
 # pgadj 0.8-J5 · 原生 Cypher 单点查询
 
-`pgadj.cypher_native` 从 AGE 派生的 C 语法树直接生成 PostgreSQL Query。仅构建核心可使用 `PGADJ_CORE_ONLY=1`。J5 支持按属性等值查找顶点，旧版 J4 扩展继续可选安装。详见 [运行示例和限制](tests/j5/README.md) 与 [SF1 对照结果](docs/J5.md)。
+`pgadj.cypher_native` 从 AGE 派生的 C 语法树直接生成 PostgreSQL Query。J5 支持按属性等值查找顶点，曾与旧版 J4 扩展进行对比。详见 [运行示例和限制](tests/j5/README.md) 与 [SF1 对照结果](docs/J5.md)。
 
 ---
 

@@ -1,5 +1,7 @@
 # pgadj 0.8-L5 写入和回收验证
 
+L5 历史报告校验构建时的 Makefile 和源码指纹。复核原始计时请使用 [e76f214](https://github.com/liheng1818/pgadj/tree/e76f214c45fe9b6887a7b09469e3161ee8fe1a41) 的源码和记录。当前发行构建与接口验证见[原生 Cypher 说明](../../docs/cypher-api.md)。
+
 使用 PostgreSQL 18 的独立实验安装。主程序为 C 扩展。SQL 入口接收 Cypher 原文和参数，Python 负责发起测试、核对结果和汇总。用新集群创建扩展。本版新增 retired_aux 队列，扩展了定位日志元数据和可复用的物理块寻址规则。没有旧实例的就地升级脚本。
 
 ## 七组验收
