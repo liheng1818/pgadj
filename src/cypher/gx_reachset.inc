@@ -67,6 +67,7 @@ gr_local(GExpr *e,int slot)
     }
     return false;
 }
+#include "gx_reverse_set.inc"
 static bool
 gr_execute(GQuery *q,GOutput *o)
 {
@@ -96,6 +97,7 @@ gr_execute(GQuery *q,GOutput *o)
     state.p=p;state.limit=Min((int64)131072,(int64)work_mem*2);
     state.map=hash_create("pgadj membership suffixes",512,&ctl,HASH_ELEM|HASH_BLOBS|HASH_CONTEXT);
     gop(q,"ReachableMembership");
+    if(gi_invert(&state,o,left)) return true;
     ids=gseeds(q,p->v,0,&n);
     for(int i=0;i<n;i++){
         int mask=GR_TEST;

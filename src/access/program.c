@@ -24,6 +24,7 @@
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
 bool pgadj_correlate=true,pgadj_predicate_cache=true;
+bool pgadj_reverse_membership=true;
 bool pgadj_sorted_routes=true,pgadj_distance_fusion=true,pgadj_traversal_filters=true;
 bool pgadj_reach_sets=true;
 bool pgadj_endpoint_batches=true,pgadj_distinct_fusion=true;
@@ -330,6 +331,8 @@ pgadj_program_init(void)
                              NULL,&pgadj_predicate_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_traversal_filters","Apply local edge comparisons and memoize constant vertex restrictions.",
                              NULL,&pgadj_traversal_filters,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_reverse_membership","Traverse backwards from selective membership predicates.",
+                             NULL,&pgadj_reverse_membership,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_distance_fusion","Scan one breadth wave for a bound set of distance targets.",
                              NULL,&pgadj_distance_fusion,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",

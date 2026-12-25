@@ -61,7 +61,7 @@ extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
 extern bool pgadj_endpoint_batches,pgadj_distinct_fusion;
-extern bool pgadj_distance_fusion,pgadj_traversal_filters;
+extern bool pgadj_reverse_membership,pgadj_distance_fusion,pgadj_traversal_filters;
 /* True asks the reader to finish this breadth layer, including ties. */
 typedef bool (*GEndpointSink)(void *,const uint64 *,int,int);
 extern int gx_endpoints(GDatabase *,int64,int,int,int,GEndpointSink,void *);
