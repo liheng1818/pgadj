@@ -1,0 +1,25 @@
+name: Check v2 draft downloads and attach checksums
+on:
+  push:
+    branches: [data/ldbc-snb-v2]
+    paths: ['benchmarks/ldbc-v2/verify.py','benchmarks/ldbc-v2/download_v2.py','.github/workflows/verify-v2.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.repository == 'liheng1818/pgadj'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sf: [1, 10, 100]
+    concurrency: pgadj-verify-v2-${{ matrix.sf }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read back each part, verify zstd streams and publish download metadata to drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u benchmarks/ldbc-v2/verify.py ${{ matrix.sf }}
