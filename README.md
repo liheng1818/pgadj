@@ -2,7 +2,7 @@
 
 点和边存放在 PostgreSQL Heap。pgadj 使用 NODE、Relationship XD 和 Dense 三个 Store 保存邻接索引。应用现在用同一个 `pgadj.cypher()` 入口提交读写 Cypher。C 执行器根据解析树选择读写路径，返回 PostgreSQL 类型的记录。旧入口 `pgadj.cypher_native` 和 `pgadj.cypher_write` 继续可用。
 
-[0.9 使用说明与验收结果](docs/0.9.md) · [SF1 统一入口实测与 49 项明细](docs/0.9-G.md) · [可直接执行的验收脚本](tests/native09/run.sql)
+[0.9 使用说明与验收结果](docs/0.9.md) · [0.9-H 遍历优化与 49 项热测](docs/0.9-H.md) · [0.9-G 对照](docs/0.9-G.md) · [可直接执行的验收脚本](tests/native09/run.sql)
 
 本版用于新建的 PostgreSQL 18 实验库，没有从旧 0.8 实例原地升级的脚本。已覆盖一部分 openCypher，尚未通过全量 TCK。
 

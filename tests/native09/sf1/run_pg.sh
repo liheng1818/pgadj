@@ -47,6 +47,9 @@ cluster "$harness/reads.py" "$engine" probe |tee "results/$engine-probe.log"
 cluster "$harness/reads.py" "$engine" bench |tee "results/$engine-reads.log"
 if [[ $engine == pg09 ]]; then
   cluster "$harness/reads.py" legacy09 bench |tee results/legacy09-reads.log
+  if [[ ${PGADJ_H_CONTROLS:-0} == 1 ]]; then
+    cluster "$harness/h/paired.py" |tee results/paired.log
+  fi
 fi
 cluster "$harness/bind_suite.py" write
 cluster "$root/tests/l5/bench_write.py" "$write" 10 sf1 |tee "results/$engine-write.log"
