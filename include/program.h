@@ -10,6 +10,7 @@ typedef struct GEdge {
     int64 id,src,dst,value;
     int kind;
     bool null,loaded;
+    ItemPointerData root;
 } GEdge;
 typedef struct GInfo {
     ExpandStats storage;
@@ -60,6 +61,7 @@ typedef struct GArcCursor GArcCursor;
 extern GArcCursor *gx_cursor_open(GDatabase *,int64,int,int,int,int64);
 extern bool gx_cursor_next(GArcCursor *,GEdge *);
 extern void gx_cursor_close(GArcCursor *);
+extern Jsonb *gx_edge_json(GDatabase *,GEdge *,int,bool);
 typedef struct GTrailCursor GTrailCursor;
 extern GTrailCursor *gx_trail_open(GDatabase *,int,int *,int *);
 extern void gx_trail_stage(GTrailCursor *,const uint64 *,int);

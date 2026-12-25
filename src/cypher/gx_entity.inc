@@ -58,12 +58,33 @@ ge_put(GList *m,char *key,GV val)
 }
 
 static GV
+ge_extra(GQuery *q,GV v)
+{
+    Jsonb *json=NULL;
+    JsonbIterator *it;
+    JsonbValue token;
+    JsonbIteratorToken kind;
+    if(v.tag==GNODE && q->vertex_props){
+        bool z;
+        Datum d=gx_attr(q->db,v.i,q->vertex_props,JSONBOID,&z);
+        if(!z) json=DatumGetJsonbP(d);
+    }else if(v.tag==GREL && q->edge_props)
+        json=gx_edge_json(q->db,v.e,q->edge_props,q->writing);
+    if(!json) return gnull();
+    gxneed(JB_ROOT_IS_OBJECT(json),"pgadj_props must be an object");
+    it=JsonbIteratorInit(&json->root);
+    kind=JsonbIteratorNext(&it,&token,false);
+    return gx_value(&it,kind,&token);
+}
+
+static GV
 ge_properties(GQuery *q,GV v)
 {
-    GV map;
+    GV map,extra;
     if(v.tag==GMAP) return v;
     gxneed(v.tag==GNODE || v.tag==GREL,"expected graph entity");
-    map=glist(GMAP,v.tag==GNODE?q->nfields:1);
+    extra=ge_extra(q,v);
+    map=glist(GMAP,(v.tag==GNODE?q->nfields:1)+(extra.tag?extra.l->n:0));
     map.l->names=gxnew(char *,map.l->cap);
     if(v.tag==GREL){
         GType *t=ge_type(q,v.e);
@@ -80,6 +101,11 @@ ge_properties(GQuery *q,GV v)
             if(bms_is_member(f->att,atts)) ge_put(map.l,f->name,gprop(q,v,f->name));
         }
         bms_free(atts);
+    }
+    if(extra.tag) for(int i=0;i<extra.l->n;i++){
+        char *key=extra.l->names[i];
+        if(v.tag==GNODE?gfield(q,key)!=NULL:gxstr(ge_type(q,v.e)->field,key)) continue;
+        ge_put(map.l,key,extra.l->v[i]);
     }
     return map;
 }

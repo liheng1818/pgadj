@@ -31,6 +31,13 @@ static void gparams(GQuery *q,Datum names_,Datum values,Oid type)
         if(!vn[i]) q->param[j]=type==INT8OID?gint(DatumGetInt64(vs[i])):gtext(TextDatumGetCString(vs[i]));
     }
 }
+/* A nullable jsonb column opts in independently on either heap. */
+static int gextra_column(Oid heap)
+{
+    int att=get_attnum(heap,"pgadj_props");
+    if(att<=0 || get_atttype(heap,att)!=JSONBOID) return 0;
+    return att;
+}
 static void gmodel(GQuery *q,Datum graph)
 {
     ExpandSpec spec={0};
@@ -50,6 +57,8 @@ static void gmodel(GQuery *q,Datum graph)
                 spec.generation=DatumGetInt64(FIELD("generation",INT8OID));
                 q->db=gx_open(&spec,q->info);
                 q->graph=spec;
+                q->vertex_props=gextra_column(spec.heap);
+                q->edge_props=gextra_column(spec.edges);
             }else if(k==1){
                 ArrayType *a=DatumGetArrayTypeP(FIELD("label_ids",INT4ARRAYOID));
                 int n,m,nlists=0;
@@ -77,7 +86,8 @@ static void gmodel(GQuery *q,Datum graph)
                         gxneed(q->nfields<GX_SLOTS,"too many fields");
                         f=&q->fields[q->nfields++];
                         f->name=keys[i]; f->att=att; f->type=get_atttype(spec.heap,att);
-                        gxneed(f->type==INT8OID || f->type==INT4OID || f->type==TEXTOID || f->type==BOOLOID,
+                        gxneed(f->type==INT8OID || f->type==INT4OID || f->type==TEXTOID || f->type==BOOLOID ||
+                               f->type==FLOAT8OID,
                                "unsupported property type");
                     }
                     gxneed(f->att==att,"conflicting vertex mappings for %s",keys[i]);

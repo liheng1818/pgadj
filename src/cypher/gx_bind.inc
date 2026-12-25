@@ -288,9 +288,9 @@ static void gbvertex(GQuery *q,GVertex *v,cypher_node *a)
             GField *f;
             v->keys[j]=strVal(list_nth(kv,2*j));
             f=gfield(q,v->keys[j]);
-            gxneed(f,"unknown vertex property %s",v->keys[j]);
+            gxneed(f || q->vertex_props,"unknown vertex property %s",v->keys[j]);
             v->vals[j]=gbind(q,list_nth(kv,2*j+1));
-            if(v->label && f->att==v->label->key && f->type==INT8OID)
+            if(f && v->label && f->att==v->label->key && f->type==INT8OID)
                 v->seek[0]=v->vals[j];
         }
     }

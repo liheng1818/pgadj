@@ -249,6 +249,7 @@ gx_read_one(GDatabase *db,Iter *it,int kind,bool project,bool direct,GEdge *v)
             r->edges.fetches++;
             edge_fetch(it,a);
         }else if(!graph_vm_hit(&r->edges,&a->root)) edge_fetch(it,a);
+        v->root=a->root;
         v->id=a->eid;
         v->src=a->td&1?a->neighbor:vid;
         v->dst=a->td&1?vid:a->neighbor;
@@ -310,6 +311,43 @@ gx_cursor_close(GArcCursor *c)
     c->next=c->db->idle;
     c->db->idle=c;
 }
+/* Dynamic properties are projected only on demand. Resolve by the TID
+ * carried by the arc. A new/updated edge can have a different heap root
+ * after a write barrier; reacquire its reference through the adjacency. */
+Jsonb *
+gx_edge_json(GDatabase *db,GEdge *edge,int att,bool writing)
+{
+    Reader *r=&db->r;
+    ItemPointerData tid=edge->root;
+    bool again=false,dead=false,z;
+    Datum data;
+    Jsonb *result;
+    int64 keys[4]={edge->src,edge->dst,edge->id,edge->kind};
+    if(writing || !ItemPointerIsValid(&tid)){
+        GArcCursor *c=gx_cursor_open(db,edge->src,edge->kind,0,0,edge->dst);
+        GEdge next;
+        ItemPointerSetInvalid(&tid);
+        while(gx_cursor_next(c,&next) && next.dst==edge->dst){
+            if(next.id==edge->id){tid=next.root;break;}
+        }
+        gx_cursor_close(c);
+        if(!ItemPointerIsValid(&tid)) GUARD_ERROR("missing edge after write");
+    }
+    table_index_fetch_reset(r->scan);
+    if(!table_index_fetch_tuple(r->scan,&tid,GetActiveSnapshot(),r->slot,&again,&dead) || again || dead)
+        GUARD_ERROR("edge property root not uniquely visible");
+    for(int i=0;i<4;i++){
+        data=slot_getattr(r->slot,r->keys[i],&z);
+        if(z || (i==3?DatumGetInt32(data):DatumGetInt64(data))!=keys[i])
+            GUARD_ERROR("edge property key mismatch");
+    }
+    data=slot_getattr(r->slot,att,&z);
+    result=z?NULL:DatumGetJsonbPCopy(data);
+    ExecClearTuple(r->slot);
+    r->stats.checks++;
+    return result;
+}
+
 GEdge *
 gx_expand(GDatabase *db,int64 vid,int kind,int dir,int attr,int *n)
 {

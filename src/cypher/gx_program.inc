@@ -136,6 +136,8 @@ struct GQuery {
     struct GPLine *line;
     int orders;
     GInfo *info;
+    int vertex_props,edge_props;
+    bool writing;
     int nv,ns,np,nlabels,ntypes,nfields,at,offset; uint64 work;
     unsigned need[GX_SLOTS];
     GV env[GX_SLOTS],param[GX_SLOTS];

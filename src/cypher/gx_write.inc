@@ -81,7 +81,7 @@ static void wcreate(GQuery *q,WStep *w,cypher_path *path,GPath *merge)
             gxneed(v->props->op==X_MAP,"expected a property map");
             for(int j=0;j<v->props->n;j++){
                 GField *f=gfield(q,v->props->keys[j]);
-                gxneed(f && bms_is_member(f->att,v->label->columns),"unknown property %s",v->props->keys[j]);
+                gxneed(f?bms_is_member(f->att,v->label->columns):q->vertex_props!=0,"unknown property %s",v->props->keys[j]);
             }
         }
         slots[i]=v->slot=merge?slot:gdeclare(q,a->name);
@@ -103,8 +103,10 @@ static void wcreate(GQuery *q,WStep *w,cypher_path *path,GPath *merge)
         e->left=slots[i+(a->dir<0)];e->right=slots[i+(a->dir>0)];
         if(a->props){
             e->props=gbind(q,a->props);
-            gxneed(e->props->op==X_MAP && e->props->n==1 && e->type->att &&
-                   gxstr(e->props->keys[0],e->type->field),"unsupported relationship property");
+            gxneed(e->props->op==X_MAP,"expected a relationship property map");
+            for(int j=0;j<e->props->n;j++)
+                gxneed(q->edge_props || (e->type->att && gxstr(e->props->keys[j],e->type->field)),
+                       "unknown relationship property %s",e->props->keys[j]);
         }
         gxneed(merge || gslot(q,a->name)<0,"duplicate relationship variable");
         e->slot=merge?merge->r[i].slot:gdeclare(q,a->name);
@@ -254,6 +256,7 @@ static char *wtext(GV v,bool split)
         return buf.data;
     }
     if(v.tag==GSTR) return v.s;
+    if(v.tag==GREAL) return DatumGetCString(DirectFunctionCall1(float8out,Float8GetDatum(v.d)));
     if(v.tag==GBOOL) return v.i?"true":"false";
     gxneed(v.tag==GINT,"expected a mapped scalar");
     return psprintf(INT64_FORMAT,v.i);
@@ -268,7 +271,8 @@ static void wput(TupleDesc d,Datum *values,bool *nulls,int att,GV value,bool spl
     if(type==TEXTOID){
         gxneed(split || value.tag==GSTR,"expected text");
         values[att-1]=CStringGetTextDatum(wtext(value,split));
-    }else if(type==BOOLOID && value.tag==GBOOL) values[att-1]=BoolGetDatum(value.i);
+    }else if(type==FLOAT8OID && gnum(value)) values[att-1]=Float8GetDatum(gdbl(value));
+    else if(type==BOOLOID && value.tag==GBOOL) values[att-1]=BoolGetDatum(value.i);
     else if(type==INT8OID && value.tag==GINT) values[att-1]=Int64GetDatum(value.i);
     else if(type==INT4OID && value.tag==GINT && value.i>=PG_INT32_MIN && value.i<=PG_INT32_MAX)
         values[att-1]=Int32GetDatum(value.i);
@@ -345,6 +349,11 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
     bool *nulls=gxnew(bool,d->natts);
     HeapTuple tuple;
     int64 id;
+    GV extra=gnull();
+    if(x->props && (x->type?q->edge_props:q->vertex_props)){
+        extra=glist(GMAP,x->props->n);
+        extra.l->names=gxnew(char *,extra.l->cap);
+    }
     wallocate(p);
     memset(nulls,true,d->natts);
 #define ADDCOL(k,v) wput(d,values,nulls,get_attnum(RelationGetRelid(r),k),gint(v),false)
@@ -357,10 +366,13 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
         id=++p->eid;
         ADDCOL("src",a.i);ADDCOL("dst",b.i);ADDCOL("eid",id);ADDCOL("type_id",t->kind);
         *e=(GEdge){.id=id,.src=a.i,.dst=b.i,.kind=t->kind,.loaded=true,.null=true};
-        if(x->props){
-            GV val=geval(q,x->props->a[0]);
-            wput(d,values,nulls,x->type->att,val,false);
-            e->null=!val.tag;e->value=val.i;
+        if(x->props) for(int j=0;j<x->props->n;j++){
+            GV val=geval(q,x->props->a[j]);
+            char *key=x->props->keys[j];
+            if(t->att && gxstr(key,t->field)){
+                wput(d,values,nulls,t->att,val,false);
+                e->null=!val.tag;e->value=val.i;
+            }else ge_put(extra.l,key,val);
         }
         if(x->slot>=0) q->env[x->slot]=(GV){.tag=GREL,.e=e};
     }else{
@@ -376,11 +388,18 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
         if(x->label->filteratt) wput(d,values,nulls,x->label->filteratt,gtext(x->label->filter),false);
         if(x->props) for(int j=0;j<x->props->n;j++){
             GField *f=gfield(q,x->props->keys[j]);
-            wput(d,values,nulls,f->att,geval(q,x->props->a[j]),f->split);
+            GV val=geval(q,x->props->a[j]);
+            if(f) wput(d,values,nulls,f->att,val,f->split);
+            else ge_put(extra.l,x->props->keys[j],val);
         }
         q->env[x->slot]=gnode(id);
     }
 #undef ADDCOL
+    if(extra.tag){
+        int att=x->type?q->edge_props:q->vertex_props;
+        values[att-1]=gx_jsonb(extra);
+        nulls[att-1]=false;
+    }
     tuple=heap_form_tuple(d,values,nulls);
     *row=HeapTupleGetDatum(tuple);
     return id;
@@ -451,6 +470,24 @@ static void wdelete(WPlan *p,WStep *w,GOutput *in)
     wrefresh(p);
 }
 
+/* Only called after target locking and the new statement snapshot. Preserve
+ * unrelated keys. Null removes a key, including for SET += and REMOVE. */
+static char *wpatch(GQuery *q,GV v,char *key,GV value)
+{
+    GV old=ge_extra(q,v);
+    GV map=glist(GMAP,old.tag?old.l->n+1:1);
+    StringInfoData buf;
+    map.l->names=gxnew(char *,map.l->cap);
+    if(old.tag) for(int j=0;j<old.l->n;j++){
+        if(!gxstr(old.l->names[j],key))
+            ge_put(map.l,old.l->names[j],old.l->v[j]);
+    }
+    ge_put(map.l,key,value);
+    initStringInfo(&buf);
+    gx_json(&buf,map);
+    return buf.data;
+}
+
 static void wupdates(WPlan *p,List *sets,GOutput *o)
 {
     GQuery *q=p->q;
@@ -478,7 +515,7 @@ static void wupdates(WPlan *p,List *sets,GOutput *o)
         for(int i=0;i<o->n;i++){
             GV v,val;
             int att=0;
-            bool split=false;
+            bool split=false,extra=false;
             char *s,*field;
             gassign(q,o->stage,o->rows[i]->v);
             v=q->env[u->slot];
@@ -491,18 +528,22 @@ static void wupdates(WPlan *p,List *sets,GOutput *o)
                     GLabel *l=q->labels+j;
                     if(wcontains(l,k) && bms_is_member(f->att,l->columns)) att=f->att;
                 }
+                if(!f && q->vertex_props){extra=true;att=q->vertex_props;}
                 gxneed(att,"unknown vertex property %s",u->key);
-                split=f->split;
+                split=f && f->split;
             }else if(v.tag==GREL){
                 for(int j=0;j<q->ntypes;j++){
                     GType *t=q->types+j;
                     if(t->kind==v.e->kind && gxstr(t->field,u->key)) att=t->att;
                 }
-                gxneed(att && (!val.tag || val.tag==GINT),"invalid edge property %s",u->key);
-                v.e->value=val.i;v.e->null=!val.tag;v.e->loaded=true;
+                if(!att && q->edge_props){extra=true;att=q->edge_props;}
+                else{
+                    gxneed(att && (!val.tag || val.tag==GINT),"invalid edge property %s",u->key);
+                    v.e->value=val.i;v.e->null=!val.tag;v.e->loaded=true;
+                }
             }else invalid("pgadj: SET needs a graph entity");
             field=get_attname(v.tag==GNODE?q->graph.heap:q->graph.edges,att,false);
-            s=wtext(val,split);
+            s=extra?wpatch(q,v,u->key,val):wtext(val,split);
             if(n && (vertex!=(v.tag==GNODE) || !gxstr(field,col) ||
                      (s && last?!gxstr(s,last):s!=last))){
                 p->count[4]+=wdml(p,vertex?"vset":"eset",ids,n,col,last?cstring_to_text(last):NULL,NULL);
@@ -603,7 +644,7 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
     List *steps;
     q->root=CurrentMemoryContext;
     q->tmp=AllocSetContextCreate(q->root,"pgadj write eval",ALLOCSET_DEFAULT_SIZES);
-    p->q=q;q->info=info;info->linear=true;
+    p->q=q;q->info=info;info->linear=true;q->writing=true;
     initStringInfo(&q->ops);initStringInfo(&q->choices);
     gx_params(q,DatumGetJsonbP(args[2]));
     gmodel(q,args[0]);

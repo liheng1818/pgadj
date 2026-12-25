@@ -108,6 +108,7 @@ gx_range_next(GRange *r,int64 *id,int64 *value,GEdge *edge)
         if(j==r->n) return true;
         if(r->edges){
             AttrNumber *a=db->r.keys;
+            edge->root=r->slot->tts_tid;
             edge->src=gx_column(r->slot,a[0]);
             edge->dst=gx_column(r->slot,a[1]);
             edge->id=gx_column(r->slot,a[2]);

@@ -71,5 +71,14 @@ SELECT :'before_name'='Bob' AND :'after_name'='Chen' AND :'restored_name'='Bob'
   DO $$ BEGIN RAISE EXCEPTION 'native Cypher result mismatch'; END $$;
 \endif
 DEALLOCATE friends;
+DO $test$
+BEGIN
+  BEGIN
+    PERFORM * FROM pgadj.cypher('demo', $$MATCH (p:Person) SET p.unknown='x'$$) AS t(result jsonb);
+    RAISE EXCEPTION 'expected unmapped write rejection';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    IF SQLERRM NOT LIKE '%unknown vertex property%' THEN RAISE; END IF;
+  END;
+END $test$;
 DEALLOCATE rename_person;
 ROLLBACK;

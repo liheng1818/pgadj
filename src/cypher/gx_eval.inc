@@ -65,16 +65,17 @@ static GV gprop(GQuery *q,GV v,char *key)
                 return v.e->null?gnull():gint(v.e->value);
             }
         }
-        return gnull();
+        return q->edge_props?gprop(q,ge_extra(q,v),key):gnull();
     }
     if(v.tag==GNODE){
         GField *f=gfield(q,key);
         bool z;
         Datum data;
         char *s;
-        if(!f) return gnull();
+        if(!f) return q->vertex_props?gprop(q,ge_extra(q,v),key):gnull();
         data=gx_attr(q->db,v.i,f->att,f->type,&z);
         if(z) return gnull();
+        if(f->type==FLOAT8OID) return greal(DatumGetFloat8(data));
         if(f->type==INT8OID) return gint(DatumGetInt64(data));
         if(f->type==INT4OID) return gint(DatumGetInt32(data));
         if(f->type==BOOLOID) return gbool(DatumGetBool(data));
