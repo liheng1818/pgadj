@@ -20,4 +20,5 @@ END $$;
 \ir i_filter.sql
 \ir i_reverse.sql
 \ir i_late.sql
+\ir i_guard.sql
 ROLLBACK;

@@ -80,6 +80,7 @@ typedef struct GVertex {
     GExpr *seek[2],*anchors;
     char *text;
     int textatt;
+    HTAB *eligible;
     int attempts;
     int64 *tested; /* signed VID encodes the outcome of a local test */
 } GVertex;

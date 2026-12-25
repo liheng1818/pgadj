@@ -24,6 +24,7 @@
 #include "catalog/pg_class.h"
 #include "access/htup_details.h"
 bool pgadj_correlate=true,pgadj_predicate_cache=true;
+bool pgadj_endpoint_guard=true;
 bool pgadj_late_topk=true,pgadj_reverse_membership=true;
 bool pgadj_sorted_routes=true,pgadj_distance_fusion=true,pgadj_traversal_filters=true;
 bool pgadj_reach_sets=true;
@@ -161,6 +162,8 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Vertex binding hits",binding_hits);
         STAT("TopK properties deferred",deferred);
         STAT("TopK properties resolved",late_reads);
+        STAT("Endpoint guard rejects",guard_rejects);
+        STAT("Reverse guard edges",guard_edges);
         STAT("Distance answers",distance_only);
         STAT("Distance targets reached",wave_hits);
         STAT("Distance layer cutoffs",wave_stops);
@@ -337,6 +340,8 @@ pgadj_program_init(void)
                              NULL,&pgadj_reverse_membership,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_late_topk","Resolve non-ordering vertex projections only for retained Top-K rows.",
                              NULL,&pgadj_late_topk,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_endpoint_guard","Prune fixed expansions using the predecessors of bound endpoint keys.",
+                             NULL,&pgadj_endpoint_guard,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_distance_fusion","Scan one breadth wave for a bound set of distance targets.",
                              NULL,&pgadj_distance_fusion,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",

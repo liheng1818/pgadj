@@ -78,6 +78,10 @@ static bool
 gvertex(GQuery *q,GVertex *v,int64 id)
 {
     const Size bytes=2048*sizeof(int64);
+    if(v->eligible && !hash_search(v->eligible,&id,HASH_FIND,NULL)){
+        q->info->guard_rejects++;
+        return false;
+    }
     if(v->tested){
         int64 *slot=&v->tested[(uint64)id%2048];
         bool ok;

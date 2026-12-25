@@ -20,6 +20,7 @@ typedef struct GInfo {
     uint64 ir_edges,ir_matches,semi_hits,semi_builds,exact_edges,verified;
     bool linear;
     uint64 alternatives,denied,sample_min,sample_max,sample_capped,cache_hits,cache_misses,heap_updates;
+    uint64 guard_rejects,guard_edges;
     uint64 deferred,late_reads;
     uint64 edge_rejects,binding_hits;
     uint64 pairs,distance_only,wave_hits,wave_stops;
@@ -62,7 +63,8 @@ extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
 extern bool pgadj_endpoint_batches,pgadj_distinct_fusion;
-extern bool pgadj_late_topk,pgadj_reverse_membership,pgadj_distance_fusion,pgadj_traversal_filters;
+extern int64 *gx_index_seeds(GDatabase *,int,int64,int,int *);
+extern bool pgadj_endpoint_guard,pgadj_late_topk,pgadj_reverse_membership,pgadj_distance_fusion,pgadj_traversal_filters;
 /* True asks the reader to finish this breadth layer, including ties. */
 typedef bool (*GEndpointSink)(void *,const uint64 *,int,int);
 extern int gx_endpoints(GDatabase *,int64,int,int,int,GEndpointSink,void *);

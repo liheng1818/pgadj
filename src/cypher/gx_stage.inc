@@ -222,6 +222,7 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_endpoints.inc"
 #include "gx_distances.inc"
 #include "gx_late.inc"
+#include "gx_guard.inc"
 /* Fuse adjacent operators on the bound slots. Keep any order/limit
  * barrier on the producer. Consumers that traverse, evaluate subqueries
  * or invoke arbitrary expressions still run after full materialization. */
@@ -279,6 +280,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     if(!reduced && !reach && !endpoints && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
     if(!reduced && !reach && !alternate && !endpoints){
         GTidBatch *batch=gb_columns(q,s,input);
+        if(pgadj_endpoint_guard && input) gi_guard(q,s,input);
         MemoryContextReset(arena);
         for(int i=0;!o->done && i<(input?input->n:1);i++){
             if(batch){

@@ -200,8 +200,8 @@ gx_attr(GDatabase *db,int64 vid,int att,Oid type,bool *null)
 
 /* Choose only complete, ordinary integer B-tree indexes on a seed attribute.
  * Graph edges never use a relational key search. */
-int64 *
-gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const char *expected)
+static int64 *
+gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const char *expected,bool index_only)
 {
     Relation heap=db->r.vertex,idx=NULL;
     bool all=att==0 && label<0;
@@ -230,6 +230,11 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
             break;
         }
         index_close(ind,AccessShareLock);
+    }
+    if(index_only && !idx){
+        ExecDropSingleTupleTableSlot(slot);
+        pfree(result);
+        return NULL;
     }
     if(idx){
         sk.sk_attno=1;
@@ -265,6 +270,13 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
         }
         d=slot_getattr(slot,db->vatt,&null);
         if(null) GUARD_ERROR("invalid seed key");
+        if(index_only && *count>=256){
+            index_endscan(scan);
+            index_close(idx,AccessShareLock);
+            ExecDropSingleTupleTableSlot(slot);
+            pfree(result);
+            return NULL;
+        }
         if(*count==cap){
             if(cap>MaxAllocSize/(2*sizeof(int64))) GUARD_ERROR("too many seeds");
             cap*=2;
@@ -276,6 +288,18 @@ gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const
     else table_endscan(seq);
     ExecDropSingleTupleTableSlot(slot);
     return result;
+}
+
+int64 *
+gx_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,const char *expected)
+{
+    return gx_find_seeds(db,att,key,label,count,text_att,expected,false);
+}
+
+int64 *
+gx_index_seeds(GDatabase *db,int att,int64 key,int label,int *count)
+{
+    return gx_find_seeds(db,att,key,label,count,0,NULL,true);
 }
 
 /* Cost probes have the same visibility rules as expansion. Do not allocate
