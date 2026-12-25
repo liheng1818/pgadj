@@ -31,6 +31,8 @@ typedef struct GInfo {
     uint64 route_keys,route_blocks;
     uint64 reach_reuse,reach_visits,reach_cycles;
     uint64 forwarded,counted,visited_bytes,bitmap_sorts,model_hits;
+    uint64 vector_rows,heap_us,publish_us,heap_wal,publish_wal,changed_arcs;
+    uint64 prefix_us,detach_us,prelock_us,dense_edits,sparse_edits;
     uint64 delete_inputs,detach_visits,delete_edge_keys,write_locks,write_batches;
     char *ops,*choices;
 } GInfo;
@@ -45,7 +47,9 @@ extern void gx_write(Datum *,TupleTableSlot *,GInfo *);
 typedef struct GDml {
     Oid v,e,vi,ei,node,xd,ds;
     int64 graph,gen;
-    bool ready;
+    bool ready,prelocked;
+    GInfo *profile;
+    ArrayType *assignments;
 } GDml;
 extern void pgadj_write_binding(Datum,GDml *);
 extern GDml gx_validated_binding(GDatabase *);

@@ -6,7 +6,7 @@ root=$PWD
 : "${PG18_PREFIX:?use a disposable PostgreSQL 18 installation prefix}"
 : "${PG18_INCLUDE:?provide PG18 server headers}"
 mode=${1:-smoke}
-[[ "$mode" =~ ^(smoke|layers|mvcc|fault|recycle|snapshot|coverage|mixed|fields|control|granular|rebind|retained|wide|dense|cascade|batch|deep|hub|durable|writes|parallel|local|reclaim|scopes|recycle5|spans|semantic|bulk5|guards|tck5)$ ]]
+[[ "$mode" =~ ^(smoke|layers|mvcc|fault|recycle|snapshot|coverage|mixed|fields|control|granular|rebind|retained|wide|dense|cascade|batch|deep|hub|durable|writes|parallel|local|reclaim|scopes|recycle5|spans|semantic|bulk5|guards|tck5|j09)$ ]]
 mkdir -p build results
 target=results
 PGHOST=$(mktemp -d "$PWD/build/a-XXXXXX")
@@ -62,7 +62,7 @@ jit=off
 CONF
 "$bin/pg_ctl" -w -D "$PGDATA" -l "$PGHOST/log" start
 export PYTHONPATH=$root/../k
-if [[ -f "$mode.py" && ! -L "$mode.py" ]];then python3 -B -u "$mode.py";elif [[ -f "../l3/$mode.py" && ! -L "../l3/$mode.py" ]];then python3 -B -u "../l3/$mode.py";elif [[ -f "../l2/$mode.py" ]];then python3 -B -u "../l2/$mode.py";elif [[ -f "../l/$mode.py" ]];then python3 -B -u "../l/$mode.py";else python3 -B -u "../k/$mode.py";fi
+if [[ -f "$mode.py" && ! -L "$mode.py" ]];then python3 -B -u "$mode.py";elif [[ "$mode" == j09 ]];then python3 -B -u ../native09/sf1/j/maintenance.py "${J_VER:?I or J}" "${J_OUT:?absolute result path}";elif [[ -f "../l3/$mode.py" && ! -L "../l3/$mode.py" ]];then python3 -B -u "../l3/$mode.py";elif [[ -f "../l2/$mode.py" ]];then python3 -B -u "../l2/$mode.py";elif [[ -f "../l/$mode.py" ]];then python3 -B -u "../l/$mode.py";else python3 -B -u "../k/$mode.py";fi
 "$bin/pg_ctl" -w -D "$PGDATA" stop -m fast
 "$bin/pg_checksums" --check -D "$PGDATA" > "$target/checksums-$mode.txt"
 cat "$target/checksums-$mode.txt"

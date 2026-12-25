@@ -116,6 +116,17 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         ExplainPropertyText("Graph decisions",s->choices?s->choices:"",es);
 #define STAT(k,v) ExplainPropertyUInteger(k,NULL,s->v,es)
         if(((ProgramState *)node)->writing){
+            STAT("Vector assignments",vector_rows);
+            STAT("Write prelock us",prelock_us);
+            STAT("Write match us",prefix_us);
+            STAT("Detach collect us",detach_us);
+            STAT("Heap and indexes us",heap_us);
+            STAT("Graph maintenance us",publish_us);
+            STAT("Heap and indexes WAL bytes",heap_wal);
+            STAT("Graph maintenance WAL bytes",publish_wal);
+            STAT("Maintenance arcs examined",changed_arcs);
+            STAT("Dense local edits",dense_edits);
+            STAT("Sparse local edits",sparse_edits);
             STAT("Delete vertex inputs",delete_inputs);
             STAT("Unique detach expands",detach_visits);
             STAT("Unique edge deletes",delete_edge_keys);

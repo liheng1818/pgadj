@@ -433,11 +433,21 @@ static int wunique(Datum *keys,int n)
     return used;
 }
 
+static uint64 welapsed(instr_time start)
+{
+    instr_time now;
+    INSTR_TIME_SET_CURRENT(now);
+    INSTR_TIME_SUBTRACT(now,start);
+    return INSTR_TIME_GET_MICROSEC(now);
+}
+
 static void wdelete(WPlan *p,WStep *w,GOutput *in)
 {
     GQuery *q=p->q;
     ArrayBuildState *vids=NULL,*eids=NULL;
     ListCell *cell;
+    instr_time start;
+    INSTR_TIME_SET_CURRENT(start);
     for(int i=0;i<in->n;i++){
         gassign(q,in->stage,in->rows[i]->v);
         foreach(cell,w->deletes){
@@ -454,16 +464,20 @@ static void wdelete(WPlan *p,WStep *w,GOutput *in)
     if(vids){
         vids->nelems=wunique(vids->dvalues,vids->nelems);
         if(w->detach) for(int i=0;i<vids->nelems;i++){
-            int n;
-            GEdge *es=gx_expand(q->db,DatumGetInt64(vids->dvalues[i]),0,2,0,&n);
+            GEdge edge;
+            GArcCursor *c=gx_cursor_open(q->db,DatumGetInt64(vids->dvalues[i]),0,2,0,0);
             q->info->detach_visits++;
-            for(int j=0;j<n;j++) eids=accumArrayResult(eids,Int64GetDatum(es[j].id),false,INT8OID,q->root);
-            pfree(es);
+            while(gx_cursor_next(c,&edge))
+                eids=accumArrayResult(eids,Int64GetDatum(edge.id),false,INT8OID,q->root);
+            gx_cursor_close(c);
         }
     }
     if(eids){
         eids->nelems=wunique(eids->dvalues,eids->nelems);
         q->info->delete_edge_keys+=eids->nelems;
+    }
+    q->info->detach_us+=welapsed(start);
+    if(eids){
         p->count[3]+=wdml(p,"edelete",eids->dvalues,eids->nelems,NULL,NULL,NULL);
     }
     if(vids) p->count[2]+=wdml(p,"vdelete",vids->dvalues,vids->nelems,NULL,NULL,NULL);
@@ -488,6 +502,44 @@ static char *wpatch(GQuery *q,GV v,char *key,GV value)
     return buf.data;
 }
 
+/* Bind one typed assignment per physical key. UPDATE FROM must never
+ * see two values for a single target. Preserve the original ordered runs
+ * when a key is repeated, including NULL transitions and RETURN rows. */
+static bool wsame(const char *a,const char *b)
+{
+    return a && b?gxstr(a,b):a==b;
+}
+
+static void wassign(WPlan *p,bool vertex,Datum *ids,int n,char *col,char **values)
+{
+    const char *op=vertex?"vset":"eset";
+    int first=1;
+    while(first<n && wsame(values[0],values[first])) first++;
+    if(first<n){
+        Datum *keys=palloc_array(Datum,n);
+        memcpy(keys,ids,n*sizeof(Datum));
+        if(wunique(keys,n)==n){
+            bool *nulls=gxnew(bool,n);
+            int lb=1;
+            for(int i=0;i<n;i++){
+                nulls[i]=!values[i];
+                keys[i]=nulls[i]?0:CStringGetTextDatum(values[i]);
+            }
+            p->binding.assignments=construct_md_array(keys,nulls,1,&n,&lb,TEXTOID,-1,false,TYPALIGN_INT);
+            p->count[4]+=wdml(p,op,ids,n,col,NULL,NULL);
+            p->binding.assignments=NULL;
+            p->q->info->vector_rows+=n;
+            return;
+        }
+    }
+    for(int i=0;i<n;){
+        int end=i+1;
+        while(end<n && wsame(values[i],values[end])) end++;
+        p->count[4]+=wdml(p,op,ids+i,end-i,col,values[i]?cstring_to_text(values[i]):NULL,NULL);
+        i=end;
+    }
+}
+
 static void wupdates(WPlan *p,List *sets,GOutput *o)
 {
     GQuery *q=p->q;
@@ -498,7 +550,8 @@ static void wupdates(WPlan *p,List *sets,GOutput *o)
         Datum *ids=gxnew(Datum,o->n+1);
         int n=0;
         bool vertex=false;
-        char *col=NULL,*last=NULL;
+        char *col=NULL,**values=gxnew(char *,o->n+1);
+        int prevatt=0;
         if(u->patch && u->patch!=prepared){
             ListCell *entry;
             prepared=u->patch;
@@ -542,19 +595,19 @@ static void wupdates(WPlan *p,List *sets,GOutput *o)
                     v.e->value=val.i;v.e->null=!val.tag;v.e->loaded=true;
                 }
             }else invalid("pgadj: SET needs a graph entity");
-            field=get_attname(v.tag==GNODE?q->graph.heap:q->graph.edges,att,false);
+            field=att==prevatt && vertex==(v.tag==GNODE)?col:
+                  get_attname(v.tag==GNODE?q->graph.heap:q->graph.edges,att,false);
             s=extra?wpatch(q,v,u->key,val):wtext(val,split);
-            if(n && (vertex!=(v.tag==GNODE) || !gxstr(field,col) ||
-                     (s && last?!gxstr(s,last):s!=last))){
-                p->count[4]+=wdml(p,vertex?"vset":"eset",ids,n,col,last?cstring_to_text(last):NULL,NULL);
+            if(n && (vertex!=(v.tag==GNODE) || att!=prevatt)){
+                wassign(p,vertex,ids,n,col,values);
                 n=0;
             }
             vertex=v.tag==GNODE;
             ids[n++]=Int64GetDatum(vertex?v.i:v.e->id);
-            last=s;col=field;
+            values[n-1]=s;col=field;prevatt=att;
         }
         if(n){
-            p->count[4]+=wdml(p,vertex?"vset":"eset",ids,n,col,last?cstring_to_text(last):NULL,NULL);
+            wassign(p,vertex,ids,n,col,values);
             wrefresh(p);
         }
     }
@@ -649,6 +702,7 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
     gx_params(q,DatumGetJsonbP(args[2]));
     gmodel(q,args[0]);
     p->binding=gx_validated_binding(q->db);
+    p->binding.profile=info;
     steps=wbind(q,clauses);
     return steps;
 }
@@ -695,7 +749,7 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
     if(SPI_connect()!=SPI_OK_CONNECT) invalid("pgadj: write SPI connection");
     q->info=info;
     if(!clauses) clauses=gp_parse(TextDatumGetCString(args[1]),q);
-    point=wshared_shape(clauses);
+    point=wshared_shape(clauses) && !wbulk_input(clauses,DatumGetJsonbP(args[2]));
     if(SPI_execute_with_args(point?
                              "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
                              "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
@@ -706,10 +760,14 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
     p.v=table_open(q->graph.heap,RowExclusiveLock);
     p.e=table_open(q->graph.edges,RowExclusiveLock);
     if(point){
+        instr_time start;
+        INSTR_TIME_SET_CURRENT(start);
         locks=wprelock(&p,steps);
+        info->prelock_us+=welapsed(start);
         /* Do not reuse projection caches or previously computed values. */
         q=gxnew(GQuery,1);
         steps=wcompile(&p,q,info,clauses,args);
+        p.binding.prelocked=!locks.large;
         gxneed(q->graph.heap==RelationGetRelid(p.v) && q->graph.edges==RelationGetRelid(p.e),
                "graph identity changed");
     }
@@ -720,7 +778,12 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
             returns=false;
             continue;
         }
-        if(w->read) o=grun(q,w->read,o);
+        if(w->read){
+            instr_time start;
+            INSTR_TIME_SET_CURRENT(start);
+            o=grun(q,w->read,o);
+            info->prefix_us+=welapsed(start);
+        }
         if(point && w->updates) wverify_targets(q,w,o,&locks);
         if(w->pass) o=wapply(&p,w,o);
         returns=w->returns;

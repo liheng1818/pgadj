@@ -73,6 +73,7 @@ pgadj_vacuum_inline(Relation vi,Relation heap)
     int start;
     uint64 swept;
     bool pending=false;
+    Locator *batch;
     if(RelationGetNumberOfBlocks(vi)<2) return;
     b=ReadBuffer(vi,0);
     LockBuffer(b,BUFFER_LOCK_SHARE);
@@ -96,16 +97,30 @@ pgadj_vacuum_inline(Relation vi,Relation heap)
         ctx.extra=extra;
     }
     swept=log.swept;
+    batch=palloc_array(Locator,LOC_CAP);
     /* A writer owns RowExclusive on the vertex heap until transaction end.
      * Never wait for it; guard at most one history page per acquisition.
      * Readers with AccessShare remain concurrent. */
     for(uint64 pos=log.swept+1;pos<=log.entries;){
         uint64 stop=Min(log.entries,((pos-1)/LOC_CAP+1)*LOC_CAP);
+        BlockNumber blk=1+(pos-1)/LOC_CAP;
+        unsigned off=(pos-1)%LOC_CAP,n=stop-pos+1;
+        Page page;
         CHECK_FOR_INTERRUPTS();
         if(!ConditionalLockRelation(heap,ShareLock)) break;
         ctx.gate.blocks=RelationGetNumberOfBlocks(heap);
-        for(;pos<=stop;pos++){
-            Locator e=old_locator(vi,h.generation,pos);
+        /* Copy one immutable, published range. Release the page lock
+         * before following any chain or checking a heap VM bit. */
+        b=ReadBuffer(vi,blk);
+        LockBuffer(b,BUFFER_LOCK_SHARE);
+        page=BufferGetPage(b);
+        check_locator(page,vi,blk,h.generation);
+        if(header(page)->count<off+n) GUARD_ERROR("unpublished VACUUM locator");
+        memcpy(batch,LOC_META(page)+off,n*sizeof(Locator));
+        UnlockReleaseBuffer(b);
+        for(unsigned i=0;pos<=stop;pos++,i++){
+            Locator e=batch[i];
+            if(e.prev>=pos || e.pad) GUARD_ERROR("invalid VACUUM locator link");
             if(!e.vid || e.vid>ctx.meta.marker) GUARD_ERROR("bad TID history owner");
             if(!refresh_one(&ctx,vi,e.vid,pos,&vm)) pending=true;
             if(!pending) swept=pos;
@@ -121,6 +136,7 @@ pgadj_vacuum_inline(Relation vi,Relation heap)
     /* Nonblocking. The heap lock excludes appenders, the short page lock
      * excludes stale readers between copying a NODE link and following it.
      * Registered old snapshots keep the affected VM bit clear. */
+    pfree(batch);
     if(swept==log.entries && ConditionalLockRelation(heap,ShareLock)){
         if(ConditionalLockPage(vi,0,ExclusiveLock)){
             GenericXLogState *wal=GenericXLogStart(vi);

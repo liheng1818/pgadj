@@ -1,9 +1,14 @@
 """Extra SF1 gate. Use real, disjoint Person -> KNOWS -> Person paths and one hot pair."""
 from concurrent.futures import ThreadPoolExecutor
-from load_core import connect
 import json,os,statistics,threading,time
 from pathlib import Path
 assert __debug__
+unified=os.environ.get('PGADJ_UNIFIED_REPLAY','')
+assert unified in ('','I','J')
+if unified:
+    from load import connect
+else:
+    from load_core import connect
 db,c=connect()
 c.execute("load 'pgadj';set statement_timeout='45s'")
 c.execute("""select a.id,b.id,e.eid,e.src,e.dst from e
@@ -34,12 +39,17 @@ def job(i,n,hot,gate):
     conn,z=connect()
     z.execute("load 'pgadj';set statement_timeout='45s';set lock_timeout='15s';set pgadj.enable_vm=on;set pgadj.dense_layout='direct'")
     sql="select * from pgadj.cypher_write('sfadj',%s,%s::jsonb)"
+    if unified:
+        sql="select * from pgadj.cypher('sfadj',%s,%s::jsonb) as t(v bigint,e bigint)"
     args=(query,json.dumps(dict(a=a,b=b)))
     def update():
         t=time.perf_counter_ns()
         z.execute(sql,args)
         row=z.fetchone()
         dt=time.perf_counter_ns()-t
+        if unified:
+            assert len(row)==2 and z.fetchone() is None
+            return (dt,*row)
         assert row[:5]==(0,0,0,0,2) and len(row[5])==1,row
         return (dt,*row[5][0])
     update()
@@ -67,5 +77,6 @@ def trial(workers,n,hot):
 out=dict(query=query,pairs=pairs,runs=[])
 for workers,n,hot in [(1,60,False),(4,50,False),(16,40,False),(16,15,True)]:
     out['runs'].append(trial(workers,n,hot))
-    Path('results/complex.json').write_text(json.dumps(out))
+    path=f'results/complex-{unified}.json' if unified else 'results/complex.json'
+    Path(path).write_text(json.dumps(out))
 db.close()

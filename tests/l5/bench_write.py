@@ -89,6 +89,9 @@ else:
 # Optional separate instrumented replay. Never mix it into timed samples.
 diagnostic=os.environ.get('PGADJ_U4_DIAG','')
 profiles=[]
+cascade=os.environ.get('PGADJ_CASCADE_DIAG','')
+if cascade:
+    assert sf1 and unified and not diagnostic and cascade in ('I','J')
 if diagnostic:
     assert sf1 and unified and diagnostic in ('I1','H1','H2','I2')
 steps='U1 U4 U5 U6 U7 U7r U2 U3 U8 D2 D3 D5 D8 D7 U7 U7r D6 U6 U7 U7r D4 U4 U6 U7 U7r D1'.split()
@@ -114,6 +117,19 @@ for cycle in range(int(sys.argv[2])):
         edges={e for e in edges if not gone.intersection((e[0],e[2]))}
     expect=(abs(len(nodes)-before[0]),abs(len(edges)-before[1]))
     if pg and (sf1 or unified):
+        initial=heap_counts()
+    if cascade and x=='D1':
+        # The measured autocommit command still checks the count and both
+        # heap deltas. Never merge this entire replay into the formal run.
+        c.execute("BEGIN")
+        c.execute("EXPLAIN (ANALYZE,BUFFERS,WAL,TIMING OFF,FORMAT JSON) "
+                  "SELECT * FROM pgadj.cypher('sfadj',%s,%s::jsonb) AS t(n bigint)",(q,json.dumps(args)))
+        p=c.fetchone()[0][0]
+        c.execute("ROLLBACK")
+        plan=p["Plan"]
+        assert [plan[k] for k in ("Delete vertex inputs","Unique detach expands","Unique edge deletes")]==[60,5,23]
+        profiles.append(p)
+        # PostgreSQL tracks attempted deletes even on abort.
         initial=heap_counts()
     t=time.perf_counter_ns()
     if diagnostic and x=='U4':
@@ -171,7 +187,10 @@ if sf1:
     dest='results/'+dict(pg='l5',pg09='pg09',neo='block')[eng]+'-writes.json'
 else:
     dest='build/'+eng+'-fixture.json' if len(sys.argv)>3 else 'results/'+eng+'-ldbc.json'
-if diagnostic:
+if cascade:
+    assert len(profiles)==10
+    Path("results/d1-"+cascade+".json").write_text(json.dumps(dict(rows=result,profiles=profiles)))
+elif diagnostic:
     assert len(profiles)==20
     Path('results/u4-'+diagnostic+'.json').write_text(json.dumps(dict(rows=result,profiles=profiles)))
 else:

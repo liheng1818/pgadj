@@ -3,6 +3,7 @@
  * index callback can publish a replacement root. A HOT update has none. */
 #include "utils/jsonb.h"
 #include "program.h"
+#include "executor/instrument.h"
 #include "utils/memutils.h"
 #include "catalog/pg_class.h"
 #include "access/stratnum.h"
@@ -30,6 +31,7 @@ typedef struct KWrite {
     AttrNumber updated;
     uint16 keep;
     int64 roots,arcs;
+    GInfo *profile;
     CoverChange *bulk;
     unsigned capacity;
     HTAB *owners;
@@ -220,8 +222,8 @@ k_publish(void *arg,uint64 vid,Route *route)
         GUARD_ERROR("cannot publish graph change");
 }
 
-/* Updating the root TID or a covered value cannot change type weights.
- * A small type on a hub must not rebuild the unrelated Dense trees. */
+/* Shrinking an XD group or replacing its TIDs cannot require promotion.
+ * Never rewrite a hub's unrelated Dense trees for such a change. */
 static void
 k_publish_sparse(void *arg,uint64 vid,Route *sparse)
 {
@@ -236,23 +238,33 @@ k_sparse_update(KBuild *k,KOwner *o,Route *route)
 {
     Route part=*route;
     Stats stats={.project=true,.filter_dir=2};
-    Adj *d=&o->changes->edge;
     Stream *s;
+    unsigned edits=0,n=0;
+    bool *used;
     if(!part.xd.block && !part.n) return false;
     part.dense=(GraphRef){0};
     s=palloc(sizeof(Stream));
     stream_init(s,&k->xd,&k->ds,o->vid,&part,0,2,&stats);
     k->w->arcs+=s->ns;
-    for(unsigned j=0;j<s->ns;j++){
-        Adj *a=s->sparse+j;
-        if(a->td!=d->td || a->eid!=d->eid) continue;
-        if(a->neighbor!=d->neighbor) GUARD_ERROR("wrong sparse endpoint");
-        *a=*d;
-        if(!covered(&k->xd.meta,d->td)) a->prop=PROP_ESCAPE;
-        pack_owner(&k->xd,&k->ds,o->vid,s->sparse,s->ns,k_publish_sparse,k);
-        return true;
+    used=palloc0_array(bool,s->ns);
+    for(KChange *c=o->changes;c;c=c->next){
+        Adj *d=&c->edge;
+        unsigned j=0;
+        while(j<s->ns && (s->sparse[j].td!=d->td || s->sparse[j].eid!=d->eid)) j++;
+        if(j==s->ns) return false; /* No durable change before full validation. */
+        if(used[j] || s->sparse[j].neighbor!=d->neighbor) GUARD_ERROR("wrong sparse endpoint");
+        used[j]=true;
+        if(!c->remove){
+            s->sparse[j]=*d;
+            if(!covered(&k->xd.meta,d->td)) s->sparse[j].prop=PROP_ESCAPE;
+        }
+        edits++;
     }
-    return false;
+    for(unsigned j=0;j<s->ns;j++)
+        if(k->w->mode!=3 || !used[j]) s->sparse[n++]=s->sparse[j];
+    if(k->w->profile) k->w->profile->sparse_edits+=edits;
+    pack_owner(&k->xd,&k->ds,o->vid,s->sparse,n,k_publish_sparse,k);
+    return true;
 }
 
 static int
@@ -267,7 +279,7 @@ k_dense_batch(KBuild *k,KOwner *o,Route *route)
     unsigned n=0;
     Adj *a=&o->changes->edge;
     for(KChange *d=o->changes;d;d=d->next){
-        if(++n>4096 || (d->edge.td>>1)!=(a->td>>1)) return false;
+        if(++n>4096) return false;
         check_id(k->ds.meta.flags,d->edge.eid);
     }
     if(n>1){
@@ -276,7 +288,9 @@ k_dense_batch(KBuild *k,KOwner *o,Route *route)
         for(KChange *d=o->changes;d;d=d->next) a[i++]=d->edge;
         qsort(a,n,sizeof(Adj),k_compare);
     }
-    return dense_edit(&k->ds,o->vid,route,a,n,k->w->mode,&k->w->arcs);
+    if(!dense_edit(&k->ds,o->vid,route,a,n,k->w->mode,&k->w->arcs)) return false;
+    if(k->w->profile) k->w->profile->dense_edits+=n;
+    return true;
 }
 
 static void
@@ -319,18 +333,32 @@ k_apply_owner(KBuild *k,KOwner *o)
             invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid,0);
         }
         k_publish(k,o->vid,route);
-    }else if(w->mode==3 && o->changes && !o->changes->next && route->n &&
+    }else if(w->mode!=1 && o->changes && route->n &&
              !route->xd.block && !route->dense.block){
-        Adj *d=&o->changes->edge;
-        unsigned j=0;
-        while(j<route->n && (route->in[j].td!=d->td || route->in[j].eid!=d->eid)) j++;
-        if(j==route->n || route->in[j].neighbor!=d->neighbor)
-            GUARD_ERROR("missing inline incidence");
+        /* Most neighbors of a modified hub have only inline incidences.
+         * Replacing the TID or deleting an edge preserves encoded order
+         * and cannot force a promotion. No stream or hash table needed. */
+        unsigned seen=0,n=0;
+        for(KChange *c=o->changes;c;c=c->next){
+            Adj *d=&c->edge;
+            unsigned j=0;
+            while(j<route->n && (route->in[j].td!=d->td || route->in[j].eid!=d->eid)) j++;
+            if(j==route->n || route->in[j].neighbor!=d->neighbor || (seen&(1U<<j)))
+                GUARD_ERROR("missing or duplicate inline incidence");
+            seen|=1U<<j;
+            if(!c->remove){
+                route->in[j]=*d;
+                if(!covered(m,d->td)) route->in[j].prop=PROP_ESCAPE;
+            }
+        }
         w->arcs+=route->n;
-        route->n--;
-        memmove(route->in+j,route->in+j+1,(route->n-j)*sizeof(Adj));
+        if(w->mode==3){
+            for(unsigned j=0;j<route->n;j++)
+                if(!(seen&(1U<<j))) route->in[n++]=route->in[j];
+            route->n=n;
+        }
         k_publish(k,o->vid,route);
-    }else if(w->mode==2 && o->changes && !o->changes->next && route->dense.block &&
+    }else if(w->mode!=1 && o->changes && route->dense.block &&
              k_sparse_update(k,o,route)){
         return;
     }else if(o->changes && route->dense.block && k_dense_batch(k,o,route)){
@@ -589,9 +617,13 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
     char *summary;
     Oid gt=TEXTOID;
     Datum g;
+    GInfo *profile=binding?binding->profile:NULL;
+    volatile uint64 wal=0;
+    instr_time start;
     volatile bool shared=false;
     ArrayType *ids=NULL;
     int nkeys=0;
+    w.profile=profile;
     admin_only();
     if(k_active || PG_ARGISNULL(0) || PG_ARGISNULL(1) || IsolationUsesXactSnapshot())
         ereport(ERROR,(errcode(ERRCODE_INVALID_TRANSACTION_STATE),
@@ -617,7 +649,10 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
         table_close(stage,NoLock);
     }
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot connect to SPI");
-    if(SPI_execute_with_args(shared?
+    /* Bound Cypher commands already hold the graph gate. Do not try
+     * to upgrade it based on the size of an individual property batch. */
+    if(binding) shared=binding->prelocked;
+    else if(SPI_execute_with_args(shared?
                              "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
                              "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
                               1,&gt,&g,NULL,false,0)!=SPI_OK_SELECT) GUARD_ERROR("writer gate");
@@ -688,7 +723,17 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
             if(a->attgenerated || a->attidentity) GUARD_ERROR("generated column");
             if(PG_ARGISNULL(4)) nulls[1]='n';
             else vals[1]=PG_GETARG_DATUM(4);
-            if(k_interval(ids,nkeys)){
+            if(binding && binding->assignments){
+                ArrayType *values=binding->assignments;
+                if(ARR_ELEMTYPE(values)!=TEXTOID || ARR_NDIM(values)!=1 ||
+                   ARR_DIMS(values)[0]!=nkeys) GUARD_ERROR("invalid property vector");
+                types[1]=TEXTARRAYOID;
+                vals[1]=PointerGetDatum(values);nulls[1]=' ';
+                query=psprintf("UPDATE ONLY %s AS t SET %s=x.v::%s FROM ROWS FROM "
+                               "(pg_catalog.unnest($1),pg_catalog.unnest($2)) AS x(k,v) "
+                               "WHERE t.%s=x.k",table,quote_identifier(col),
+                               format_type_be(a->atttypid),key);
+            }else if(k_interval(ids,nkeys)){
                 const int64 *bounds=(const int64 *)ARR_DATA_PTR(ids);
                 /* Never serialize the entire array into the planner twice. */
                 types[0]=INT8OID;vals[0]=Int64GetDatum(bounds[0]);
@@ -707,6 +752,7 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
     PG_TRY();
     {
         int rc;
+        if(profile){INSTR_TIME_SET_CURRENT(start);wal=pgWalUsage.wal_bytes;}
         k_active=&w;
         rc=SPI_execute_with_args(query,2,types,vals,nulls,false,0);
         k_active=NULL;
@@ -719,6 +765,14 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
     }
     PG_END_TRY();
     changed=SPI_processed;
+    if(profile){
+        instr_time now;
+        INSTR_TIME_SET_CURRENT(now);
+        INSTR_TIME_SUBTRACT(now,start);
+        profile->heap_us+=INSTR_TIME_GET_MICROSEC(now);
+        profile->heap_wal+=pgWalUsage.wal_bytes-wal;
+        INSTR_TIME_SET_CURRENT(start);wal=pgWalUsage.wal_bytes;
+    }
     if(w.mode==1 && w.roots!=changed) GUARD_ERROR("missing insertion callbacks");
     if(w.mode==3) for(int64 j=0;j<changed;j++){
         if(vertex){
@@ -732,6 +786,14 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
     CommandCounterIncrement();
     PushActiveSnapshot(GetTransactionSnapshot());
     k_finish(&w);
+    if(profile){
+        instr_time now;
+        INSTR_TIME_SET_CURRENT(now);
+        INSTR_TIME_SUBTRACT(now,start);
+        profile->publish_us+=INSTR_TIME_GET_MICROSEC(now);
+        profile->publish_wal+=pgWalUsage.wal_bytes-wal;
+        profile->changed_arcs+=w.arcs;
+    }
     PopActiveSnapshot();
     SPI_finish();
     if(binding) return Int64GetDatum(changed);

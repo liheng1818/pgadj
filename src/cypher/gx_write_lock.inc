@@ -2,9 +2,11 @@
  * Lock physical rows in a fixed relation/key order, rebuild the prefix on
  * a fresh snapshot and reject changed target sets. No user DML precedes
  * validation. Structural writes and large sets retain the graph gate. */
+/* Bound both lock-manager pressure and temporary key storage. */
+#define W_LOCK_LIMIT 512
 typedef struct WTargets {
     int nv,ne;
-    Datum vi[32],ei[32];
+    Datum *vi,*ei;
     bool large;
 } WTargets;
 
@@ -23,6 +25,31 @@ static bool wshared_shape(List *clauses)
     return writes==1;
 }
 
+/* A large, directly parameterized UNWIND + MATCH + SET used to execute
+ * the whole prefix twice and try to promote a shared gate. Take the same
+ * bulk gate up front. Keep filtered/compound statements on discovery. */
+static bool wbulk_input(List *clauses,Jsonb *params)
+{
+    cypher_unwind *u;
+    cypher_match *m;
+    Node *val;
+    JsonbValue key,*list;
+    if(list_length(clauses)<4 || !is_ag_node(linitial(clauses),cypher_unwind) ||
+       !is_ag_node(lsecond(clauses),cypher_match) ||
+       !is_ag_node(lthird(clauses),cypher_set) || !JB_ROOT_IS_OBJECT(params)) return false;
+    u=(cypher_unwind *)linitial(clauses);
+    m=(cypher_match *)lsecond(clauses);
+    val=u->target->val;
+    if(m->where || !is_ag_node(val,cypher_param)) return false;
+    key.type=jbvString;
+    key.val.string.val=((cypher_param *)val)->name;
+    key.val.string.len=strlen(key.val.string.val);
+    list=findJsonbValueFromContainer(&params->root,JB_FOBJECT,&key);
+    return list && list->type==jbvBinary &&
+           JsonContainerIsArray(list->val.binary.data) &&
+           JsonContainerSize(list->val.binary.data)>W_LOCK_LIMIT;
+}
+
 static void wretry(void)
 {
     ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -34,7 +61,9 @@ static WTargets wtargets(GQuery *q,WStep *w,GOutput *o)
     WTargets t={0};
     ListCell *lc;
     gxneed(o && w->updates,"invalid update scope");
-    if(o->n>32){t.large=true;return t;}
+    if(o->n>W_LOCK_LIMIT){t.large=true;return t;}
+    t.vi=gxnew(Datum,W_LOCK_LIMIT);
+    t.ei=gxnew(Datum,W_LOCK_LIMIT);
     for(int i=0;i<o->n;i++){
         gassign(q,o->stage,o->rows[i]->v);
         foreach(lc,w->updates){
@@ -42,7 +71,7 @@ static WTargets wtargets(GQuery *q,WStep *w,GOutput *o)
             GV x=q->env[u->slot];
             if(!x.tag) continue;
             if(x.tag!=GNODE && x.tag!=GREL) invalid("pgadj: property requires entity");
-            if(t.nv+t.ne==32){t.large=true;return t;}
+            if(t.nv+t.ne==W_LOCK_LIMIT){t.large=true;return t;}
             if(x.tag==GNODE) t.vi[t.nv++]=Int64GetDatum(x.i);
             else t.ei[t.ne++]=Int64GetDatum(x.e->id);
         }

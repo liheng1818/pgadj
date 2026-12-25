@@ -189,6 +189,7 @@ span_edit(Pool *ds,uint64 vid,Route *route,DenseGroup *groups,unsigned ng,
     g->root=g32(keys+s.w);
     if(mode==1) g->count+=edits;
     if(mode==3) g->count-=edits;
+    if(!route) return true;
     if(dense_layout==2 && ng==1 && g->first==g->last)
         route->dense=(GraphRef){g->root,DIRECT_SLOT,g->td};
     else

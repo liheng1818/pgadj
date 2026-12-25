@@ -24,6 +24,10 @@ struct GDatabase {
     int64 last;
     BlockNumber prev_block;
     int vatt,latt;
+    /* Cache the relation only. Scan state and slots remain short lived,
+     * since the executor resets its per-row arena between index probes. */
+    int seed_att;
+    Relation seed_index;
     /* Allocate cache lines in small chunks. Short traversals usually
      * inspect very few vertex properties, often just the seed. */
     GRoot *roots[64];
@@ -205,7 +209,7 @@ gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,
 {
     Relation heap=db->r.vertex,idx=NULL;
     bool all=att==0 && label<0;
-    List *indexes=all?NIL:RelationGetIndexList(heap);
+    List *indexes;
     ListCell *lc;
     int field=att?att:db->latt;
     int cap=16;
@@ -220,6 +224,8 @@ gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,
     if(type!=INT4OID && type!=INT8OID) GUARD_ERROR("expected an integer seed");
     ScanKeyInit(&sk,field,BTEqualStrategyNumber,type==INT4OID?F_INT4EQ:F_INT8EQ,
                 Int64GetDatum(att?key:label));
+    if(!all && db->seed_att==field) idx=db->seed_index;
+    indexes=all || idx?NIL:RelationGetIndexList(heap);
     foreach(lc,indexes){
         Relation ind=index_open(lfirst_oid(lc),AccessShareLock);
         Form_pg_index i=ind->rd_index;
@@ -227,6 +233,10 @@ gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,
            i->indislive && i->indkey.values[0]==field &&
            ind->rd_opfamily[0]==INTEGER_BTREE_FAM_OID && RelationGetIndexPredicate(ind)==NIL){
             idx=ind;
+            if(!db->seed_index){
+                db->seed_att=field;
+                db->seed_index=idx;
+            }
             break;
         }
         index_close(ind,AccessShareLock);
@@ -272,7 +282,7 @@ gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,
         if(null) GUARD_ERROR("invalid seed key");
         if(index_only && *count>=256){
             index_endscan(scan);
-            index_close(idx,AccessShareLock);
+            if(idx!=db->seed_index) index_close(idx,AccessShareLock);
             ExecDropSingleTupleTableSlot(slot);
             pfree(result);
             return NULL;
@@ -284,7 +294,7 @@ gx_find_seeds(GDatabase *db,int att,int64 key,int label,int *count,int text_att,
         }
         result[(*count)++]=DatumGetInt64(d);
     }
-    if(idx){index_endscan(scan);index_close(idx,AccessShareLock);}
+    if(idx){index_endscan(scan);if(idx!=db->seed_index) index_close(idx,AccessShareLock);}
     else table_endscan(seq);
     ExecDropSingleTupleTableSlot(slot);
     return result;
@@ -496,6 +506,7 @@ void
 gx_close(GDatabase *db)
 {
     gx_read_stats(db,&db->info->storage);
+    if(db->seed_index) index_close(db->seed_index,AccessShareLock);
     close_reader(&db->r,"GraphExpandPipeline",NULL);
 }
 #include "range.inc"

@@ -98,7 +98,7 @@ validate_graph_binding(Datum *cols,GDml *binding)
     if(binding)
         *binding=(GDml){v,e,DatumGetObjectId(cols[11]),DatumGetObjectId(cols[12]),
                         DatumGetObjectId(cols[0]),DatumGetObjectId(cols[7]),DatumGetObjectId(cols[8]),
-                        DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),true};
+                        DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),.ready=true};
 }
 
 void

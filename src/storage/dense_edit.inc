@@ -161,16 +161,16 @@ edit_pair(Pool *ds,uint64 vid,Route *r,DenseGroup *groups,Adj *change,
 
 #include "dense_span.inc"
 
-bool
-dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int64 *arcs)
+static bool
+edit_group(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int64 *arcs,
+           DenseGroup *groups,unsigned ng)
 {
-    Stats stats={0};
-    unsigned ng,td=change->td,w=layouts[ds->meta.flags].edge_width,slot=w+8;
+    unsigned td=change->td,w=layouts[ds->meta.flags].edge_width,slot=w+8;
     unsigned height=0,depth=0,n=0,key,cap,pages,pos=0;
     bool packed=false,prop=covered(&ds->meta,td);
-    DenseGroup *groups,*g=NULL;
+    DenseGroup *g=NULL;
     DenseGroup local;
-    bool direct=r->dense.slot==DIRECT_SLOT;
+    bool direct=r && r->dense.slot==DIRECT_SLOT;
     EditPath path[8];
     BlockNumber blk,children[3]={0};
     Adj *items;
@@ -190,7 +190,7 @@ dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int6
         UnlockReleaseBuffer(b);
         if(r->dense.gen!=td) return false;
         groups=&local;ng=1;
-    }else groups=directory_read(ds,vid,r->dense,0,&ng,&stats);
+    }
     if(ng==2 && groups[0].root==groups[1].root)
         return edit_pair(ds,vid,r,groups,change,edits,mode,arcs);
     if(change[edits-1].td!=td) return false;
@@ -350,7 +350,46 @@ publish:
     g->first=(!depth && pages==1)?g->root:0;
     if(mode==1) g->count+=edits;
     if(mode==3) g->count-=edits;
+    if(!r) return true; /* caller publishes all groups atomically */
     if(direct && g->first) r->dense.block=g->root;
     else r->dense=directory_write(ds,vid,groups,ng);
+    return true;
+}
+
+/* Changes are sorted by (type, direction, neighbor, EID). Preflight the
+ * whole set before retiring a leaf. A mixed XD/Dense batch or a demotion
+ * must fall back before any durable changes have been made. */
+bool
+dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int64 *arcs)
+{
+    Stats stats={0};
+    unsigned ng=0,first=change[0].td,last=change[edits-1].td;
+    DenseGroup *groups;
+    if(r->dense.slot==DIRECT_SLOT){
+        if((first>>1)!=(last>>1)) return false;
+        return edit_group(ds,vid,r,change,edits,mode,arcs,NULL,0);
+    }
+    groups=directory_read(ds,vid,r->dense,0,&ng,&stats);
+    if(ng==2 && groups[0].root==groups[1].root &&
+       ((first>>1)!=(groups[0].td>>1) || (last>>1)!=(first>>1))) return false;
+    if(first==last || (ng==2 && groups[0].root==groups[1].root))
+        return edit_group(ds,vid,r,change,edits,mode,arcs,groups,ng);
+    if(mode==1) return false;
+    for(unsigned i=0,j=0,end;i<edits;i=end){
+        unsigned td=change[i].td;
+        for(end=i+1;end<edits && change[end].td==td;end++);
+        while(j<ng && groups[j].td<td) j++;
+        if(j==ng || groups[j].td!=td || (mode==3 && groups[j].count<127+end-i))
+            return false;
+        /* A larger encoded TID may split an already full short leaf. */
+        if(mode==2) for(unsigned k=i;k<end;k++)
+            if(covered(&ds->meta,td) && !short_key_ok(change+k)) return false;
+    }
+    for(unsigned i=0,end;i<edits;i=end){
+        for(end=i+1;end<edits && change[end].td==change[i].td;end++);
+        if(!edit_group(ds,vid,NULL,change+i,end-i,mode,arcs,groups,ng))
+            GUARD_ERROR("invalid preflight for Dense groups");
+    }
+    r->dense=directory_write(ds,vid,groups,ng);
     return true;
 }
