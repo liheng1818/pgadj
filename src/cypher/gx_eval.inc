@@ -51,7 +51,17 @@ static GV gprop(GQuery *q,GV v,char *key)
         for(int i=0;i<q->ntypes;i++){
             GType *t=q->types+i;
             if(t->kind==v.e->kind && gxstr(t->field,key) && t->att){
-                gxneed(v.e->loaded,"edge projection missing");
+                if(!v.e->loaded){
+                    GEdge edge;
+                    GArcCursor *c=gx_cursor_open(q->db,v.e->src,v.e->kind,0,t->att,v.e->dst);
+                    while(gx_cursor_next(c,&edge) && edge.dst==v.e->dst){
+                        if(edge.id!=v.e->id) continue;
+                        *v.e=edge;
+                        break;
+                    }
+                    gx_cursor_close(c);
+                    gxneed(v.e->loaded,"edge projection missing");
+                }
                 return v.e->null?gnull():gint(v.e->value);
             }
         }
@@ -230,6 +240,15 @@ static GV gcall(GQuery *q,GExpr *e)
     gxneed(e->n==1,"invalid call to %s",fn);
     v=geval(q,e->a[0]);
     if(!v.tag) return v;
+    if(gxstr(fn,"id") && (v.tag==GNODE || v.tag==GREL))
+        return gint(v.tag==GNODE?v.i:v.e->id);
+    if(gxstr(fn,"labels")) return ge_labels(q,v);
+    if(gxstr(fn,"properties")) return ge_properties(q,v);
+    if(gxstr(fn,"keys")){
+        GV map=ge_properties(q,v),keys=glist(GLIST,map.l->n);
+        for(int i=0;i<map.l->n;i++) gappend(keys.l,gtext(map.l->names[i]));
+        return keys;
+    }
     if(gxstr(fn,"tointeger")){
         if(v.tag==GINT) return v;
         if(v.tag==GSTR){

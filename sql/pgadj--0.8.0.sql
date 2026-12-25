@@ -812,3 +812,10 @@ CREATE FUNCTION pgadj.cypher(g text, query text, params jsonb DEFAULT '{}'::json
 RETURNS SETOF record AS 'MODULE_PATHNAME','pgadj_expand_marker'
 LANGUAGE C VOLATILE PARALLEL UNSAFE;
 REVOKE ALL ON FUNCTION pgadj.cypher(text,text,jsonb) FROM PUBLIC;
+
+-- Snapshot values. Internal identifiers refer to the selected graph generation.
+CREATE TYPE pgadj.vertex AS (vid bigint, labels text[], properties jsonb);
+CREATE TYPE pgadj.relationship AS (
+    eid bigint, src bigint, dst bigint, type text, properties jsonb
+);
+CREATE TYPE pgadj.path AS (vertices pgadj.vertex[], relationships pgadj.relationship[]);

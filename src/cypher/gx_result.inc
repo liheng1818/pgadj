@@ -1,9 +1,39 @@
 /* Materialize only the requested PostgreSQL type at the API boundary. */
-static Datum gout(GV v,Oid type,bool *null)
+static Datum gout(GQuery *q,GV v,Oid type,bool *null)
 {
     Oid elem;
     *null=!v.tag;
     if(*null) return (Datum)0;
+    if(v.tag==GNODE || v.tag==GREL || v.tag==GPATH){
+        const char *name=v.tag==GNODE?"vertex":v.tag==GREL?"relationship":"path";
+        Oid ns=get_namespace_oid("pgadj",false);
+        Oid expected=GetSysCacheOid2(TYPENAMENSP,Anum_pg_type_oid,
+                                    CStringGetDatum(name),ObjectIdGetDatum(ns));
+        Datum attrs[5];
+        bool zs[5]={false};
+        TupleDesc d;
+        HeapTuple tuple;
+        gxneed(type==expected,"expected pgadj.%s result",name);
+        d=lookup_rowtype_tupdesc(type,-1);
+        gxneed(d->natts==(v.tag==GNODE?3:v.tag==GREL?5:2),"graph type layout mismatch");
+        if(v.tag==GNODE){
+            attrs[0]=Int64GetDatum(v.i);
+            attrs[1]=gout(q,ge_labels(q,v),TEXTARRAYOID,&zs[1]);
+            attrs[2]=gx_jsonb(ge_properties(q,v));
+        }else if(v.tag==GREL){
+            attrs[0]=Int64GetDatum(v.e->id);
+            attrs[1]=Int64GetDatum(v.e->src);
+            attrs[2]=Int64GetDatum(v.e->dst);
+            attrs[3]=CStringGetTextDatum(ge_type(q,v.e)->name);
+            attrs[4]=gx_jsonb(ge_properties(q,v));
+        }else{
+            for(int i=0;i<2;i++)
+                attrs[i]=gout(q,v.l->v[i],TupleDescAttr(d,i)->atttypid,zs+i);
+        }
+        tuple=heap_form_tuple(d,attrs,zs);
+        ReleaseTupleDesc(d);
+        return HeapTupleGetDatum(tuple);
+    }
     if(type==JSONBOID) return gx_jsonb(v);
     if(type==INT4OID && v.tag==GINT)
         return DirectFunctionCall1(int84,Int64GetDatum(v.i));
@@ -23,7 +53,7 @@ static Datum gout(GV v,Oid type,bool *null)
         ArrayBuildState *state=NULL;
         for(int i=0;i<v.l->n;i++){
             bool z;
-            Datum d=gout(v.l->v[i],elem,&z);
+            Datum d=gout(q,v.l->v[i],elem,&z);
             state=accumArrayResult(state,d,z,elem,CurrentMemoryContext);
         }
         if(!state) return PointerGetDatum(construct_empty_array(elem));
@@ -38,7 +68,7 @@ static Datum gout(GV v,Oid type,bool *null)
         for(int j=0;j<desc->natts;j++){
             Form_pg_attribute a=TupleDescAttr(desc,j);
             gxneed(!a->attisdropped,"invalid composite result");
-            data[j]=gout(v.l->v[j],a->atttypid,zs+j);
+            data[j]=gout(q,v.l->v[j],a->atttypid,zs+j);
         }
         tuple=heap_form_tuple(desc,data,zs);
         ReleaseTupleDesc(desc);
@@ -161,7 +191,7 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info,bool unified,bool *writin
     gmodel(q,a[0]);
     q->out=gb_branch(q,clauses);
     info->ops=q->ops.data;info->choices=q->choices.data;
-    gx_close(q->db);q->db=NULL;
+    /* Entity projection can fetch heap attributes until EndCustomScan. */
     return q;
 }
 bool gx_next(GQuery *q,TupleTableSlot *slot)
@@ -179,7 +209,7 @@ bool gx_next(GQuery *q,TupleTableSlot *slot)
     MemoryContextReset(q->tmp);
     old=MemoryContextSwitchTo(q->tmp);
     for(int i=0;i<q->desc->natts;i++)
-        slot->tts_values[i]=gout(row->v[i],TupleDescAttr(q->desc,i)->atttypid,&slot->tts_isnull[i]);
+        slot->tts_values[i]=gout(q,row->v[i],TupleDescAttr(q->desc,i)->atttypid,&slot->tts_isnull[i]);
     MemoryContextSwitchTo(old);
     q->info->returned++;
     return true;

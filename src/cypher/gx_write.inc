@@ -615,7 +615,7 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
 /* The unified API returns typed rows, never the legacy summary envelope.
  * Form each row while the writer snapshot is valid. The finished tuples live
  * under the CustomScan, outside the lifetime of the SPI connection. */
-static void wreturn(GQuery *result,GOutput *o)
+static void wreturn(GQuery *result,GQuery *writer,GOutput *o)
 {
     TupleDesc d=result->desc;
     bool *nulls=gxnew(bool,d->natts);
@@ -628,7 +628,7 @@ static void wreturn(GQuery *result,GOutput *o)
         MemoryContextReset(result->tmp);
         old=MemoryContextSwitchTo(result->tmp);
         for(int j=0;j<d->natts;j++)
-            values[j]=gout(o->rows[i]->v[j],TupleDescAttr(d,j)->atttypid,&nulls[j]);
+            values[j]=gout(writer,o->rows[i]->v[j],TupleDescAttr(d,j)->atttypid,&nulls[j]);
         MemoryContextSwitchTo(result->root);
         result->tuples[i]=heap_form_tuple(d,values,nulls);
         MemoryContextSwitchTo(old);
@@ -691,7 +691,7 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
         if(SPI_execute(sql,false,0)!=SPI_OK_INSERT) invalid("pgadj: allocator publication");
     }
     if(typed){
-        if(returns) wreturn(typed,o);
+        if(returns) wreturn(typed,q,o);
         info->ops=MemoryContextStrdup(typed->root,q->ops.data);
         info->choices="Eager write barriers";
         gx_close(q->db);

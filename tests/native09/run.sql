@@ -20,4 +20,5 @@ BEGIN
 END $$;
 \ir b.sql
 \ir c.sql
+\ir d.sql
 ROLLBACK;

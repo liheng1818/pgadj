@@ -275,6 +275,7 @@ static void gfeed(GQuery *,GOutput *,int);
 #include "gx_bind.inc"
 #include "gx_search.inc"
 #include "gx_demand.inc"
+#include "gx_entity.inc"
 #include "gx_eval.inc"
 #include "gx_batch.inc"
 #include "gx_match.inc"

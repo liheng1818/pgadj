@@ -143,7 +143,7 @@ static GExpr *gbind(GQuery *q,Node *n)
                 "count","collect","min","max","sum","avg","type","head","size","nodes","relationships",
                 "length","startnode","endnode","tointeger","tofloat","floor","datetime","coalesce",
                 "range","last","tail","reverse","toboolean","tostring","toupper","tolower","trim",
-                "abs","ceil","round","sqrt","sign"
+                "abs","ceil","round","sqrt","sign","id","properties","keys","labels"
             };
             unsigned j=0;
             while(j<lengthof(functions) && !gxstr(functions[j],e->name)) j++;
