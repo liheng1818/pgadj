@@ -1,0 +1,21 @@
+name: Verify SF100 release against the source
+on:
+  push:
+    branches: [data/ldbc-snb-v1]
+    paths: ['benchmarks/ldbc/verify_release.py', '.github/workflows/ldbc-integrity.yml']
+permissions:
+  contents: write
+jobs:
+  readback:
+    if: github.repository == 'liheng1818/pgadj'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    concurrency: pgadj-snb-sf100-readback
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate uploaded bytes and attach archive and part digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u benchmarks/ldbc/verify_release.py 100
