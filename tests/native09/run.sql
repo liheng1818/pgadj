@@ -15,4 +15,5 @@ END $$;
 \ir g.sql
 \ir h_batch.sql
 \ir h_fusion.sql
+\ir h_mapping.sql
 ROLLBACK;

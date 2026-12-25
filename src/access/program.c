@@ -192,6 +192,7 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Peak visited set bytes",visited_bytes);
         STAT("Stage bytes sampled",peak);
         STAT("Syntax hits",syntax_hits);
+        STAT("Mapping decode hits",model_hits);
         STAT("Pattern plan hits",plan_hits);
         STAT("Stale orders",invalidations);
         STAT("Orders costed",candidates);

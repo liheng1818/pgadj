@@ -56,9 +56,13 @@ gm_value(Relation r,TupleTableSlot *slot,AttrNumber *att,const char *name,Oid ty
     return value;
 }
 
+#include "gx_mapping.inc"
 static void gmodel(GQuery *q,Datum graph)
 {
     ExpandSpec spec={0};
+    MemoryContext owner=CurrentMemoryContext,decoded=NULL;
+    StringInfoData image={0};
+    uint64 epoch=0;
     for(int k=0;k<3;k++){
         Relation r=catalog_open(k==0?"registry":k==1?"vertex_model":"edge_model");
         TupleTableSlot *slot=table_slot_create(r,NULL);
@@ -140,5 +144,27 @@ static void gmodel(GQuery *q,Datum graph)
         table_endscan(scan);
         table_close(r,NoLock);
         gxneed(q->db,"unknown graph");
+        if(!k && q->line && !q->writing && pgadj_plan_cache){
+            bool reusable;
+            epoch=gp_epoch;
+            decoded=AllocSetContextCreate(owner,"pgadj model declarations",ALLOCSET_SMALL_SIZES);
+            MemoryContextSwitchTo(decoded);
+            initStringInfo(&image);
+            reusable=gm_image(graph,&image);
+            MemoryContextSwitchTo(owner);
+            if(reusable && gm_reuse(q,&image)){
+                MemoryContextDelete(decoded);
+                return;
+            }
+            if(reusable) MemoryContextSwitchTo(decoded);
+            else{
+                MemoryContextDelete(decoded);
+                decoded=NULL;
+            }
+        }
+    }
+    if(decoded){
+        MemoryContextSwitchTo(owner);
+        gm_publish(q,decoded,&image,epoch);
     }
 }
