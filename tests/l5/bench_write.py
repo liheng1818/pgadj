@@ -5,10 +5,11 @@ assert __debug__
 eng=sys.argv[1]
 unified=eng=='pg09'
 pg=eng in ('pg','pg09')
+sf1=sys.argv[3:]==['sf1']
 if unified:
-    # Fixture-only semantics replay. The record API does not return mutation
-    # counters. Observe real heap deltas outside the statement instead.
-    assert sys.argv[2:]==['1','fixture']
+    assert sf1 or sys.argv[2:]==['1','fixture']
+if sf1:
+    assert eng in ('pg','pg09','neo') and int(sys.argv[2])==10
 P,F,M,C,R=[900000000000000+i for i in range(5)]
 A=933
 T=1600000000000
@@ -41,6 +42,14 @@ if pg:
     c=db.cursor()
     c.execute("load 'pgadj';set pgadj.enable_vm=on;set pgadj.dense_layout='direct'")
     def heap_counts():
+        if sf1:
+            # Single-client run. Flush this backend's just-committed counters.
+            # Avoid a pair of full scans between consecutive operations.
+            c.execute("select pg_stat_force_next_flush()")
+            c.execute("""select n_tup_ins - n_tup_del from pg_stat_user_tables
+                      where relid in ('vertex'::regclass,'e'::regclass) order by relname desc""")
+            v,e=c.fetchall()
+            return v[0],e[0]
         c.execute("select (select count(*) from vertex),(select count(*) from e)")
         return c.fetchone()
     def check():
@@ -99,14 +108,15 @@ for cycle in range(int(sys.argv[2])):
         nodes-=gone
         edges={e for e in edges if not gone.intersection((e[0],e[2]))}
     expect=(abs(len(nodes)-before[0]),abs(len(edges)-before[1]))
+    if pg and (sf1 or unified):
+        initial=heap_counts()
     t=time.perf_counter_ns()
     if unified:
-        initial=heap_counts()
         c.execute("select * from pgadj.cypher('sfadj',%s,%s::jsonb) as t(n bigint)",(q,json.dumps(args)))
         rows=c.fetchall()
         assert len(rows)==int(x.startswith('D')), (x,rows)
         value=rows[0][0] if rows else None
-        counts=tuple(abs(old-new) for old,new in zip(initial,heap_counts()))
+        counts=None
     elif pg:
         if sys.argv[-1]=='plan' and x=='D1':
             c.execute("begin")
@@ -127,6 +137,10 @@ for cycle in range(int(sys.argv[2])):
         z=stream.consume().counters
         counts=(z.nodes_created+z.nodes_deleted,z.relationships_created+z.relationships_deleted)
     elapsed=time.perf_counter_ns()-t
+    if pg and (sf1 or unified):
+        delta=tuple((new-old)*(1 if x.startswith('U') else -1) for old,new in zip(initial,heap_counts()))
+        assert delta==expect,(x,delta,expect)
+        if unified:counts=delta
     assert counts==expect,(x,counts,expect)
     assert sorted(check())==sorted(edges),x
     result.append([x,*counts,elapsed,hashlib.sha256(q.encode()).hexdigest(),value,cycle])
@@ -134,4 +148,9 @@ for cycle in range(int(sys.argv[2])):
 assert not nodes and not edges
 if not pg:s.close()
 db.close()
-Path(('build/'+eng+'-fixture.json' if len(sys.argv)>3 else 'results/'+eng+'-ldbc.json')).write_text(json.dumps(result,indent=1))
+if sf1:
+    assert len(result)==260 and len({x[4] for x in result})==16
+    dest='results/'+dict(pg='l5',pg09='pg09',neo='block')[eng]+'-writes.json'
+else:
+    dest='build/'+eng+'-fixture.json' if len(sys.argv)>3 else 'results/'+eng+'-ldbc.json'
+Path(dest).write_text(json.dumps(result,indent=1))
