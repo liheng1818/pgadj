@@ -1,0 +1,371 @@
+{
+  "extension": "pgadj 0.9.0",
+  "scope": "Functional and transactional regression, not a performance benchmark",
+  "tck": {
+    "pin": "007895aff5f33097d67b2e48a0a2babd6bd18590",
+    "inventory_sha256": "af5e204c3264169407a3fb11527383dc254a813ff7f7293efa1e6298f1648547",
+    "total": 3897,
+    "categories": {
+      "setup, parameters or another action": 1007,
+      "requires graph or another clause": 484,
+      "execute": 2092,
+      "diagnostic or effects": 249,
+      "unsupported output format": 36,
+      "no typed rows": 2,
+      "other result assertion": 8,
+      "named fixture": 19
+    },
+    "l5_pass": 1042,
+    "runs": [
+      {
+        "environment": "Upstream PostgreSQL 18.7, bundled tzdata 2026f",
+        "passing": 2092,
+        "regressions_from_l5": 0,
+        "results_sha256": "887959b4ecb1d5583e6cfa361c4ed5844882fbe5385a0b70ba95dfb3fed3cd05",
+        "differences": []
+      },
+      {
+        "environment": "Debian PGDG 18.7-1.pgdg13+5, system tzdata 2026c",
+        "passing": 2091,
+        "regressions_from_l5": 0,
+        "results_sha256": "7804986afb5916a8f22624246dc678b3b82b64bd2e35a4bc9f38df8f1c58cb3b",
+        "differences": [
+          {
+            "index": 3199,
+            "path": "tck/features/expressions/temporal/Temporal2.feature",
+            "query": "RETURN datetime('1818-07-21T21:40:32.142[Europe/Stockholm]') AS result",
+            "expected": [
+              [
+                "1818-07-21T21:40:32.142+00:53:28[Europe/Stockholm]"
+              ]
+            ],
+            "observed": "different [('1818-07-21T21:40:32.142+01:12:12[Europe/Stockholm]',)]"
+          }
+        ]
+      }
+    ]
+  },
+  "regression": {
+    "groups": 29,
+    "checksums": {
+      "smoke": {
+        "blocks_scanned": 3070,
+        "bad": 0
+      },
+      "layers": {
+        "blocks_scanned": 3195,
+        "bad": 0
+      },
+      "mvcc": {
+        "blocks_scanned": 3075,
+        "bad": 0
+      },
+      "fault": {
+        "blocks_scanned": 3090,
+        "bad": 0
+      },
+      "snapshot": {
+        "blocks_scanned": 3928,
+        "bad": 0
+      },
+      "fields": {
+        "blocks_scanned": 3069,
+        "bad": 0
+      },
+      "coverage": {
+        "blocks_scanned": 3959,
+        "bad": 0
+      },
+      "mixed": {
+        "blocks_scanned": 3086,
+        "bad": 0
+      },
+      "wide": {
+        "blocks_scanned": 3051,
+        "bad": 0
+      },
+      "granular": {
+        "blocks_scanned": 3921,
+        "bad": 0
+      },
+      "rebind": {
+        "blocks_scanned": 3055,
+        "bad": 0
+      },
+      "retained": {
+        "blocks_scanned": 3936,
+        "bad": 0
+      },
+      "dense": {
+        "blocks_scanned": 3936,
+        "bad": 0
+      },
+      "cascade": {
+        "blocks_scanned": 4728,
+        "bad": 0
+      },
+      "batch": {
+        "blocks_scanned": 4007,
+        "bad": 0
+      },
+      "deep": {
+        "blocks_scanned": 7013,
+        "bad": 0
+      },
+      "hub": {
+        "blocks_scanned": 4084,
+        "bad": 0
+      },
+      "durable": {
+        "blocks_scanned": 3955,
+        "bad": 0
+      },
+      "writes": {
+        "blocks_scanned": 3269,
+        "bad": 0
+      },
+      "parallel": {
+        "blocks_scanned": 4267,
+        "bad": 0
+      },
+      "local": {
+        "blocks_scanned": 3961,
+        "bad": 0
+      },
+      "reclaim": {
+        "blocks_scanned": 3949,
+        "bad": 0
+      },
+      "scopes": {
+        "blocks_scanned": 3262,
+        "bad": 0
+      },
+      "spans": {
+        "blocks_scanned": 4003,
+        "bad": 0
+      },
+      "recycle5": {
+        "blocks_scanned": 4918,
+        "bad": 0
+      },
+      "semantic": {
+        "blocks_scanned": 3263,
+        "bad": 0
+      },
+      "bulk5": {
+        "blocks_scanned": 4279,
+        "bad": 0
+      },
+      "tck5": {
+        "blocks_scanned": 3055,
+        "bad": 0
+      },
+      "guards": {
+        "blocks_scanned": 3259,
+        "bad": 0
+      }
+    }
+  },
+  "openCypher_writes_both_interfaces": [
+    "Create1 3",
+    "Create1 4",
+    "Merge5 1",
+    "Merge5 2",
+    "Merge5 3",
+    "Merge7 2",
+    "Merge9 4",
+    "Merge9 2",
+    "Merge6 1",
+    "Merge7 1",
+    "Remove1 1",
+    "Delete5 3",
+    "Delete5 4"
+  ],
+  "ldbc": {
+    "scope": "Interactive v2 write templates on a small fixture, checked against tests/l5/results/neo-ldbc.json (first 26 rows)",
+    "statements": 26,
+    "template_sha256": {
+      "U1": "34ce82c0d275503dd6ec49b04da156a97552b5848120874691f398a8777682d0",
+      "U4": "e7af9b991a8c6bad671ce3c9a8bc581c366fd5968cce8715f2e681ff3a362071",
+      "U5": "779bdf64b272032fe01ed741ae6cf61bc577f0fd8c1dc544910ee9e9aa19bace",
+      "U6": "0d104b513466e4521019c7ad15ff1a7bc54948cc6179be992d9798bde83cba13",
+      "U7": "c530e961aa8081219bb164aff2ab59fde1a73f00dca8d9fb989453cde9a443ca",
+      "U2": "713f88b3b913125c3a37d3eaa08bcb6ea82e2b50c514ec0cea1d141e30eec0d6",
+      "U3": "7a8fe2653e7a32f689cee69afa8d93d8ac6144ef8264df2fdd0d06663e628e83",
+      "U8": "2af5bc3f2efb7ab200a5161c451e355c2b8fcd8e5612f8cc91d9bc530cd87f46",
+      "D2": "e76c7dc1ab98fd619cdfd1d4b59bde624349a70aad7da6acc98b4586458b5ca8",
+      "D3": "be8f7caed10073aec18bf533f11382fb7f3e7da7cb7161f87e6fb1992276347f",
+      "D5": "613e5800639ba9836ed2bd99204db77c396946469f19fe931f5d9bffc1bbf84b",
+      "D8": "e610a9aaf5de10c85b4be12517c5190cf6450d676740d6cbdb2504a066927743",
+      "D7": "7d25ce67e260fe48e1db9f7401e30c87a1e9ffe0a0fc87cc362473963f5e880c",
+      "D6": "6d4357090f16240dd9e89ae569eb20d0d2baa864c3518d999f14d5aba9f5486a",
+      "D4": "b1b93e43176b587e1aec553ad8b1a94b6b4d24a5461b567e765d22ac63082b97",
+      "D1": "1c2e48044c7aa3e95d9171a41611298795f86e853e2e6cda7bc7f2b82baacd18"
+    },
+    "differences": 0,
+    "fields": [
+      "step",
+      "changed_vertices",
+      "changed_edges",
+      "return_count"
+    ],
+    "unified_api": [
+      [
+        "U1",
+        1,
+        5,
+        null
+      ],
+      [
+        "U4",
+        1,
+        3,
+        null
+      ],
+      [
+        "U5",
+        0,
+        1,
+        null
+      ],
+      [
+        "U6",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7r",
+        1,
+        5,
+        null
+      ],
+      [
+        "U2",
+        0,
+        1,
+        null
+      ],
+      [
+        "U3",
+        0,
+        1,
+        null
+      ],
+      [
+        "U8",
+        0,
+        1,
+        null
+      ],
+      [
+        "D2",
+        0,
+        1,
+        1
+      ],
+      [
+        "D3",
+        0,
+        1,
+        1
+      ],
+      [
+        "D5",
+        0,
+        1,
+        1
+      ],
+      [
+        "D8",
+        0,
+        1,
+        1
+      ],
+      [
+        "D7",
+        2,
+        10,
+        2
+      ],
+      [
+        "U7",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7r",
+        1,
+        5,
+        null
+      ],
+      [
+        "D6",
+        3,
+        15,
+        3
+      ],
+      [
+        "U6",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7r",
+        1,
+        5,
+        null
+      ],
+      [
+        "D4",
+        4,
+        18,
+        3
+      ],
+      [
+        "U4",
+        1,
+        3,
+        null
+      ],
+      [
+        "U6",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7",
+        1,
+        5,
+        null
+      ],
+      [
+        "U7r",
+        1,
+        5,
+        null
+      ],
+      [
+        "D1",
+        5,
+        23,
+        15
+      ]
+    ]
+  }
+}

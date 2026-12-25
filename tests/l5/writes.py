@@ -48,6 +48,11 @@ neo=json.load(open('results/neo-ldbc.json'))[:26]
 assert len(pg)==len(neo)==26
 assert [a[:3]+a[4:] for a in pg]==[b[:3]+b[4:] for b in neo]
 print('PASS H parent labels, original statement hashes, counts and scalar results')
+subprocess.run([sys.executable,'bench_write.py','pg09','1','fixture'],check=True)
+native=json.load(open('build/pg09-fixture.json'))
+assert len(set(a[4] for a in native))==16
+assert [a[:3]+a[4:] for a in native]==[b[:3]+b[4:] for b in neo]
+print('PASS 0.9 unified API, 16 LDBC templates, 26 transitions, both adjacency directions and heap deltas')
 
 c.execute("begin")
 for i in range(2):

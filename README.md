@@ -1,6 +1,10 @@
-# pgadj · PostgreSQL 18 原生图索引与 Cypher
+# pgadj 0.9.0 · PostgreSQL 18 原生图索引与 Cypher
 
-点和边存放在 PostgreSQL Heap。pgadj 使用 NODE、Relationship XD 和 Dense 三个 Store 保存邻接索引。应用通过 PostgreSQL 驱动传入 Cypher 原文，读查询使用 `pgadj.cypher_native`，含写子句的查询使用 `pgadj.cypher_write`。
+点和边存放在 PostgreSQL Heap。pgadj 使用 NODE、Relationship XD 和 Dense 三个 Store 保存邻接索引。应用现在用同一个 `pgadj.cypher()` 入口提交读写 Cypher。C 执行器根据解析树选择读写路径，返回 PostgreSQL 类型的记录。旧入口 `pgadj.cypher_native` 和 `pgadj.cypher_write` 继续可用。
+
+[0.9 使用说明与验收结果](docs/0.9.md) · [可直接执行的验收脚本](tests/native09/run.sql)
+
+本版用于新建的 PostgreSQL 18 实验库，没有从旧 0.8 实例原地升级的脚本。已覆盖一部分 openCypher，尚未通过全量 TCK。
 
 ## 默认构建
 
@@ -17,6 +21,15 @@ LOAD 'pgadj';
 ```
 
 每个新连接先执行 `LOAD 'pgadj'`。默认只构建和安装 C 扩展 `pgadj`，无需 `PGADJ_CORE_ONLY`、Python、PL/Python 或 AGE。建图与管理仍使用 PostgreSQL 的 SQL 和 PL/pgSQL。当前原生读写入口要求超级用户，写入要求可写的 READ COMMITTED 事务。
+
+在[示例图](tests/native09/fixture.sql)上，下面的语句更新一个顶点并返回其顶点值。没有写入子句时沿用同一调用格式。
+
+```sql
+SELECT * FROM pgadj.cypher(
+  'demo', $$MATCH (p:Person {id:$id}) SET p.name=$name RETURN p$$,
+  '{"id":102,"name":"Chen"}'::jsonb
+) AS t(p pgadj.vertex);
+```
 
 [与 Apache AGE 的接口对照和示例](docs/cypher-api.md) · [从建图到读写的完整 SQL](tests/release/pgadj.sql) · [无 Python 构建验收](tests/release/build.sh)
 

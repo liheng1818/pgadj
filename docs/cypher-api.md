@@ -2,7 +2,22 @@
 
 两者都允许应用通过 PostgreSQL 驱动执行 `SELECT * FROM …`，把 Cypher 原文与参数分开传递。迁移时可以保留这种调用方式。需要适配的地方是函数选择、参数绑定和结果解码。
 
-本文基于 pgadj 0.8-L5 的 C 核心和 [Apache AGE PG18 分支的 e43dc1a](https://github.com/apache/age/tree/e43dc1a12b78fba4acef9835b2b10379b8d243b4)。两组示例已在 PostgreSQL 18.7 的两个独立数据库中验证。AGE 的扩展版本为 1.8.0。示例仅比较接口和结果，不涉及性能或完整语言兼容性。
+## 0.9 默认接口
+
+pgadj 0.9 把读写合并到 `pgadj.cypher(graph, query, params)`。与 AGE 一样，含 `RETURN` 的写入按列返回记录，无 `RETURN` 时返回零行。pgadj 使用 `text` 图名和查询文本、可选的 `jsonb` 参数对象及 PostgreSQL 原生结果类型。AGE 使用 `name`、`cstring` 和 `agtype`。两个扩展的类型、建图和权限模型仍有差异。需要五项写入计数时，继续调用 `pgadj.cypher_write`。
+
+```sql
+SELECT * FROM pgadj.cypher(
+  'demo', $$MATCH (p:Person {id:$id})-[:KNOWS]->(f:Person) RETURN f.name$$,
+  '{"id":101}'::jsonb
+) AS t(name text);
+```
+
+[0.9 点、边、路径、参数与动态属性](0.9.md) · [0.9 验收用例](../tests/native09/run.sql)
+
+## 0.8 兼容入口与 AGE 的实测对照
+
+以下内容基于 pgadj 0.8-L5 的 C 核心和 [Apache AGE PG18 分支的 e43dc1a](https://github.com/apache/age/tree/e43dc1a12b78fba4acef9835b2b10379b8d243b4)。两组示例已在 PostgreSQL 18.7 的两个独立数据库中验证。AGE 的扩展版本为 1.8.0。示例仅比较接口和结果，不涉及性能或完整语言兼容性。
 
 ## 调用约定
 
@@ -99,7 +114,7 @@ psql -X -d age_test   -f tests/release/age.sql
 
 - [pgadj 验收脚本](../tests/release/pgadj.sql)检查两条执行计划的 GraphExpandPipeline、参数化读写、事务内读回、保存点回滚、无 RETURN 和多行返回。
 - [AGE 对照脚本](../tests/release/age.sql)在相同数据上验证相同的查询与返回行为。
-- [pgadj 函数声明](../sql/pgadj--0.8.0.sql)、[读写分流](../src/access/program.c)、[写入返回值](../src/cypher/gx_write.inc)。
+- [pgadj 函数声明](../sql/pgadj--0.9.0.sql)、[读写分流](../src/access/program.c)、[写入返回值](../src/cypher/gx_write.inc)。
 - [AGE 函数声明](https://github.com/apache/age/blob/e43dc1a12b78fba4acef9835b2b10379b8d243b4/sql/age_query.sql#L49-L54)、[参数检查与写入列约束](https://github.com/apache/age/blob/e43dc1a12b78fba4acef9835b2b10379b8d243b4/src/backend/parser/cypher_analyze.c#L510-L632)。
 
 ## 使用边界

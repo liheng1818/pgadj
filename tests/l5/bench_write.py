@@ -3,7 +3,12 @@ from pathlib import Path
 import sys,json,time,hashlib
 assert __debug__
 eng=sys.argv[1]
-pg=eng=='pg'
+unified=eng=='pg09'
+pg=eng in ('pg','pg09')
+if unified:
+    # Fixture-only semantics replay. The record API does not return mutation
+    # counters. Observe real heap deltas outside the statement instead.
+    assert sys.argv[2:]==['1','fixture']
 P,F,M,C,R=[900000000000000+i for i in range(5)]
 A=933
 T=1600000000000
@@ -35,6 +40,9 @@ if pg:
     db.autocommit=True
     c=db.cursor()
     c.execute("load 'pgadj';set pgadj.enable_vm=on;set pgadj.dense_layout='direct'")
+    def heap_counts():
+        c.execute("select (select count(*) from vertex),(select count(*) from e)")
+        return c.fetchone()
     def check():
         c.execute("select vid,id,ts from vertex where id=any(%s)",([P,F,M,C,R],))
         vs=c.fetchall()
@@ -92,7 +100,14 @@ for cycle in range(int(sys.argv[2])):
         edges={e for e in edges if not gone.intersection((e[0],e[2]))}
     expect=(abs(len(nodes)-before[0]),abs(len(edges)-before[1]))
     t=time.perf_counter_ns()
-    if pg:
+    if unified:
+        initial=heap_counts()
+        c.execute("select * from pgadj.cypher('sfadj',%s,%s::jsonb) as t(n bigint)",(q,json.dumps(args)))
+        rows=c.fetchall()
+        assert len(rows)==int(x.startswith('D')), (x,rows)
+        value=rows[0][0] if rows else None
+        counts=tuple(abs(old-new) for old,new in zip(initial,heap_counts()))
+    elif pg:
         if sys.argv[-1]=='plan' and x=='D1':
             c.execute("begin")
             c.execute("explain (analyze,format json,buffers,wal) select * from pgadj.cypher_write('sfadj',%s,%s::jsonb)",(q,json.dumps(args)))
