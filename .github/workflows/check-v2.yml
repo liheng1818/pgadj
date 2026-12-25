@@ -1,0 +1,61 @@
+name: Check the released v2 inputs and paired Cypher runner
+on:
+  push:
+    branches: [data/ldbc-snb-v2]
+    paths: ['.github/workflows/check-v2.yml','benchmarks/cypher/**']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [linkbench,ldbc]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare PostgreSQL 18, pgadj and Java 21
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /tmp/pgdg.gpg
+          sudo install -m 0644 /tmp/pgdg.gpg /usr/share/keyrings/pgdg-bench.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/pgdg-bench.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgadj-pgdg.list
+          sudo apt-get -o Dir::Etc::sourcelist="sources.list.d/pgadj-pgdg.list" -o Dir::Etc::sourceparts="-" update
+          sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-server-dev-18
+          make -j2 PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config
+          sudo make install PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Build from the locked dependencies
+        working-directory: benchmarks/cypher
+        run: |
+          python3 -m venv .venv
+          source .venv/bin/activate
+          python -m pip install -q -r requirements.txt
+          python build.py
+          python -m unittest discover -s tests -v
+      - name: Import, verify and run the paired clients
+        working-directory: benchmarks/cypher
+        run: |
+          source .venv/bin/activate
+          case "${{ matrix.suite }}" in
+            linkbench)
+              python diagnostics/write_locks.py --out "$RUNNER_TEMP/locks.json"
+              python bench.py run --suite linkbench --nodes 10000 --concurrency 1,4 --smoke --run-id ci
+              ;;
+            ldbc)
+              python bench.py run --suite ldbc --sf 1 --threads 4 --operations 1800 --tcr 0.28 --run-id ci
+              ;;
+          esac
+      - name: Print relevant diagnostics
+        if: always()
+        working-directory: benchmarks/cypher
+        run: |
+          df -h .
+          if test -d bench-work/runs; then
+            find bench-work/runs -type f \( -name '*.log' -o -name preflight.txt \) -print0 | xargs -0 -r tail -n 12
+          fi
