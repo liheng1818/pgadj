@@ -27,6 +27,7 @@ typedef struct GInfo {
     uint64 correlation_hits,correlation_builds,correlation_fallbacks,predicate_hits,predicate_misses;
     uint64 route_keys,route_blocks;
     uint64 reach_reuse,reach_visits,reach_cycles;
+    uint64 forwarded,counted;
     uint64 delete_inputs,detach_visits,delete_edge_keys,write_locks,write_batches;
     char *ops,*choices;
 } GInfo;
@@ -58,7 +59,7 @@ extern int gx_label(GDatabase *,int64);
 extern uint64 gx_tid(GDatabase *,int64);
 extern Datum gx_attr(GDatabase *,int64,int,Oid,bool *);
 extern int64 *gx_seeds(GDatabase *,int,int64,int,int *,int,const char *);
-extern bool pgadj_endpoint_batches;
+extern bool pgadj_endpoint_batches,pgadj_distinct_fusion;
 typedef void (*GEndpointSink)(void *,const uint64 *,int);
 extern int gx_endpoints(GDatabase *,int64,int,int,int,GEndpointSink,void *);
 extern GEdge *gx_expand(GDatabase *,int64,int,int,int,int *);

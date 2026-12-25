@@ -14,4 +14,5 @@ END $$;
 \ir f.sql
 \ir g.sql
 \ir h_batch.sql
+\ir h_fusion.sql
 ROLLBACK;

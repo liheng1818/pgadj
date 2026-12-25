@@ -130,7 +130,6 @@ gb_branch(GQuery *q,List *clauses)
 {
     int pos=0;
     List *stages=NIL;
-    ListCell *cell;
     GOutput *out=NULL;
     check_stack_depth();
     q->ns=0;
@@ -178,7 +177,14 @@ gb_branch(GQuery *q,List *clauses)
         stages=lappend(stages,gbstage(q,clauses,&pos));
     gxneed(((GStage *)llast(stages))->nout==q->desc->natts,"result column count mismatch");
     gd_plan(q,stages);
-    foreach(cell,stages) out=grun(q,lfirst(cell),out);
+    for(int i=0;i<list_length(stages);i++){
+        GStage *s=list_nth(stages,i);
+        GStage *next=i+1<list_length(stages)?list_nth(stages,i+1):NULL;
+        if(next && gf_fusible(s,next)){
+            out=grun_pair(q,s,out,next);
+            i++;
+        }else out=grun(q,s,out);
+    }
     return out;
 }
 static void gx_run_write(Datum *,TupleTableSlot *,GInfo *,GQuery *,List *);

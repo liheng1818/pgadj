@@ -126,6 +126,7 @@ struct GRow {
 };
 struct GOutput {
     GStage *stage;
+    GOutput *sink;
     int n,cap,nbuckets,worst,ngroups;
     bool done,stream,multi;
     uint64 seq;

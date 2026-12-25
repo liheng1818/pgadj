@@ -19,6 +19,25 @@ ge_emit(void *arg,const uint64 *ids,int n)
     }
 }
 
+/* A non-null, unique vertex stream can contribute its cardinality to
+ * any combination of count(*), count(v) and count(DISTINCT v). No other
+ * expression or grouping key may observe the elided rows. */
+static bool
+ge_counts(GOutput *out)
+{
+    if(!out->sink) return false;
+    for(int i=0;i<out->sink->stage->n;i++){
+        GColumn *c=out->sink->stage->cols+i;
+        GExpr *x=c->expr;
+        if(c->agg!=AG_COUNT) return false;
+        if(x->star){
+            if(x->distinct) return false;
+        }else if(x->a[0]->op!=X_VAR || x->a[0]->slot!=out->stage->cols[0].slot)
+            return false;
+    }
+    return true;
+}
+
 /* A distinct, non-source endpoint of a 1..N trail always has a simple
  * shortest witness. Expanding only its first visit therefore preserves
  * the endpoint set. A higher lower bound, a path/edge projection, a
@@ -53,12 +72,29 @@ ge_endpoints(GQuery *q,GOutput *out)
     /* Source expressions must be deterministic even on a budget fallback. */
     for(int j=0;j<src->n;j++) if(src->vals[j]->op!=X_CONST) return false;
     seeds=gseeds(q,src,0,&count);
+    /* A relational key can hit many labels. Prove uniqueness only after
+     * checking the complete bound source against the current snapshot. */
+    {
+        int matched=0;
+        for(int i=0;i<count;i++)
+            if(gvertex(q,src,seeds[i])) seeds[matched++]=seeds[i];
+        count=matched;
+    }
     for(int i=0;i<count;i++){
         GEndpointOutput emit={q,out,dst,count==1};
-        if(!gvertex(q,src,seeds[i])) continue;
-        if(gx_endpoints(q->db,seeds[i],r->types[0]->kind,r->dir,r->hi,ge_emit,&emit)<0){
+        bool direct=emit.unique && !dst->label && ge_counts(out);
+        int n;
+        n=gx_endpoints(q->db,seeds[i],r->types[0]->kind,r->dir,r->hi,direct?NULL:ge_emit,&emit);
+        if(n<0){
             pfree(seeds);
             return false;
+        }
+        if(direct){
+            bool created;
+            GGroup *g=ggroup(q,out->sink,NULL,&created);
+            for(int j=0;j<out->sink->stage->n;j++) g->v[j]=gint(n);
+            q->info->counted+=n;
+            gop(q,"UniqueCardinality");
         }
     }
     if(seeds) pfree(seeds);

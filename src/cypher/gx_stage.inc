@@ -33,6 +33,11 @@ static void gready(GQuery *q,GOutput *o,GV *values)
     MemoryContext old;
     if(!s->limit) return;
     gassign(q,s,values);
+    if(o->sink){
+        q->info->forwarded++;
+        gaccept(q,o->sink);
+        return;
+    }
     if(s->n!=s->nout) for(int j=0;j<s->nout;j++){
         GColumn *c=s->cols+j;
         if(c->agg==AG_DERIVED) values[j]=q->env[c->slot]=geval(q,c->expr);
@@ -96,6 +101,14 @@ static GGroup *ggroup(GQuery *q,GOutput *o,GV *vals,bool *created)
     MemoryContext old;
     for(int j=0;j<s->n;j++)
         if(!s->cols[j].agg) h=h*31u+ghash(vals[j]);
+    if(!o->buckets){
+        /* A proven unique producer never allocates a DISTINCT table.
+         * A global aggregate only ever needs one bucket. */
+        o->nbuckets=1;
+        for(int i=0;i<s->n;i++)
+            if(!s->cols[i].agg){o->nbuckets=16384;break;}
+        o->buckets=MemoryContextAllocZero(o->ctx,sizeof(GGroup *)*o->nbuckets);
+    }
     for(g=o->buckets[h%o->nbuckets];g;g=g->next){
         int i;
         if(g->hash!=h) continue;
@@ -165,7 +178,9 @@ static void gaccept(GQuery *q,GOutput *o)
         bool created;
         GGroup *g=ggroup(q,o,v,&created);
         if(!s->aggregate){
-            if(created) gready(q,o,v);
+            /* The fused consumer resets row scratch. Its inputs must
+             * belong to the group, not the caller's expression arena. */
+            if(created) gready(q,o,o->sink?g->v:v);
         }else{
             MemoryContextSwitchTo(o->ctx);
             for(int i=0;i<s->n;i++){
@@ -201,7 +216,35 @@ static void gaccept(GQuery *q,GOutput *o)
 #include "gx_factor.inc"
 #include "gx_reachset.inc"
 #include "gx_endpoints.inc"
-static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
+/* Fuse adjacent operators on the bound slots. Keep any order/limit
+ * barrier on the producer. Consumers that traverse, evaluate subqueries
+ * or invoke arbitrary expressions still run after full materialization. */
+static bool
+gf_fusible(GStage *s,GStage *next)
+{
+    if(!pgadj_distinct_fusion || !s->distinct || s->aggregate || s->where ||
+       s->nsort || s->skip || s->limit>=0 || next->nm || !next->aggregate)
+        return false;
+    for(int i=0;i<next->n;i++){
+        GExpr *x=gb_arg(next->cols+i);
+        if(!x || x->op==X_VAR || x->op==X_CONST) continue;
+        if(x->op!=X_PROP || x->a[0]->op!=X_VAR) return false;
+    }
+    return true;
+}
+
+static GOutput *
+goutput(MemoryContext ctx,GStage *s)
+{
+    GOutput *o=gxnew(GOutput,1);
+    o->stream=s->limit>=0 && !s->nsort && !s->aggregate && !s->distinct;
+    o->done=o->stream && !s->limit;
+    o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
+    gb_share(s);
+    return o;
+}
+
+static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
 {
     MemoryContext ctx=AllocSetContextCreate(q->root,"pgadj projection",ALLOCSET_DEFAULT_SIZES);
     MemoryContext arena=AllocSetContextCreate(q->root,"pgadj stream",ALLOCSET_DEFAULT_SIZES);
@@ -210,20 +253,16 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     uint64 arcs=q->info->storage.arcs,visits=q->info->storage.vertex_heap;
     uint64 estimate=q->info->estimate;
     int phase=q->info->stages+1;
-    GOutput *o=gxnew(GOutput,1);
+    GOutput *o=goutput(ctx,s);
     q->batch=AllocSetContextCreate(ctx,"pgadj adjacency batch",ALLOCSET_DEFAULT_SIZES);
     q->cache=NULL;q->paired_keys=q->truth_bytes=0;
-    o->stream=s->limit>=0 && !s->nsort && !s->aggregate && !s->distinct;
-    o->done=o->stream && !s->limit;
     o->multi=input && input->n>1;
-    o->ctx=ctx;o->stage=s;o->cap=32;o->rows=gxnew(GRow *,o->cap);
-    if(s->aggregate || s->distinct){
-        o->nbuckets=16384;
-        o->buckets=gxnew(GGroup *,o->nbuckets);
+    if(sink){
+        o->sink=goutput(ctx,sink);
+        gop(q,"StreamDistinctAggregate");
     }
     MemoryContextSwitchTo(arena);
     gf_note(q," [#%d input=%d",phase,input?input->n:1);
-    gb_share(s);
     reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
     if(!reduced && !input && s->membership) reach=gr_execute(q,o);
     if(!reduced && !reach && !input && pgadj_reach_sets)
@@ -241,6 +280,11 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
             gfeed(q,o,0);
             MemoryContextReset(arena);
         }
+    }
+    if(sink){
+        gf_note(q," streamed=" UINT64_FORMAT,o->seq);
+        s=sink;
+        o=o->sink;
     }
     if(s->aggregate && !reduced){
         if(!o->ngroups){
@@ -278,6 +322,11 @@ static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
     MemoryContextDelete(arena);
     MemoryContextDelete(q->batch);q->cache=NULL;
     if(input) MemoryContextDelete(input->ctx);
-    q->info->stages++;
+    q->info->stages+=sink?2:1;
     return o;
+}
+
+static GOutput *grun(GQuery *q,GStage *s,GOutput *input)
+{
+    return grun_pair(q,s,input,NULL);
 }

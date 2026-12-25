@@ -26,7 +26,7 @@
 bool pgadj_correlate=true,pgadj_predicate_cache=true;
 bool pgadj_sorted_routes=true;
 bool pgadj_reach_sets=true;
-bool pgadj_endpoint_batches=true;
+bool pgadj_endpoint_batches=true,pgadj_distinct_fusion=true;
 bool pgadj_verify_estimates=false;
 bool pgadj_pattern_search=true,pgadj_plan_cache=true;
 bool pgadj_bidirectional=true,pgadj_factor=true,pgadj_batch_tid=true;
@@ -186,6 +186,8 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         STAT("Factorized inputs",factored);
         STAT("Logical products",products);
         STAT("Rows materialized",materialized);
+        STAT("Distinct rows streamed",forwarded);
+        STAT("Endpoints counted directly",counted);
         STAT("Stage bytes sampled",peak);
         STAT("Syntax hits",syntax_hits);
         STAT("Pattern plan hits",plan_hits);
@@ -321,6 +323,8 @@ pgadj_program_init(void)
                              NULL,&pgadj_predicate_cache,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_sorted_routes","Decode sorted vertex batches under a shared NODE page lock.",
                              NULL,&pgadj_sorted_routes,true,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.enable_distinct_fusion","Stream DISTINCT into a compatible aggregate.",
+                             NULL,&pgadj_distinct_fusion,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_endpoint_batches","Read native BFS adjacency in validated batches.",
                              NULL,&pgadj_endpoint_batches,true,PGC_USERSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_reach_sets","Use reachability for membership-only collections and distinct endpoints.",
