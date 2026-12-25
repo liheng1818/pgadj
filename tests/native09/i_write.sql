@@ -10,7 +10,7 @@ BEGIN
         CREATE (f:Person {id:105,name:'New'})-[:KNOWS]->(a)
         WITH f UNWIND [101,102] AS k
         MATCH (b:Person {id:k}) CREATE (f)-[:KNOWS]->(b)$$) AS t(n bigint)$q$ INTO p;
-  PERFORM pg_temp.expect((p#>>'{0,Plan,Actual Rows}')::int=0 AND
+  PERFORM pg_temp.expect((p#>>'{0,Plan,Actual Rows}')::numeric=0 AND
     (p#>>'{0,Plan,Heap write batches}')::int>0 AND
     (p#>>'{0,Plan,WAL Records}')::int>0,'write profiles reflect real work');
 END $test$;
