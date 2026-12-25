@@ -805,3 +805,10 @@ CREATE TABLE pgadj.retired_aux (
 );
 CREATE INDEX retired_class ON pgadj.retired_aux(generation,kind,width,retired,block,cell);
 REVOKE ALL ON pgadj.retired_aux FROM PUBLIC;
+
+-- Unified native record interface. The planner replaces this marker with
+-- GraphExpandPipeline, which classifies the parsed clauses at execution.
+CREATE FUNCTION pgadj.cypher(g text, query text, params jsonb DEFAULT '{}'::jsonb)
+RETURNS SETOF record AS 'MODULE_PATHNAME','pgadj_expand_marker'
+LANGUAGE C VOLATILE PARALLEL UNSAFE;
+REVOKE ALL ON FUNCTION pgadj.cypher(text,text,jsonb) FROM PUBLIC;

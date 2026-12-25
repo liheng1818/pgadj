@@ -150,6 +150,9 @@ struct GQuery {
     Size space;
     uint64 paired_keys,truth_bytes;
     GOutput *out;
+    /* Write results are flattened before leaving the writer snapshot. */
+    HeapTuple *tuples;
+    int ntuples;
     TupleDesc desc;
 };
 static GV gint(int64 v){return (GV){.tag=GINT,.i=v};}

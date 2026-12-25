@@ -37,7 +37,8 @@ typedef struct {
     MemoryContext ctx;
     GInfo info;
     GQuery *q;
-    bool done,writing;
+    bool done,writing,unified;
+    int nargs;
 } ProgramState;
 
 static void
@@ -46,8 +47,10 @@ begin(CustomScanState *node,EState *estate,int flags)
     ProgramState *s=(ProgramState *)node;
     CustomScan *plan=(CustomScan *)node->ss.ps.plan;
     s->ctx=AllocSetContextCreate(estate->es_query_cxt,"pgadj Cypher pipeline",ALLOCSET_DEFAULT_SIZES);
-    s->writing=list_length(plan->custom_exprs)==3;
-    for(int j=0;j<(s->writing?3:6);j++)
+    s->nargs=list_length(plan->custom_exprs);
+    s->unified=intVal(lthird(plan->custom_private))!=0;
+    s->writing=s->nargs==3 && !s->unified;
+    for(int j=0;j<s->nargs;j++)
         s->args[j]=ExecInitExpr(list_nth(plan->custom_exprs,j),&node->ss.ps);
 }
 
@@ -61,19 +64,19 @@ pull(ScanState *scan)
     old=MemoryContextSwitchTo(s->ctx);
     if(!s->q){
         Datum a[6];
-        for(int i=0;i<(s->writing?3:6);i++){
+        for(int i=0;i<s->nargs;i++){
             bool z;
             a[i]=ExecEvalExpr(s->args[i],scan->ps.ps_ExprContext,&z);
             if(z) ereport(ERROR,(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),errmsg("pgadj: null pipeline input")));
         }
         s->info.linear=!intVal(linitial(((CustomScan *)scan->ps.plan)->custom_private));
-        if(s->writing){
+        if(s->writing && !s->unified){
             gx_write(a,out,&s->info);
             s->done=true;
             MemoryContextSwitchTo(old);
             return ExecStoreVirtualTuple(out);
         }
-        s->q=gx_execute(a,out->tts_tupleDescriptor,&s->info);
+        s->q=gx_execute(a,out->tts_tupleDescriptor,&s->info,s->unified,&s->writing);
     }
     s->done=!gx_next(s->q,out);
     MemoryContextSwitchTo(old);
@@ -92,7 +95,7 @@ static void finish(CustomScanState *node){
 }
 static void rescan(CustomScanState *node){
     ProgramState *s=(ProgramState *)node;
-    if(s->writing && s->done)
+    if(s->writing && (s->done || s->q))
         ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),errmsg("pgadj: cannot rescan a write pipeline")));
     finish(node);ExecScanReScan(&node->ss);
 }
@@ -244,7 +247,7 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
     if(!f->funcretset || f->funcresulttype!=RECORDOID) return;
     name=get_func_name(f->funcid);
     if(!name || !((!strcmp(name,"cypher_native") && list_length(f->args)==6) ||
-                  (!strcmp(name,"cypher_write") && list_length(f->args)==3))) return;
+                  ((!strcmp(name,"cypher_write") || !strcmp(name,"cypher")) && list_length(f->args)==3))) return;
     ext=get_extension_oid("pgadj",true);
     if(!OidIsValid(ext) || getExtensionOfObject(ProcedureRelationId,f->funcid)!=ext) return;
     base=linitial(r->pathlist);
@@ -253,8 +256,10 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
         GEstimate est={.rows=base->rows,.work=base->rows,.adaptive=true};
         Cost forward,adaptive;
         char *detail;
-        if(list_length(f->args)==3){
-            if(base->param_info) elog(ERROR,"pgadj: correlated write pipeline");
+        if(list_length(f->args)==3 && base->param_info)
+            ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                           errmsg("pgadj: use cypher_native for correlated reads")));
+        if(!strcmp(name,"cypher_write")){
             est=(GEstimate){.rows=1,.work=100,.known=true};
         }else if(superuser() && IsA(cy,Const) && !((Const *)cy)->constisnull &&
            ((Const *)cy)->consttype==TEXTOID)
@@ -281,7 +286,7 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
             p->path.total_cost=p->path.startup_cost+cpu_tuple_cost*r->rows;
             p->flags=CUSTOMPATH_SUPPORT_PROJECTION;
             p->methods=&methods;
-            p->custom_private=list_make2(makeInteger(mode),makeString(detail));
+            p->custom_private=list_make3(makeInteger(mode),makeString(detail),makeInteger(!strcmp(name,"cypher")));
             add_path(r,&p->path);
         }
     }

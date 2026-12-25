@@ -114,7 +114,21 @@ gb_branch(GQuery *q,List *clauses)
     foreach(cell,stages) out=grun(q,lfirst(cell),out);
     return out;
 }
-GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
+static void wparams(GQuery *,Jsonb *);
+static void gx_run_write(Datum *,TupleTableSlot *,GInfo *,GQuery *,List *);
+
+static bool gx_mutating(List *clauses)
+{
+    ListCell *cell;
+    foreach(cell,clauses){
+        Node *n=lfirst(cell);
+        if(n && (is_ag_node(n,cypher_create) || is_ag_node(n,cypher_merge) ||
+                 is_ag_node(n,cypher_set) || is_ag_node(n,cypher_delete))) return true;
+    }
+    return false;
+}
+
+GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info,bool unified,bool *writing)
 {
     GQuery *q=gxnew(GQuery,1);
     List *clauses;
@@ -125,7 +139,17 @@ GQuery *gx_execute(Datum *a,TupleDesc desc,GInfo *info)
     initStringInfo(&q->ops);initStringInfo(&q->choices);
     gxneed(VARSIZE_ANY_EXHDR(DatumGetTextPP(a[1]))<=65536,"Cypher too large");
     clauses=gp_parse(TextDatumGetCString(a[1]),q);
-    gparams(q,a[2],a[3],INT8OID);gparams(q,a[4],a[5],TEXTOID);
+    if(unified){
+        *writing=gx_mutating(clauses);
+        if(*writing){
+            gx_run_write(a,NULL,info,q,clauses);
+            return q;
+        }
+        wparams(q,DatumGetJsonbP(a[2]));
+    }else{
+        gparams(q,a[2],a[3],INT8OID);
+        gparams(q,a[4],a[5],TEXTOID);
+    }
     gmodel(q,a[0]);
     q->out=gb_branch(q,clauses);
     info->ops=q->ops.data;info->choices=q->choices.data;
@@ -136,6 +160,12 @@ bool gx_next(GQuery *q,TupleTableSlot *slot)
 {
     GRow *row;
     MemoryContext old;
+    if(!q->out){
+        if(q->at==q->ntuples) return false;
+        heap_deform_tuple(q->tuples[q->at++],q->desc,slot->tts_values,slot->tts_isnull);
+        q->info->returned++;
+        return true;
+    }
     if(q->at==q->out->n) return false;
     row=q->out->rows[q->at++];
     MemoryContextReset(q->tmp);

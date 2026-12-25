@@ -701,11 +701,35 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
     return steps;
 }
 
-void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
+/* The unified API returns typed rows, never the legacy summary envelope.
+ * Form each row while the writer snapshot is valid. The finished tuples live
+ * under the CustomScan, outside the lifetime of the SPI connection. */
+static void wreturn(GQuery *result,GOutput *o)
+{
+    TupleDesc d=result->desc;
+    bool *nulls=gxnew(bool,d->natts);
+    Datum *values=gxnew(Datum,d->natts);
+    MemoryContext old;
+    gxneed(d->natts==o->stage->nout,"result column count mismatch");
+    result->ntuples=o->n;
+    result->tuples=MemoryContextAlloc(result->root,sizeof(HeapTuple)*Max(1,o->n));
+    for(int i=0;i<o->n;i++){
+        MemoryContextReset(result->tmp);
+        old=MemoryContextSwitchTo(result->tmp);
+        for(int j=0;j<d->natts;j++)
+            values[j]=gout(o->rows[i]->v[j],TupleDescAttr(d,j)->atttypid,&nulls[j]);
+        MemoryContextSwitchTo(result->root);
+        result->tuples[i]=heap_form_tuple(d,values,nulls);
+        MemoryContextSwitchTo(old);
+        CHECK_FOR_INTERRUPTS();
+    }
+}
+
+static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *typed,List *clauses)
 {
     WPlan p={.graph=args[0]};
     GQuery *q=gxnew(GQuery,1);
-    List *steps,*clauses;
+    List *steps;
     ListCell *cell;
     GOutput *o=NULL;
     StringInfoData result;
@@ -714,11 +738,11 @@ void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
     WTargets locks={0};
     admin_only();
     gxneed(!IsolationUsesXactSnapshot() && !XactReadOnly,"use a writable READ COMMITTED transaction");
-    gxneed(slot->tts_tupleDescriptor->natts==6 && VARSIZE_ANY_EXHDR(DatumGetTextPP(args[1]))<=65536,
+    gxneed((typed || slot->tts_tupleDescriptor->natts==6) && VARSIZE_ANY_EXHDR(DatumGetTextPP(args[1]))<=65536,
            "invalid write request");
     if(SPI_connect()!=SPI_OK_CONNECT) invalid("pgadj: write SPI connection");
     q->info=info;
-    clauses=gp_parse(TextDatumGetCString(args[1]),q);
+    if(!clauses) clauses=gp_parse(TextDatumGetCString(args[1]),q);
     point=wshared_shape(clauses);
     if(SPI_execute_with_args(point?
                              "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
@@ -755,6 +779,16 @@ void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
                   q->graph.generation,p.vid,p.eid);
         if(SPI_execute(sql,false,0)!=SPI_OK_INSERT) invalid("pgadj: allocator publication");
     }
+    if(typed){
+        if(returns) wreturn(typed,o);
+        info->ops=MemoryContextStrdup(typed->root,q->ops.data);
+        info->choices="Eager write barriers";
+        gx_close(q->db);
+        table_close(p.v,NoLock);table_close(p.e,NoLock);
+        PopActiveSnapshot();
+        SPI_finish();
+        return;
+    }
     initStringInfo(&result);
     appendStringInfoChar(&result,'[');
     if(returns) for(int i=0;i<o->n;i++){
@@ -778,4 +812,9 @@ void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
         slot->tts_values[5]=DirectFunctionCall1(jsonb_in,CStringGetDatum(buf));
         memset(slot->tts_isnull,0,6*sizeof(bool));
     }
+}
+
+void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
+{
+    gx_run_write(args,slot,info,NULL,NIL);
 }

@@ -77,7 +77,7 @@ extern void gx_range_close(GRange *);
 extern bool pgadj_pattern_search,pgadj_plan_cache;
 extern bool pgadj_bidirectional,pgadj_factor,pgadj_batch_tid;
 extern bool pgadj_frontier_paths,pgadj_trail_batch,pgadj_graph_costs;
-extern GQuery *gx_execute(Datum *,TupleDesc,GInfo *);
+extern GQuery *gx_execute(Datum *,TupleDesc,GInfo *,bool,bool *);
 extern bool gx_next(GQuery *,TupleTableSlot *);
 extern void gx_end(GQuery *);
 #endif
