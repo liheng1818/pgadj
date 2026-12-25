@@ -21,4 +21,5 @@ END $$;
 \ir i_reverse.sql
 \ir i_late.sql
 \ir i_guard.sql
+\ir i_write.sql
 ROLLBACK;

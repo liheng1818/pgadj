@@ -1,6 +1,6 @@
 """Interactive v2 write templates against SF1 plus a connected, deterministic test thread."""
 from pathlib import Path
-import sys,json,time,hashlib
+import sys,json,time,hashlib,os
 assert __debug__
 eng=sys.argv[1]
 unified=eng=='pg09'
@@ -86,6 +86,11 @@ else:
                     got.append((i,k,v))
         assert sorted(actual)==sorted(nodes)
         return got
+# Optional separate instrumented replay. Never mix it into timed samples.
+diagnostic=os.environ.get('PGADJ_U4_DIAG','')
+profiles=[]
+if diagnostic:
+    assert sf1 and unified and diagnostic in ('I1','H1','H2','I2')
 steps='U1 U4 U5 U6 U7 U7r U2 U3 U8 D2 D3 D5 D8 D7 U7 U7r D6 U6 U7 U7r D4 U4 U6 U7 U7r D1'.split()
 nodes=set()
 edges=set()
@@ -111,7 +116,20 @@ for cycle in range(int(sys.argv[2])):
     if pg and (sf1 or unified):
         initial=heap_counts()
     t=time.perf_counter_ns()
-    if unified:
+    if diagnostic and x=='U4':
+        c.execute("BEGIN")
+        args_sql=(q,json.dumps(args))
+        start=time.perf_counter_ns()
+        c.execute("explain (analyze,buffers,wal,timing off,format json) "
+                  "select * from pgadj.cypher('sfadj',%s,%s::jsonb) as t(n bigint)",args_sql)
+        plan=c.fetchone()[0][0]
+        done=time.perf_counter_ns()
+        c.execute("COMMIT")
+        end=time.perf_counter_ns()
+        assert plan['Plan']['Actual Rows']==0
+        profiles.append([cycle,1+len(profiles)%2,done-start,end-done,plan])
+        counts=value=None
+    elif unified:
         c.execute("select * from pgadj.cypher('sfadj',%s,%s::jsonb) as t(n bigint)",(q,json.dumps(args)))
         rows=c.fetchall()
         assert len(rows)==int(x.startswith('D')), (x,rows)
@@ -153,4 +171,8 @@ if sf1:
     dest='results/'+dict(pg='l5',pg09='pg09',neo='block')[eng]+'-writes.json'
 else:
     dest='build/'+eng+'-fixture.json' if len(sys.argv)>3 else 'results/'+eng+'-ldbc.json'
-Path(dest).write_text(json.dumps(result,indent=1))
+if diagnostic:
+    assert len(profiles)==20
+    Path('results/u4-'+diagnostic+'.json').write_text(json.dumps(dict(rows=result,profiles=profiles)))
+else:
+    Path(dest).write_text(json.dumps(result,indent=1))

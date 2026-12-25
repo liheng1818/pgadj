@@ -23,6 +23,14 @@ if [[ $engine == l5 ]]; then
 fi
 git -C "$root" archive "$ref" src include Makefile pgadj.control sql tests/build.sh |tar -xC base
 (cd base && bash tests/build.sh normal)
+if [[ ${PGADJ_I_CONTROLS:-0} == 1 ]]; then
+  [[ $engine == pg09 ]]
+  mkdir hbase
+  git -C "$root" archive 0fa7e186bfef78d47d6bc563ea66424c388aee28 src include Makefile pgadj.control sql tests/build.sh |tar -xC hbase
+  (cd hbase && bash tests/build.sh normal)
+  hlib=$lab/hbase/build/pgadj.so
+  source "$harness/i/recheck.sh"
+fi
 export L_EXTENSION_ROOT=$lab/base K_RECHECK_LIB=$lab/base/build/pgadj.so
 cd tests/l5
 mkdir build results
@@ -47,12 +55,18 @@ cluster "$harness/reads.py" "$engine" probe |tee "results/$engine-probe.log"
 cluster "$harness/reads.py" "$engine" bench |tee "results/$engine-reads.log"
 if [[ $engine == pg09 ]]; then
   cluster "$harness/reads.py" legacy09 bench |tee results/legacy09-reads.log
+  if [[ ${PGADJ_I_CONTROLS:-0} == 1 ]]; then
+    control_reads
+  fi
   if [[ ${PGADJ_H_CONTROLS:-0} == 1 ]]; then
     cluster "$harness/h/paired.py" |tee results/paired.log
   fi
 fi
 cluster "$harness/bind_suite.py" write
 cluster "$root/tests/l5/bench_write.py" "$write" 10 sf1 |tee "results/$engine-write.log"
+if [[ ${PGADJ_I_CONTROLS:-0} == 1 ]]; then
+  control_writes
+fi
 stop_cluster
 trap - EXIT
 grep -q 'Bad checksums:  0' results/checksums.txt

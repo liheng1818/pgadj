@@ -14,7 +14,7 @@ assert __debug__
 engine = sys.argv[1]
 assert engine in ("pg09", "l5", "block", "legacy09")
 op = sys.argv[2] if len(sys.argv) > 2 else "bench"
-assert op in ("probe", "bench")
+assert op in ("probe", "bench","paired_i")
 keys = [f"{group}{i+1}" for group, n in (("IS",7),("IC",14),("G",12)) for i in range(n)]
 layout = dict(zip(keys[:21], ("ttittiti itiiitt itti it itt ititt itiittb itiiitttlltcc "
     "ittiti ittiii ti ti ti ittiitib ittiit ittiti ittitt ittti ittli i ad").split(), strict=True))
@@ -29,6 +29,11 @@ data = dict(engine=engine, warm=3, formal=7, rounds=[], affinity=sorted(os.sched
             inputs=digest([arguments[p] for p in pairs]))
 assert data["affinity"] == [0,1]
 out = Path("results")
+if os.environ.get("PGADJ_READ_RECHECK"):
+    run_id = os.environ["PGADJ_READ_RECHECK"]
+    assert engine=="pg09" and op=="bench" and run_id in ("H1","H2","I2")
+    out /= run_id
+    out.mkdir(exist_ok=True)
 plans = {}
 if engine != "block":
     from psycopg2.extras import register_composite
@@ -136,7 +141,11 @@ def checked(k,i):
     return [k,i,ns,h,len(rows)]
 
 print(engine,op,data.get("settings",data.get("store")),flush=True)
-if op == "probe":
+if op=="paired_i":
+    assert engine=="pg09"
+    from i.controls import run
+    run(c,checked,execute,out)
+elif op == "probe":
     for k in keys:
         try:
             results = [checked(k,i) for i in range(5)]
