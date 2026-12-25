@@ -1,0 +1,10 @@
+LDBC Social Network Benchmark Interactive v1, SF100
+Format: CsvComposite / LongDateFormatter
+Producer: Linked Data Benchmark Council (LDBC)
+Official dataset index: https://ldbcouncil.org/benchmarks/snb/datasets/#snb-interactive-v1
+Source: https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf100-CsvComposite-LongDateFormatter.tar.zst
+Original archive bytes: 26149121596
+Original HTTP ETag: "c9758e5e249ac7af28977f05ed00d754-4988"
+Purpose: reproducible pgadj benchmarks. This is an independent mirror.
+The original archive is split at byte boundaries without changing its contents.
+Verify the per-part SHA256 sums before concatenation, then verify the whole archive.

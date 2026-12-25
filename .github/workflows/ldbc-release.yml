@@ -1,27 +1,25 @@
-name: Prepare pgadj benchmark release
+name: Stage pgadj SNB benchmark datasets
 on:
   push:
     branches: [data/ldbc-snb-v1]
-    paths: ['benchmarks/ldbc/**', '.github/workflows/ldbc-release.yml']
+    paths: ['benchmarks/ldbc/relay.py', '.github/workflows/ldbc-release.yml']
 permissions:
   contents: write
 jobs:
-  provenance:
+  stage:
     if: github.repository == 'liheng1818/pgadj'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [10, 100]
+    concurrency: pgadj-snb-v1-sf${{ matrix.scale }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Verify SF10 origin and add provenance to its draft
+      - name: Stage original bytes and verify digests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          file=benchmarks/ldbc/SOURCE.txt
-          url=$(sed -n 's/^Source: //p' "$file")
-          test "$url" = https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf10-CsvComposite-LongDateFormatter.tar.zst
-          curl --retry 3 -fsSIL "$url" | tr -d '\r' | grep -i '^content-length: 2509444825$'
-          test "$(gh release view ldbc-snb-v1-sf10 --json isDraft --jq .isDraft)" = true
-          gh release upload ldbc-snb-v1-sf10 "$file"
+        run: python3 -u benchmarks/ldbc/relay.py ${{ matrix.scale }}
