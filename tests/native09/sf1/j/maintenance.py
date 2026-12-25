@@ -59,19 +59,19 @@ def profile(name,query,args,n,check,r=9):
 
 def eq(actual,expected):
     assert actual==expected,(actual,expected)
-def edges():
+def edges(rounds=9):
     for i,count in enumerate([1,1,1,64],1):
         query=("MATCH (a:Person {id:$a})-[r:KNOWS]->(b:Person) WHERE b.id <= $end "
                "SET r.creationDate=$v RETURN count(*)")
         def check(j):
             eq(run('select count(*) from e where src=%s and ts=%s',(i,1000+j)),[(count,)])
-        p=profile('EU'+str(i+2),query,lambda j:dict(a=i,end=20+count,v=1000+j),count,check)
+        p=profile('EU'+str(i+2),query,lambda j:dict(a=i,end=20+count,v=1000+j),count,check,rounds)
         if version=='J' and i>=3: assert p['Dense local edits']==count,p
         if version=='J' and i==4: assert p['Locked write targets']==64
     query="""MATCH (a:Person {id:5})-[r:LIKES]->(b:Person {id:21})
              SET r.memo=$s RETURN count(*)"""
     profile("EU1",query,lambda j:dict(s="sample"+str(j)),1,
-            lambda j:eq(run("select pgadj_props->>'memo' from e where eid=70001"),[("sample"+str(j),)]))
+            lambda j:eq(run("select pgadj_props->>'memo' from e where eid=70001"),[("sample"+str(j),)]),rounds)
 
 def bulk():
     for n in [1000,10000]:
@@ -217,6 +217,37 @@ def control():
         out['control'][table]=samples
     print('PASS J6 separate logged heap and ordinary B-tree controls')
 
+def edge_replay():
+    edges(31)
+    other=psycopg2.connect('')
+    other.autocommit=True
+    z=other.cursor()
+    z.execute("load 'pgadj';set lock_timeout='250ms'")
+    query="UNWIND $ids AS k MATCH (p:Person {id:k}) SET p.creationDate=k+100 RETURN count(*)"
+    run("begin")
+    try:
+        eq(cy(query,dict(ids=list(range(1,65)))),[(64,)])
+        start=time.perf_counter_ns()
+        try:
+            eq(cy(query,dict(ids=list(range(101,165))),z),[(64,)])
+            status='committed'
+        except psycopg2.errors.LockNotAvailable:
+            status='timeout'
+        out['conflict']=[status,time.perf_counter_ns()-start]
+        assert status==('timeout' if version=='I' else 'committed')
+    finally:
+        run('rollback')
+        other.close()
+    eq(run('select count(*) from v where vid<=64 and ts=vid'),[(64,)])
+    eq(run('select count(*) from v where vid between 101 and 164 and ts=vid+100'),
+       [(0 if version=='I' else 64,)])
+    print('PASS J7 held 64-row writer, disjoint transaction',status)
+
+if os.environ.get('PGADJ_EDGE_REPLAY')=='1':
+    edge_replay()
+    Path(sys.argv[2]).write_text(json.dumps(out))
+    db.close()
+    sys.exit(0)
 edges()
 multi()
 bulk()
