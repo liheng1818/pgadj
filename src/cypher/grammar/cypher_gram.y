@@ -1416,6 +1416,16 @@ path_node:
 
             $$ = (Node *)n;
         }
+    | '(' var_name_opt ':' label_name ':' label_name properties_opt ')'
+        {
+            cypher_node *n = make_ag_node(cypher_node);
+            n->name = n->parsed_name = $2;
+            n->label = n->parsed_label = $4;
+            n->second_label = $6;
+            n->props = $7;
+            n->location = @2;
+            $$ = (Node *)n;
+        }
     | '(' var_name_opt label_opt '='properties_opt ')'
         {
             cypher_node *n;

@@ -1,0 +1,679 @@
+/* Volatile Cypher plans. Bind the entire statement first. Each mutation
+ * consumes a materialized input, and opens a fresh reader after publication. */
+#include "executor/spi.h"
+#include "utils/json.h"
+#include "utils/numeric.h"
+#include "utils/snapmgr.h"
+#include "access/htup_details.h"
+#include "utils/array.h"
+typedef struct WEntity {
+    int slot,left,right,dir;
+    GLabel *label;
+    GType *type;
+    GExpr *props;
+} WEntity;
+typedef struct WSet {
+    int slot;
+    char *key;
+    GExpr *val;
+} WSet;
+typedef struct WStep {
+    GStage *read,*pass;
+    List *creates,*updates,*oncreate,*deletes;
+    bool merge,detach,returns;
+} WStep;
+typedef struct WPlan {
+    GQuery *q;
+    Datum graph;
+    int64 count[5],vid,eid,startv,starte;
+    bool allocated;
+    GLabel **newlabels;
+    int capacity;
+    Relation v,e;
+} WPlan;
+
+static GV wparam(JsonbIterator **it,JsonbIteratorToken token,JsonbValue *v)
+{
+    check_stack_depth();
+    if(token==WJB_BEGIN_ARRAY){
+        GV a=glist(GLIST,4);
+        while((token=JsonbIteratorNext(it,v,false))!=WJB_END_ARRAY)
+            gappend(a.l,wparam(it,token,v));
+        return a;
+    }
+    gxneed(token==WJB_VALUE || token==WJB_ELEM,"expected scalar or list parameter");
+    if(v->type==jbvNull) return gnull();
+    if(v->type==jbvBool) return gbool(v->val.boolean);
+    if(v->type==jbvString) return gtext(pnstrdup(v->val.string.val,v->val.string.len));
+    if(v->type==jbvNumeric){
+        char *str=DatumGetCString(DirectFunctionCall1(numeric_out,NumericGetDatum(v->val.numeric)));
+        if(strchr(str,'.')) return greal(DatumGetFloat8(DirectFunctionCall1(numeric_float8,NumericGetDatum(v->val.numeric))));
+        return gint(pg_strtoint64(str));
+    }
+    invalid("pgadj: unsupported parameter type");
+    return gnull();
+}
+
+static void wparams(GQuery *q,Jsonb *params)
+{
+    JsonbIterator *it=JsonbIteratorInit(&params->root);
+    JsonbValue v;
+    gxneed(JsonbIteratorNext(&it,&v,false)==WJB_BEGIN_OBJECT,"use a parameter map");
+    while(JsonbIteratorNext(&it,&v,false)==WJB_KEY){
+        int i=q->np++;
+        JsonbIteratorToken token;
+        gxneed(i<GX_SLOTS,"too many write parameters");
+        q->params[i]=pnstrdup(v.val.string.val,v.val.string.len);
+        token=JsonbIteratorNext(&it,&v,false);
+        q->param[i]=wparam(&it,token,&v);
+    }
+}
+
+static GStage *wpass(GQuery *q)
+{
+    GStage *s=gxnew(GStage,1);
+    gxneed(q->ns<=GX_MAX,"too many live columns");
+    s->n=s->nout=q->ns;s->limit=-1;
+    s->cols=gxnew(GColumn,Max(1,s->n));
+    for(int j=0;j<s->n;j++){
+        GColumn *c=s->cols+j;
+        c->name=q->scope[j].name;
+        c->slot=q->scope[j].slot;
+        c->expr=gexpr(X_VAR,0);c->expr->slot=c->slot;
+    }
+    return s;
+}
+
+static bool wcontains(GLabel *l,int k)
+{
+    for(int i=0;i<l->n;i++) if(l->ids[i]==k) return true;
+    return false;
+}
+
+static void wcreate(GQuery *q,WStep *w,cypher_path *path,GPath *merge)
+{
+    int n=list_length(path->path)/2;
+    int *slots=gxnew(int,n+1);
+    gxneed(!path->selector && !path->var_name && (!merge || n<=1),"invalid CREATE or MERGE path");
+    for(int i=0;i<=n;i++){
+        cypher_node *a=list_nth(path->path,2*i);
+        int slot=merge?merge->v[i].slot:gslot(q,a->name);
+        WEntity *v;
+        if((merge && !merge->v[i].fresh) || (!merge && slot>=0)){
+            gxneed(!a->props && !a->label,"bound endpoint must be a bare variable");
+            slots[i]=slot;
+            continue;
+        }
+        gxneed(a->label && !a->use_equals,"CREATE requires a mapped vertex label");
+        v=gxnew(WEntity,1);
+        v->label=glabel(q,a->label);
+        gxneed(v->label->n==1,"cannot instantiate a union label");
+        if(a->second_label)
+            gxneed(wcontains(glabel(q,a->second_label),v->label->ids[0]),"incompatible secondary label");
+        if(a->props){
+            v->props=gbind(q,a->props);
+            gxneed(v->props->op==X_MAP,"expected a property map");
+            for(int j=0;j<v->props->n;j++){
+                GField *f=gfield(q,v->props->keys[j]);
+                gxneed(f && bms_is_member(f->att,v->label->columns),"unknown property %s",v->props->keys[j]);
+            }
+        }
+        slots[i]=v->slot=merge?slot:gdeclare(q,a->name);
+        w->creates=lappend(w->creates,v);
+        gop(q,"GraphCreateVertex");
+    }
+    for(int i=0;i<n;i++){
+        cypher_relationship *a=list_nth(path->path,2*i+1);
+        WEntity *e=gxnew(WEntity,1);
+        gxneed(a->dir && list_length(a->types)==1 && !a->varlen && !a->use_equals,"CREATE requires one directed type");
+        for(int j=0;j<q->ntypes;j++)
+            if(gxstr(q->types[j].name,strVal(linitial(a->types)))){
+                gxneed(!e->type || (e->type->att==q->types[j].att &&
+                       (!e->type->att || gxstr(e->type->field,q->types[j].field))),
+                       "incompatible relationship properties");
+                e->type=q->types+j;
+            }
+        gxneed(e->type,"unknown CREATE relationship");
+        e->left=slots[i+(a->dir<0)];e->right=slots[i+(a->dir>0)];
+        if(a->props){
+            e->props=gbind(q,a->props);
+            gxneed(e->props->op==X_MAP && e->props->n==1 && e->type->att &&
+                   gxstr(e->props->keys[0],e->type->field),"unsupported relationship property");
+        }
+        gxneed(merge || gslot(q,a->name)<0,"duplicate relationship variable");
+        e->slot=merge?merge->r[i].slot:gdeclare(q,a->name);
+        w->creates=lappend(w->creates,e);
+        gop(q,"GraphCreateEdge");
+    }
+}
+
+static List *wset_bind(GQuery *q,List *items,bool remove)
+{
+    List *result=NIL;
+    ListCell *cell;
+    foreach(cell,items){
+        cypher_set_item *a=lfirst(cell);
+        GExpr *p=gbind(q,a->prop);
+        WSet *u=gxnew(WSet,1);
+        gxneed(!a->is_add && p->op==X_PROP && p->a[0]->op==X_VAR,"expected entity.property");
+        u->slot=p->a[0]->slot;u->key=p->name;
+        if(!remove) u->val=gbind(q,a->expr);
+        result=lappend(result,u);
+        gop(q,remove?"GraphRemoveProperty":"GraphSetProperty");
+    }
+    return result;
+}
+
+static List *wbind(GQuery *q,List *clauses)
+{
+    List *steps=NIL;
+    int at=0;
+    bool writes=false;
+    gxneed(list_length(clauses)>=2 && list_length(clauses)<=GX_MAX && !llast(clauses),"invalid write statement");
+    while(at<list_length(clauses)-1){
+        Node *n=list_nth(clauses,at);
+        WStep *w=gxnew(WStep,1);
+        GMatch *m=NULL;
+        ListCell *cell;
+        if(is_ag_node(n,cypher_with) || is_ag_node(n,cypher_return)){
+            w->returns=is_ag_node(n,cypher_return);
+            w->read=gbstage(q,clauses,&at);
+        }else{
+            at++;
+            if(is_ag_node(n,cypher_match)){
+                cypher_match *a=(cypher_match *)n;
+                m=gbmatch(q,a->pattern,a->where,a->optional);
+            }else if(is_ag_node(n,cypher_unwind)){
+                ResTarget *t=((cypher_unwind *)n)->target;
+                m=gxnew(GMatch,1);
+                m->unwind=gbind(q,t->val);m->lo=gdeclare(q,t->name);
+                gop(q,"Unwind");
+            }else{
+                writes=true;
+                gop(q,"GraphEager");
+                if(is_ag_node(n,cypher_create)){
+                    foreach(cell,((cypher_create *)n)->pattern)
+                        wcreate(q,w,lfirst(cell),NULL);
+                }else if(is_ag_node(n,cypher_set)){
+                    cypher_set *a=(cypher_set *)n;
+                    w->updates=wset_bind(q,a->items,a->is_remove);
+                }else if(is_ag_node(n,cypher_delete)){
+                    cypher_delete *a=(cypher_delete *)n;
+                    w->detach=a->detach;
+                    foreach(cell,a->exprs) w->deletes=lappend(w->deletes,gbind(q,lfirst(cell)));
+                    gop(q,a->detach?"GraphDetachDelete":"GraphDelete");
+                }else if(is_ag_node(n,cypher_merge)){
+                    cypher_merge *a=(cypher_merge *)n;
+                    cypher_path *p=(cypher_path *)a->path;
+                    w->merge=true;
+                    gop(q,"GraphMerge");
+                    gxneed(is_ag_node(p,cypher_path),"invalid MERGE");
+                    m=gbmatch(q,list_make1(p),NULL,true);
+                    gxneed(!m->p->reverse && (!m->p->n || (!m->p->v[0].fresh && !m->p->v[1].fresh)),
+                           "MERGE edges require bound endpoints");
+                    wcreate(q,w,p,m->p);
+                    gxneed(list_length(w->creates)==1 && ((WEntity *)linitial(w->creates))->slot>=0,
+                           "MERGE requires one named target");
+                    w->updates=wset_bind(q,a->on_match,false);
+                    w->oncreate=wset_bind(q,a->on_create,false);
+                }else invalid("pgadj: unsupported write clause");
+                w->pass=wpass(q);
+            }
+            if(m){
+                w->read=wpass(q);
+                w->read->m=gxnew(GMatch *,1);w->read->m[0]=m;w->read->nm=1;
+                for(int j=0;j<m->n;j++) for(int h=0;h<m->p[j].n;h++) m->p[j].r[h].payload=true;
+            }
+        }
+        steps=lappend(steps,w);
+    }
+    gxneed(writes,"expected a write clause");
+    return steps;
+}
+
+static char *wtext(GV v,bool split)
+{
+    if(!v.tag) return NULL;
+    if(split){
+        StringInfoData buf;
+        gxneed(v.tag==GLIST,"expected a text list");
+        initStringInfo(&buf);
+        for(int i=0;i<v.l->n;i++){
+            GV val=v.l->v[i];
+            gxneed(val.tag==GSTR && *val.s && !strchr(val.s,';'),"unrepresentable list element");
+            if(i) appendStringInfoChar(&buf,';');
+            appendStringInfoString(&buf,val.s);
+        }
+        return buf.data;
+    }
+    if(v.tag==GSTR) return v.s;
+    if(v.tag==GBOOL) return v.i?"true":"false";
+    gxneed(v.tag==GINT,"expected a mapped scalar");
+    return psprintf(INT64_FORMAT,v.i);
+}
+
+static void wput(TupleDesc d,Datum *values,bool *nulls,int att,GV value,bool split)
+{
+    Oid type;
+    gxneed(att>0 && att<=d->natts,"unbound column");
+    if(!value.tag) return;
+    type=TupleDescAttr(d,att-1)->atttypid;
+    if(type==TEXTOID){
+        gxneed(split || value.tag==GSTR,"expected text");
+        values[att-1]=CStringGetTextDatum(wtext(value,split));
+    }else if(type==BOOLOID && value.tag==GBOOL) values[att-1]=BoolGetDatum(value.i);
+    else if(type==INT8OID && value.tag==GINT) values[att-1]=Int64GetDatum(value.i);
+    else if(type==INT4OID && value.tag==GINT && value.i>=PG_INT32_MIN && value.i<=PG_INT32_MAX)
+        values[att-1]=Int32GetDatum(value.i);
+    else invalid("pgadj: property type mismatch");
+    nulls[att-1]=false;
+}
+
+static void wrefresh(WPlan *p)
+{
+    GQuery *q=p->q;
+    gx_close(q->db);
+    CommandCounterIncrement();
+    UpdateActiveSnapshotCommandId();
+    q->db=gx_open(&q->graph,q->info);
+}
+
+static char *wtable(Relation r)
+{
+    return quote_qualified_identifier(get_namespace_name(RelationGetNamespace(r)),RelationGetRelationName(r));
+}
+
+static void wallocate(WPlan *p)
+{
+    bool z;
+    char *sql;
+    if(p->allocated) return;
+    sql=psprintf("SELECT greatest(coalesce(max(vid),0),coalesce((SELECT vid FROM pgadj.write_ids WHERE generation=" INT64_FORMAT "),0)),"
+                 "greatest(coalesce((SELECT max(eid) FROM %s),0),coalesce((SELECT eid FROM pgadj.write_ids WHERE generation=" INT64_FORMAT "),0)) FROM %s",
+                 p->q->graph.generation,wtable(p->e),p->q->graph.generation,wtable(p->v));
+    if(SPI_execute(sql,true,1)!=SPI_OK_SELECT || SPI_processed!=1) invalid("pgadj: id high water mark");
+    p->vid=p->startv=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&z));
+    p->eid=p->starte=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&z));
+    p->allocated=true;
+}
+
+static int wmatch_label(WPlan *p,const char *name,int64 id)
+{
+    GLabel *l;
+    if(!*name || gxstr(name,"Entity")) return 0;
+    l=glabel(p->q,name);
+    if(id>p->startv){
+        GLabel *actual=p->newlabels[id-p->startv-1];
+        if(!wcontains(l,actual->ids[0]) || (l->filteratt && l!=actual)) return -1;
+    }else{
+        GVertex v={.fresh=true,.label=l};
+        if(!gvertex(p->q,&v,id)) return -1;
+    }
+    return l->filteratt?3:l->n==1?2:1;
+}
+
+static GType *wresolve(WPlan *p,const char *name,int64 a,int64 b)
+{
+    GType *winner=NULL;
+    int best=-1;
+    for(int i=0;i<p->q->ntypes;i++){
+        GType *t=p->q->types+i;
+        int x,y;
+        if(!gxstr(t->name,name)) continue;
+        x=wmatch_label(p,t->src,a);y=wmatch_label(p,t->dst,b);
+        if(x<0 || y<0 || x+y<best) continue;
+        winner=x+y==best?NULL:t;
+        best=x+y;
+    }
+    gxneed(winner,"missing or ambiguous mapping for %s",name);
+    return winner;
+}
+
+static int64 wnew(WPlan *p,WEntity *x,Datum *row)
+{
+    GQuery *q=p->q;
+    Relation r=x->type?p->e:p->v;
+    TupleDesc d=RelationGetDescr(r);
+    Datum *values=gxnew(Datum,d->natts);
+    bool *nulls=gxnew(bool,d->natts);
+    HeapTuple tuple;
+    int64 id;
+    wallocate(p);
+    memset(nulls,true,d->natts);
+#define ADDCOL(k,v) wput(d,values,nulls,get_attnum(RelationGetRelid(r),k),gint(v),false)
+    if(x->type){
+        GV a=q->env[x->left],b=q->env[x->right];
+        GEdge *e=gxnew(GEdge,1);
+        GType *t;
+        gxneed(a.tag==GNODE && b.tag==GNODE && p->eid<PG_INT64_MAX,"expected two vertices");
+        t=wresolve(p,x->type->name,a.i,b.i);
+        id=++p->eid;
+        ADDCOL("src",a.i);ADDCOL("dst",b.i);ADDCOL("eid",id);ADDCOL("type_id",t->kind);
+        *e=(GEdge){.id=id,.src=a.i,.dst=b.i,.kind=t->kind,.loaded=true,.null=true};
+        if(x->props){
+            GV val=geval(q,x->props->a[0]);
+            wput(d,values,nulls,x->type->att,val,false);
+            e->null=!val.tag;e->value=val.i;
+        }
+        if(x->slot>=0) q->env[x->slot]=(GV){.tag=GREL,.e=e};
+    }else{
+        gxneed(p->vid<PG_INT64_MAX,"vertex id overflow");
+        id=++p->vid;
+        if(id-p->startv>p->capacity){
+            p->capacity=p->capacity?2*p->capacity:16;
+            p->newlabels=p->newlabels?repalloc_array(p->newlabels,GLabel *,p->capacity):
+                         gxnew(GLabel *,p->capacity);
+        }
+        p->newlabels[id-p->startv-1]=x->label;
+        ADDCOL("vid",id);ADDCOL("label_id",x->label->ids[0]);
+        if(x->label->filteratt) wput(d,values,nulls,x->label->filteratt,gtext(x->label->filter),false);
+        if(x->props) for(int j=0;j<x->props->n;j++){
+            GField *f=gfield(q,x->props->keys[j]);
+            wput(d,values,nulls,f->att,geval(q,x->props->a[j]),f->split);
+        }
+        q->env[x->slot]=gnode(id);
+    }
+#undef ADDCOL
+    tuple=heap_form_tuple(d,values,nulls);
+    *row=HeapTupleGetDatum(tuple);
+    return id;
+}
+
+static int64 wdml(WPlan *p,const char *op,Datum *ids,int n,const char *column,text *val,Relation insert)
+{
+    ArrayType *keys=NULL,*rows=NULL;
+    Jsonb *result;
+    if(!n) return 0;
+    if(insert) rows=construct_array(ids,n,insert->rd_rel->reltype,-1,false,TYPALIGN_DOUBLE);
+    else keys=construct_array(ids,n,INT8OID,8,FLOAT8PASSBYVAL,TYPALIGN_DOUBLE);
+    result=pgadj_dml(p->graph,op,keys,column,val,rows);
+    return pg_strtoint64(TextDatumGetCString(DirectFunctionCall2(jsonb_object_field_text,
+                   PointerGetDatum(result),CStringGetTextDatum("changed"))));
+}
+
+static void wdelete(WPlan *p,WStep *w,GOutput *in)
+{
+    GQuery *q=p->q;
+    ArrayBuildState *vids=NULL,*eids=NULL;
+    ListCell *cell;
+    for(int i=0;i<in->n;i++){
+        gassign(q,in->stage,in->rows[i]->v);
+        foreach(cell,w->deletes){
+            GV v=geval(q,lfirst(cell));
+            if(!v.tag) continue;
+            if(v.tag==GNODE){
+                vids=accumArrayResult(vids,Int64GetDatum(v.i),false,INT8OID,q->root);
+                if(w->detach){
+                    int n;
+                    GEdge *es=gx_expand(q->db,v.i,0,2,0,&n);
+                    for(int j=0;j<n;j++) eids=accumArrayResult(eids,Int64GetDatum(es[j].id),false,INT8OID,q->root);
+                    pfree(es);
+                }
+            }else if(v.tag==GREL)
+                eids=accumArrayResult(eids,Int64GetDatum(v.e->id),false,INT8OID,q->root);
+            else invalid("pgadj: DELETE requires a graph entity");
+        }
+    }
+    /* = ANY deduplicates physical deletion, but the result projection
+     * still sees all matched rows, including optional NULLs. */
+    if(eids) p->count[3]+=wdml(p,"edelete",eids->dvalues,eids->nelems,NULL,NULL,NULL);
+    if(vids) p->count[2]+=wdml(p,"vdelete",vids->dvalues,vids->nelems,NULL,NULL,NULL);
+    wrefresh(p);
+}
+
+static void wupdates(WPlan *p,List *sets,GOutput *o)
+{
+    GQuery *q=p->q;
+    ListCell *lc;
+    foreach(lc,sets){
+        WSet *u=lfirst(lc);
+        Datum *ids=gxnew(Datum,o->n+1);
+        int n=0;
+        bool vertex=false;
+        char *col=NULL,*last=NULL;
+        for(int i=0;i<o->n;i++){
+            GV v,val;
+            int att=0;
+            bool split=false;
+            char *s,*field;
+            gassign(q,o->stage,o->rows[i]->v);
+            v=q->env[u->slot];
+            if(!v.tag) continue;
+            val=u->val?geval(q,u->val):gnull();
+            if(v.tag==GNODE){
+                GField *f=gfield(q,u->key);
+                int k=gx_label(q->db,v.i);
+                if(f) for(int j=0;j<q->nlabels;j++){
+                    GLabel *l=q->labels+j;
+                    if(wcontains(l,k) && bms_is_member(f->att,l->columns)) att=f->att;
+                }
+                gxneed(att,"unknown vertex property %s",u->key);
+                split=f->split;
+            }else if(v.tag==GREL){
+                for(int j=0;j<q->ntypes;j++){
+                    GType *t=q->types+j;
+                    if(t->kind==v.e->kind && gxstr(t->field,u->key)) att=t->att;
+                }
+                gxneed(att && (!val.tag || val.tag==GINT),"invalid edge property %s",u->key);
+                v.e->value=val.i;v.e->null=!val.tag;v.e->loaded=true;
+            }else invalid("pgadj: SET needs a graph entity");
+            field=get_attname(v.tag==GNODE?q->graph.heap:q->graph.edges,att,false);
+            s=wtext(val,split);
+            if(n && (vertex!=(v.tag==GNODE) || !gxstr(field,col) ||
+                     (s && last?!gxstr(s,last):s!=last))){
+                p->count[4]+=wdml(p,vertex?"vset":"eset",ids,n,col,last?cstring_to_text(last):NULL,NULL);
+                n=0;
+            }
+            vertex=v.tag==GNODE;
+            ids[n++]=Int64GetDatum(vertex?v.i:v.e->id);
+            last=s;col=field;
+        }
+        if(n){
+            p->count[4]+=wdml(p,vertex?"vset":"eset",ids,n,col,last?cstring_to_text(last):NULL,NULL);
+            wrefresh(p);
+        }
+    }
+}
+
+static GOutput *wapply(WPlan *p,WStep *w,GOutput *input)
+{
+    GQuery *q=p->q;
+    int nr=input?input->n:1;
+    ListCell *lc;
+    bool found=false;
+    GOutput *o=gxnew(GOutput,1);
+    MemoryContext old;
+    if(w->merge && nr){
+        WEntity *x=linitial(w->creates);
+        gassign(q,input->stage,input->rows[0]->v);
+        found=q->env[x->slot].tag!=GNUL;
+    }
+    o->ctx=AllocSetContextCreate(q->root,"pgadj write output",ALLOCSET_DEFAULT_SIZES);
+    o->stage=w->pass;
+    old=MemoryContextSwitchTo(o->ctx);
+    o->cap=Max(32,nr);o->rows=gxnew(GRow *,o->cap);
+    MemoryContextSwitchTo(old);
+    if(w->deletes){
+        gxneed(input,"DELETE needs MATCH");
+        wdelete(p,w,input);
+    }
+    if(!found && w->creates && nr){
+        int nv=0,ne=0;
+        Datum *vs,*es;
+        foreach(lc,w->creates){
+            WEntity *x=lfirst(lc);
+            if(x->type) ne++;else nv++;
+        }
+        gxneed(nr<1000000/Max(1,nv+ne),"CREATE batch too large");
+        vs=gxnew(Datum,nv*nr+1);es=gxnew(Datum,ne*nr+1);
+        nv=ne=0;
+        for(int i=0;i<nr;i++){
+            GV vals[GX_MAX];
+            if(input) gassign(q,input->stage,input->rows[i]->v);
+            foreach(lc,w->creates){
+                WEntity *x=lfirst(lc);
+                wnew(p,x,x->type?es+ne++:vs+nv++);
+            }
+            for(int j=0;j<w->pass->n;j++) vals[j]=q->env[w->pass->cols[j].slot];
+            gready(q,o,vals);
+        }
+        p->count[0]+=wdml(p,"vinsert",vs,nv,NULL,NULL,p->v);
+        p->count[1]+=wdml(p,"einsert",es,ne,NULL,NULL,p->e);
+        wrefresh(p);
+    }else if(input){
+        for(int i=0;i<nr;i++) gready(q,o,input->rows[i]->v);
+    }
+    wupdates(p,w->merge && !found?w->oncreate:w->updates,o);
+    if(input) MemoryContextDelete(input->ctx);
+    return o;
+}
+
+static void wjson(StringInfo out,GV v)
+{
+    check_stack_depth();
+    switch(v.tag){
+        case GNUL:appendStringInfoString(out,"null");break;
+        case GBOOL:appendStringInfoString(out,v.i?"true":"false");break;
+        case GINT:appendStringInfo(out,INT64_FORMAT,v.i);break;
+        case GREAL:appendStringInfo(out,"%.17g",v.d);break;
+        case GSTR:escape_json(out,v.s);break;
+        case GLIST:
+            appendStringInfoChar(out,'[');
+            for(int i=0;i<v.l->n;i++){
+                if(i) appendStringInfoChar(out,',');
+                wjson(out,v.l->v[i]);
+            }
+            appendStringInfoChar(out,']');
+            break;
+        default:invalid("pgadj: RETURN scalar properties or lists");
+    }
+}
+
+/* Only an isolated vertex MATCH followed by SET/REMOVE is eligible.
+ * Any traversal, extra stage or structural change takes the graph gate. */
+static bool wpoint_shape(List *clauses)
+{
+    cypher_match *m;
+    cypher_path *p;
+    cypher_node *v;
+    int n=list_length(clauses);
+    if((n!=3 && n!=4) || !is_ag_node(linitial(clauses),cypher_match) ||
+       !is_ag_node(lsecond(clauses),cypher_set) ||
+       (n==4 && !is_ag_node(lthird(clauses),cypher_return))) return false;
+    m=linitial(clauses);
+    if(m->where || m->optional || list_length(m->pattern)!=1) return false;
+    p=linitial(m->pattern);
+    if(!is_ag_node(p,cypher_path) || p->var_name || list_length(p->path)!=1) return false;
+    v=linitial(p->path);
+    return is_ag_node(v,cypher_node) && v->name && v->label && v->props;
+}
+
+static void wpoint_lock(WPlan *p,GOutput *o)
+{
+    GQuery *q=p->q;
+    Oid type=INT8OID;
+    Datum arg;
+    GVertex *v;
+    int64 id;
+    char *sql;
+    if(!o->n) return;
+    if(o->n>1){
+        /* A non-unique property predicate cannot use a point lock. Do
+         * not silently publish results from the pre-upgrade snapshot. */
+        Oid gt=TEXTOID;
+        if(SPI_execute_with_args("SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
+                                 1,&gt,&p->graph,NULL,false,0)!=SPI_OK_SELECT)
+            invalid("pgadj: cannot upgrade write lock");
+    }else{
+        v=o->stage->m[0]->p[0].v;
+        gassign(q,o->stage,o->rows[0]->v);
+        id=q->env[v->slot].i;
+        arg=Int64GetDatum(id);
+        sql=psprintf("SELECT vid FROM ONLY %s WHERE vid=$1 FOR UPDATE",wtable(p->v));
+        if(SPI_execute_with_args(sql,1,&type,&arg,NULL,false,0)!=SPI_OK_SELECT || SPI_processed!=1)
+            invalid("pgadj: missing write target");
+    }
+    gx_close(q->db);
+    PopActiveSnapshot();
+    PushCopiedSnapshot(GetTransactionSnapshot());
+    q->db=gx_open(&q->graph,q->info);
+    v=o->stage->m[0]->p[0].v;
+    for(int i=0;i<o->n;i++){
+        gassign(q,o->stage,o->rows[i]->v);
+        if(!gvertex(q,v,q->env[v->slot].i))
+            ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                           errmsg("pgadj: target changed during MATCH, retry transaction")));
+    }
+}
+
+void gx_write(Datum *args,TupleTableSlot *slot,GInfo *info)
+{
+    WPlan p={.graph=args[0]};
+    GQuery *q=gxnew(GQuery,1);
+    List *steps,*clauses;
+    ListCell *cell;
+    GOutput *o=NULL;
+    StringInfoData result;
+    Oid type=TEXTOID;
+    bool returns=false,point;
+    admin_only();
+    gxneed(!IsolationUsesXactSnapshot() && !XactReadOnly,"use a writable READ COMMITTED transaction");
+    gxneed(slot->tts_tupleDescriptor->natts==6 && VARSIZE_ANY_EXHDR(DatumGetTextPP(args[1]))<=65536,
+           "invalid write request");
+    if(SPI_connect()!=SPI_OK_CONNECT) invalid("pgadj: write SPI connection");
+    q->info=info;
+    clauses=gp_parse(TextDatumGetCString(args[1]),q);
+    point=wpoint_shape(clauses);
+    if(SPI_execute_with_args(point?
+                             "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
+                             "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
+                             1,&type,args,NULL,false,0)!=SPI_OK_SELECT)
+        invalid("pgadj: cannot acquire graph lock");
+    PushCopiedSnapshot(GetTransactionSnapshot());
+    q->root=CurrentMemoryContext;
+    q->tmp=AllocSetContextCreate(q->root,"pgadj write eval",ALLOCSET_DEFAULT_SIZES);
+    p.q=q;q->info=info;info->linear=true;
+    initStringInfo(&q->ops);initStringInfo(&q->choices);
+    wparams(q,DatumGetJsonbP(args[2]));
+    gmodel(q,args[0]);
+    steps=wbind(q,clauses);
+    p.v=table_open(q->graph.heap,RowExclusiveLock);
+    p.e=table_open(q->graph.edges,RowExclusiveLock);
+    foreach(cell,steps){
+        WStep *w=lfirst(cell);
+        if(w->merge && o && o->n>1) invalid("pgadj: MERGE requires one input row");
+        if(w->read) o=grun(q,w->read,o);
+        if(point && w==linitial(steps)) wpoint_lock(&p,o);
+        if(w->pass) o=wapply(&p,w,o);
+        returns=w->returns;
+    }
+    if(p.allocated){
+        char *sql=psprintf("INSERT INTO pgadj.write_ids VALUES (" INT64_FORMAT "," INT64_FORMAT "," INT64_FORMAT ") "
+                  "ON CONFLICT(generation) DO UPDATE SET vid=excluded.vid,eid=excluded.eid",
+                  q->graph.generation,p.vid,p.eid);
+        if(SPI_execute(sql,false,0)!=SPI_OK_INSERT) invalid("pgadj: allocator publication");
+    }
+    initStringInfo(&result);
+    appendStringInfoChar(&result,'[');
+    if(returns) for(int i=0;i<o->n;i++){
+        appendStringInfoString(&result,i?",[":"[");
+        for(int j=0;j<o->stage->nout;j++){
+            if(j) appendStringInfoChar(&result,',');
+            wjson(&result,o->rows[i]->v[j]);
+        }
+        appendStringInfoChar(&result,']');
+    }
+    appendStringInfoChar(&result,']');
+    gx_close(q->db);
+    table_close(p.v,NoLock);table_close(p.e,NoLock);
+    PopActiveSnapshot();
+    {
+        char *ops=SPI_palloc(q->ops.len+1),*buf=SPI_palloc(result.len+1);
+        strcpy(ops,q->ops.data);strcpy(buf,result.data);
+        SPI_finish();
+        info->ops=ops;info->choices="Eager write barriers";
+        for(int i=0;i<5;i++) slot->tts_values[i]=Int64GetDatum(p.count[i]);
+        slot->tts_values[5]=DirectFunctionCall1(jsonb_in,CStringGetDatum(buf));
+        memset(slot->tts_isnull,0,6*sizeof(bool));
+    }
+}

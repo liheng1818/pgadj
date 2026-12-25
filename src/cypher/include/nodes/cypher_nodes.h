@@ -153,6 +153,7 @@ typedef struct cypher_node
     bool use_equals;
     Node *props; /* map or parameter */
     int location;
+    char *second_label; /* typed sublabel of a catalog union */
 } cypher_node;
 
 typedef enum

@@ -1,0 +1,23 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+[('asset1', 101, 11), ('asset1', 107, 11), ('asset1', 111, 12)]
+PASS K1 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+PASS K2 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1, 'changed': 1, 'scanned_arcs': 0}
+[('xyz', 101, 11), ('xyz', 107, 11), ('xyz', 111, 12)]
+PASS K3
+{'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 8}
+PASS K4 covered and uncovered type share one column
+{'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 8}
+{'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 6}
+[('xyz', 55, 1), ('xyz', 107, 11), ('xyz', 212, 11), ('xyz', 111, 12)] {'rxd': [1, 14, 1], 'vid': 1, 'slot': 1, 'used': 112, 'block': 1, 'dense': [0, 0, 0], 'edges': [{'dir': 'OUT', 'eid': 502, 'type_id': 23, 'neighbor': 1, 'root_tid': '(0,32)', 'visible_tid': '(0,32)'}, {'dir': 'OUT', 'eid': 19, 'type_id': 23, 'neighbor': 11, 'root_tid': '(0,19)', 'visible_tid': '(0,19)'}, {'dir': 'OUT', 'eid': 501, 'type_id': 23, 'neighbor': 11, 'root_tid': '(0,31)', 'visible_tid': '(0,31)'}, {'dir': 'OUT', 'eid': 10, 'type_id': 23, 'neighbor': 12, 'root_tid': '(0,10)', 'visible_tid': '(0,10)'}, {'dir': 'IN', 'eid': 502, 'type_id': 23, 'neighbor': 1, 'root_tid': '(0,32)', 'visible_tid': '(0,32)'}], 'groups': 2, 'offset': 208, 'label_id': 13, 'root_tid': '(0,42)', 'slot_bytes': 128, 'visible_tid': '(0,42)', 'dense_groups': 0, 'cover_invalid': True, 'retained_mask': 11}
+PASS K5
+PASS K7
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1002
+Blocks scanned:  3063
+Bad checksums:  0
+Data checksum version: 1

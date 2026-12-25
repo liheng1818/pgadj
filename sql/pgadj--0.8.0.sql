@@ -766,3 +766,30 @@ BEGIN
  VALUES (m.graph_name,m.label,m.label_ids,m.key_name,m.properties,m.columns_,m.filter_column,m.filter_value,m.list_fields);
 END $$;
 REVOKE ALL ON FUNCTION pgadj.add_vertex_property(text,text,text,regtype) FROM PUBLIC;
+
+-- L4. A volatile, single-pull graph plan. JSONB is only a wire format
+-- for the client parameter map and the returned projection.
+CREATE FUNCTION pgadj.cypher_write(g text, query text, params jsonb DEFAULT '{}'::jsonb)
+RETURNS TABLE(vertices_created bigint, edges_created bigint, vertices_deleted bigint,
+              edges_deleted bigint, properties_set bigint, result jsonb)
+AS 'MODULE_PATHNAME','pgadj_expand_marker' LANGUAGE C VOLATILE PARALLEL UNSAFE ROWS 1;
+REVOKE ALL ON FUNCTION pgadj.cypher_write(text,text,jsonb) FROM PUBLIC;
+CREATE TABLE pgadj.write_ids (
+    generation bigint PRIMARY KEY REFERENCES pgadj.registry(generation) ON DELETE CASCADE,
+    vid bigint NOT NULL, eid bigint NOT NULL
+);
+REVOKE ALL ON pgadj.write_ids FROM PUBLIC;
+
+-- Only detached, immutable Dense leaves can enter this queue. Claiming and
+-- retiring participate in the transaction publishing the new topology.
+CREATE TABLE pgadj.retired_leaf (
+    generation bigint NOT NULL REFERENCES pgadj.registry(generation) ON DELETE CASCADE,
+    block bigint NOT NULL CHECK(block > 0),
+    retired xid8 NOT NULL DEFAULT pg_current_xact_id(),
+    PRIMARY KEY(generation,block)
+);
+CREATE INDEX retired_age ON pgadj.retired_leaf(generation,retired,block);
+CREATE FUNCTION pgadj._past_horizon(xid8) RETURNS boolean
+AS 'MODULE_PATHNAME','pgadj_past_horizon' LANGUAGE C STRICT VOLATILE PARALLEL UNSAFE;
+REVOKE ALL ON pgadj.retired_leaf FROM PUBLIC;
+REVOKE ALL ON FUNCTION pgadj._past_horizon(xid8) FROM PUBLIC;

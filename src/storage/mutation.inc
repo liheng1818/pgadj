@@ -1,10 +1,14 @@
-/* Incremental maintenance. The graph writer is serialized per generation
- * before the DML snapshot. Readers are never excluded. Only the binding
+/* Incremental maintenance. Small writers take shared graph gates, heap
+ * row locks and ordered endpoint locks. Only the binding
  * index callback can publish a replacement root. A HOT update has none. */
 #include "utils/jsonb.h"
+#include "program.h"
 #include "utils/memutils.h"
 #include "catalog/pg_class.h"
 #include "access/stratnum.h"
+#include "storage/lmgr.h"
+#include "common/hashfn.h"
+#include "utils/fmgrprotos.h"
 
 typedef struct KChange {
     struct KChange *next;
@@ -26,9 +30,25 @@ typedef struct KWrite {
     AttrNumber updated;
     uint16 keep;
     int64 roots,arcs;
+    CoverChange *bulk;
+    unsigned capacity;
     HTAB *owners;
 } KWrite;
 static KWrite *k_active;
+
+/* Cache only fixed, fully qualified commands. SPI performs dependency
+ * invalidation. Graph identities and snapshots are never cached here. */
+static int
+k_command(int which,const char *sql,int n,Oid *types,Datum *args)
+{
+    static SPIPlanPtr plans[3];
+    if(!plans[which]){
+        SPIPlanPtr plan=SPI_prepare(sql,n,types);
+        if(!plan || SPI_keepplan(plan)) GUARD_ERROR("maintenance plan");
+        plans[which]=plan;
+    }
+    return SPI_execute_plan(plans[which],args,NULL,false,0);
+}
 
 static KOwner *
 k_owner(KWrite *w,int64 id)
@@ -72,7 +92,14 @@ pgadj_capture(Relation i,Relation heap,Datum *v,bool *nulls,ItemPointer tid)
     check_tid(tid);
     for(int k=0;k<(vertex?2:4);k++) if(nulls[k]) GUARD_ERROR("null graph key");
     if(vertex){
-        KOwner *o=k_owner(w,DatumGetInt64(v[0]));
+        KOwner *o;
+        if(w->bulk){
+            int64 id=DatumGetInt64(v[0]);
+            if(id<=0 || w->roots>=w->capacity) GUARD_ERROR("bad batch key");
+            w->bulk[w->roots++]=(CoverChange){.vid=id,.tid=*tid};
+            return true;
+        }
+        o=k_owner(w,DatumGetInt64(v[0]));
         if(o->vertex) GUARD_ERROR("duplicate vertex write");
         o->vertex=true;o->tid=*tid;o->label=DatumGetInt32(v[1]);
         if(o->label<1 || o->label>65535) GUARD_ERROR("invalid vertex label");
@@ -180,11 +207,11 @@ k_publish(void *arg,uint64 vid,Route *route)
         if(k->pending==PUBLISH_MAX) k_flush(k);
         return;
     }
-    if(SPI_execute_with_args("UPDATE pgadj.slot_history SET image=$3 WHERE gen=$1 AND vid=$2",
-                             3,types,vals,NULL,false,0)!=SPI_OK_UPDATE || SPI_processed>1)
+    if(k_command(1,"UPDATE pgadj.slot_history SET image=$3 WHERE gen=$1 AND vid=$2",
+                 3,types,vals)!=SPI_OK_UPDATE || SPI_processed>1)
         GUARD_ERROR("invalid slot history");
-    if(!SPI_processed && SPI_execute_with_args("INSERT INTO pgadj.slot_history VALUES ($1,$2,$3)",
-                                 3,types,vals,NULL,false,0)!=SPI_OK_INSERT)
+    if(!SPI_processed && k_command(2,"INSERT INTO pgadj.slot_history VALUES ($1,$2,$3)",
+                                    3,types,vals)!=SPI_OK_INSERT)
         GUARD_ERROR("cannot publish graph change");
 }
 
@@ -227,6 +254,24 @@ static int
 k_compare(const void *a,const void *b)
 {
     return adj_cmp((Adj *)a,(Adj *)b);
+}
+
+static bool
+k_dense_batch(KBuild *k,KOwner *o,Route *route)
+{
+    unsigned n=0;
+    Adj *a=&o->changes->edge;
+    for(KChange *d=o->changes;d;d=d->next){
+        if(++n>SHORT_CAP || (d->edge.td>>1)!=(a->td>>1)) return false;
+        check_id(k->ds.meta.flags,d->edge.eid);
+    }
+    if(n>1){
+        unsigned i=0;
+        a=palloc_array(Adj,n);
+        for(KChange *d=o->changes;d;d=d->next) a[i++]=d->edge;
+        qsort(a,n,sizeof(Adj),k_compare);
+    }
+    return dense_edit(&k->ds,o->vid,route,a,n,k->w->mode,&k->w->arcs);
 }
 
 static void
@@ -281,8 +326,7 @@ k_apply_owner(KBuild *k,KOwner *o)
     }else if(w->mode==2 && o->changes && !o->changes->next && route->dense.block &&
              k_sparse_update(k,o,route)){
         return;
-    }else if(o->changes && !o->changes->next && route->dense.block &&
-             dense_edit(&k->ds,o->vid,route,&o->changes->edge,w->mode,&w->arcs)){
+    }else if(o->changes && route->dense.block && k_dense_batch(k,o,route)){
         k_publish(k,o->vid,route);
     }else{
         HASHCTL ctrl={.keysize=2*sizeof(uint64),.entrysize=2*sizeof(uint64),.hcxt=CurrentMemoryContext};
@@ -335,14 +379,15 @@ k_cover_pages(KBuild *k)
 {
     KWrite *w=k->w;
     Builder *ctx=&k->builder;
-    HASH_SEQ_STATUS seq;
-    KOwner *o;
-    CoverChange *changes=palloc_array(CoverChange,hash_get_num_entries(w->owners));
-    unsigned n=0;
-    hash_seq_init(&seq,w->owners);
-    while((o=hash_seq_search(&seq)))
-        changes[n++]=(CoverChange){.vid=o->vid,.tid=o->tid,.keep=w->keep};
-    qsort(changes,n,sizeof(CoverChange),k_cover_order);
+    CoverChange *changes=w->bulk;
+    unsigned n=w->roots;
+    bool ordered=true;
+    for(unsigned i=0;i<n;i++){
+        if(changes[i].vid>ctx->meta.marker) GUARD_ERROR("unreserved vertex");
+        changes[i].keep=w->keep;
+        if(i && changes[i-1].vid>=changes[i].vid) ordered=false;
+    }
+    if(!ordered) qsort(changes,n,sizeof(CoverChange),k_cover_order);
     for(unsigned j=0;j<n;){
         BlockNumber blk=address(ctx->meta.flags,changes[j].vid).blk;
         unsigned end=j+1;
@@ -362,7 +407,7 @@ k_finish(KWrite *w)
     HASH_SEQ_STATUS seq;
     KOwner *o;
     MemoryContext work,prev;
-    if(!hash_get_num_entries(w->owners)) return;
+    if(w->bulk?!w->roots:!hash_get_num_entries(w->owners)) return;
     ctx->store=open_part(w->node,NODE,RowExclusiveLock);
     ctx->meta=check_page(ctx->store,0,w->graph,w->gen,NODE,InvalidOid);
     k.vi=index_open(w->vi,RowExclusiveLock);
@@ -383,7 +428,7 @@ k_finish(KWrite *w)
             w->keep|=i<start ? KEEP_SCALAR : (KEEP_NUMBER<<(i-start));
         }
         table_close(rel,NoLock);
-        if(hash_get_num_entries(w->owners)>1){
+        if(w->bulk){
             k_cover_pages(&k);
             index_close(k.vi,NoLock);
             relation_close(ctx->store,NoLock);
@@ -391,6 +436,9 @@ k_finish(KWrite *w)
         }
     }
     if(w->target==w->e){
+        /* A multi-page allocation needs consecutive block numbers. The
+         * short allocator lock ends before commit and WAL flush. */
+        LockPage(ctx->store,0,ExclusiveLock);
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
         k.xd.live=k.ds.live=true;
@@ -414,6 +462,7 @@ k_finish(KWrite *w)
     if(w->target==w->e){
         relation_close(k.xd.r,NoLock);
         relation_close(k.ds.r,NoLock);
+        UnlockPage(ctx->store,0,ExclusiveLock);
     }
     relation_close(ctx->store,NoLock);
 }
@@ -431,8 +480,45 @@ k_row(uint64 i,int j)
  * The SQL wrapper obtains the per-graph writer gate before its fresh
  * READ COMMITTED snapshot. Preserve the AM guard on every error path. */
 PG_FUNCTION_INFO_V1(pgadj_mutate);
-Datum
-pgadj_mutate(PG_FUNCTION_ARGS)
+/* The 64-bit advisory namespace is distinct from the two-key graph gate.
+ * Ordering is by VID. A hash collision can at worst serialize writers. */
+static int
+k_vid_cmp(const void *x,const void *y)
+{
+    int64 a=*(const int64 *)x,b=*(const int64 *)y;
+    return a<b?-1:a>b;
+}
+
+static void
+k_endpoints(KWrite *w,int n)
+{
+    HASH_SEQ_STATUS seq;
+    KOwner *o;
+    int i=0;
+    int64 *ids=palloc_array(int64,n);
+    hash_seq_init(&seq,w->owners);
+    while((o=hash_seq_search(&seq))) ids[i++]=o->vid;
+    qsort(ids,n,sizeof(int64),k_vid_cmp);
+    for(i=0;i<n;i++)
+        DirectFunctionCall1(pg_advisory_xact_lock_int8,
+                            Int64GetDatum(hash_combine64((uint64)w->gen,ids[i])));
+    pfree(ids);
+}
+
+static bool
+k_interval(ArrayType *ids,int n)
+{
+    const int64 *a;
+    if(n<8 || ARR_NDIM(ids)!=1 || ARR_HASNULL(ids) || ARR_LBOUND(ids)[0]!=1)
+        return false;
+    a=(int64 *)ARR_DATA_PTR(ids);
+    if(a[0]<=0 || a[0]>PG_INT64_MAX-n) return false;
+    for(int i=1;i<n;i++) if(a[i]!=a[0]+i) return false;
+    return true;
+}
+
+static Datum
+k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
 {
     KWrite w={.ctx=CurrentMemoryContext};
     HASHCTL ht={.keysize=sizeof(uint64),.entrysize=sizeof(KOwner),.hcxt=CurrentMemoryContext};
@@ -446,6 +532,9 @@ pgadj_mutate(PG_FUNCTION_ARGS)
     char *summary;
     Oid gt=TEXTOID;
     Datum g;
+    volatile bool shared=false;
+    ArrayType *ids=NULL;
+    int nkeys=0;
     admin_only();
     if(k_active || PG_ARGISNULL(0) || PG_ARGISNULL(1) || IsolationUsesXactSnapshot())
         ereport(ERROR,(errcode(ERRCODE_INVALID_TRANSACTION_STATE),
@@ -456,11 +545,27 @@ pgadj_mutate(PG_FUNCTION_ARGS)
     if(!vertex && op[0]!='e') GUARD_ERROR("expected vertex or edge operation");
     w.mode=!strcmp(op+1,"insert")?1:!strcmp(op+1,"set")?2:!strcmp(op+1,"delete")?3:0;
     if(!w.mode) GUARD_ERROR("invalid graph operation");
+    if(w.mode!=1 && !PG_ARGISNULL(2)){
+        ids=PG_GETARG_ARRAYTYPE_P(2);
+        nkeys=ArrayGetNItems(ARR_NDIM(ids),ARR_DIMS(ids));
+        shared=vertex?(w.mode==2 && nkeys==1):nkeys<=32;
+        if(vertex && w.mode==2 && nkeys>1){
+            w.capacity=nkeys;
+            w.bulk=palloc_array(CoverChange,nkeys);
+        }
+    }else if(!vertex && w.mode==1 && !typed && !PG_ARGISNULL(5)){
+        Relation stage=table_open(PG_GETARG_OID(5),AccessShareLock);
+        shared=isTempNamespace(RelationGetNamespace(stage)) &&
+               stage->rd_rel->relkind==RELKIND_RELATION && RelationGetNumberOfBlocks(stage)<=1;
+        table_close(stage,NoLock);
+    }
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot connect to SPI");
-    if(SPI_execute_with_args("SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
+    if(SPI_execute_with_args(shared?
+                             "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
+                             "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
                               1,&gt,&g,NULL,false,0)!=SPI_OK_SELECT) GUARD_ERROR("writer gate");
-    if(SPI_execute_with_args("SELECT v,e,vi,ei,node,rxd,dense,graph_id,generation FROM pgadj._bound($1)",
-                             1,&gt,&g,NULL,false,0)!=SPI_OK_SELECT || SPI_processed!=1)
+    if(k_command(0,"SELECT v,e,vi,ei,node,rxd,dense,graph_id,generation FROM pgadj._bound($1)",
+                 1,&gt,&g)!=SPI_OK_SELECT || SPI_processed!=1)
         GUARD_ERROR("unknown graph");
     w.v=DatumGetObjectId(k_row(0,1));w.e=DatumGetObjectId(k_row(0,2));
     w.vi=DatumGetObjectId(k_row(0,3));w.ei=DatumGetObjectId(k_row(0,4));
@@ -472,7 +577,14 @@ pgadj_mutate(PG_FUNCTION_ARGS)
     if(heap->rd_rel->relhasrules || !heap->trigdesc || heap->trigdesc->numtriggers!=1)
         GUARD_ERROR("managed DML requires heaps without user triggers or rewrite rules");
     table=quote_qualified_identifier(get_namespace_name(RelationGetNamespace(heap)),RelationGetRelationName(heap));
-    if(w.mode==1){
+    if(typed){
+        Oid rowtype=heap->rd_rel->reltype;
+        if(w.mode!=1 || ARR_ELEMTYPE(typed)!=rowtype) GUARD_ERROR("unexpected write row type");
+        types[0]=get_array_type(rowtype);
+        vals[0]=PointerGetDatum(typed);
+        nulls[1]='n';
+        query=psprintf("INSERT INTO %s OVERRIDING SYSTEM VALUE SELECT * FROM pg_catalog.unnest($1)",table);
+    }else if(w.mode==1){
         Relation stage;
         StringInfoData cols;
         if(PG_ARGISNULL(5)) GUARD_ERROR("insert requires temporary table");
@@ -512,8 +624,9 @@ pgadj_mutate(PG_FUNCTION_ARGS)
             if(a->attgenerated || a->attidentity) GUARD_ERROR("generated column");
             if(PG_ARGISNULL(4)) nulls[1]='n';
             else vals[1]=PG_GETARG_DATUM(4);
-            query=psprintf("UPDATE ONLY %s SET %s=$2::%s WHERE %s=ANY($1)",
-                           table,quote_identifier(col),format_type_be(a->atttypid),key);
+            query=psprintf("UPDATE ONLY %s SET %s=$2::%s WHERE %s %s",
+                           table,quote_identifier(col),format_type_be(a->atttypid),key,
+                           k_interval(ids,nkeys)?psprintf("BETWEEN $1[1] AND $1[%d]",nkeys):"=ANY($1)");
         }else{
             nulls[1]='n';
             query=psprintf("DELETE FROM ONLY %s WHERE %s=ANY($1) RETURNING %s",table,key,
@@ -544,7 +657,8 @@ pgadj_mutate(PG_FUNCTION_ARGS)
         }else k_change(&w,DatumGetInt64(k_row(j,1)),DatumGetInt64(k_row(j,2)),
                        DatumGetInt64(k_row(j,3)),DatumGetInt32(k_row(j,4)),NULL,PROP_ESCAPE);
     }
-    owners=hash_get_num_entries(w.owners);
+    owners=w.bulk?w.roots:hash_get_num_entries(w.owners);
+    if(shared && owners) k_endpoints(&w,owners);
     CommandCounterIncrement();
     PushActiveSnapshot(GetTransactionSnapshot());
     k_finish(&w);
@@ -554,4 +668,26 @@ pgadj_mutate(PG_FUNCTION_ARGS)
                      ",\"hot\":" INT64_FORMAT ",\"scanned_arcs\":" INT64_FORMAT "}",
                      changed,owners,w.mode==2?changed-w.roots:0,w.arcs);
     PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in,CStringGetDatum(summary)));
+}
+
+Datum
+pgadj_mutate(PG_FUNCTION_ARGS)
+{
+    return k_mutate(fcinfo,NULL);
+}
+
+/* The Cypher executor shares DML capture and publication with the SQL API.
+ * Composite rows stay typed and never enter a staging table. */
+Jsonb *
+pgadj_dml(Datum graph,const char *op,ArrayType *ids,const char *column,text *value,ArrayType *rows)
+{
+    LOCAL_FCINFO(call,6);
+    InitFunctionCallInfoData(*call,NULL,6,InvalidOid,NULL,NULL);
+    call->args[0]=(NullableDatum){graph,false};
+    call->args[1]=(NullableDatum){CStringGetTextDatum(op),false};
+    call->args[2]=(NullableDatum){PointerGetDatum(ids),ids==NULL};
+    call->args[3]=(NullableDatum){column?CStringGetTextDatum(column):0,column==NULL};
+    call->args[4]=(NullableDatum){PointerGetDatum(value),value==NULL};
+    call->args[5]=(NullableDatum){0,true};
+    return DatumGetJsonbP(k_mutate(call,rows));
 }

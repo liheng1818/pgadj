@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS unchanged 20k tree, targeted group 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 5}
+PASS unchanged 20k tree, targeted group 20 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 24}
+PASS unchanged 20k tree, targeted group 160 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 12}
+PASS unchanged 20k tree, targeted group 160 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  4075
+Bad checksums:  0
+Data checksum version: 1

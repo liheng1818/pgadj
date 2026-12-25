@@ -37,7 +37,7 @@ typedef struct {
     MemoryContext ctx;
     GInfo info;
     GQuery *q;
-    bool done;
+    bool done,writing;
 } ProgramState;
 
 static void
@@ -46,7 +46,8 @@ begin(CustomScanState *node,EState *estate,int flags)
     ProgramState *s=(ProgramState *)node;
     CustomScan *plan=(CustomScan *)node->ss.ps.plan;
     s->ctx=AllocSetContextCreate(estate->es_query_cxt,"pgadj Cypher pipeline",ALLOCSET_DEFAULT_SIZES);
-    for(int j=0;j<6;j++)
+    s->writing=list_length(plan->custom_exprs)==3;
+    for(int j=0;j<(s->writing?3:6);j++)
         s->args[j]=ExecInitExpr(list_nth(plan->custom_exprs,j),&node->ss.ps);
 }
 
@@ -60,12 +61,18 @@ pull(ScanState *scan)
     old=MemoryContextSwitchTo(s->ctx);
     if(!s->q){
         Datum a[6];
-        for(int i=0;i<6;i++){
+        for(int i=0;i<(s->writing?3:6);i++){
             bool z;
             a[i]=ExecEvalExpr(s->args[i],scan->ps.ps_ExprContext,&z);
             if(z) ereport(ERROR,(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),errmsg("pgadj: null pipeline input")));
         }
         s->info.linear=!intVal(linitial(((CustomScan *)scan->ps.plan)->custom_private));
+        if(s->writing){
+            gx_write(a,out,&s->info);
+            s->done=true;
+            MemoryContextSwitchTo(old);
+            return ExecStoreVirtualTuple(out);
+        }
         s->q=gx_execute(a,out->tts_tupleDescriptor,&s->info);
     }
     s->done=!gx_next(s->q,out);
@@ -83,7 +90,12 @@ static void finish(CustomScanState *node){
     s->done=false;
     MemoryContextReset(s->ctx);
 }
-static void rescan(CustomScanState *node){finish(node);ExecScanReScan(&node->ss);}
+static void rescan(CustomScanState *node){
+    ProgramState *s=(ProgramState *)node;
+    if(s->writing && s->done)
+        ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),errmsg("pgadj: cannot rescan a write pipeline")));
+    finish(node);ExecScanReScan(&node->ss);
+}
 static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
     GInfo *s=&((ProgramState *)node)->info;
     List *meta=((CustomScan *)node->ss.ps.plan)->custom_private;
@@ -222,9 +234,10 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
     rf=linitial_node(RangeTblFunction,e->functions);
     if(!IsA(rf->funcexpr,FuncExpr)) return;
     f=(FuncExpr*)rf->funcexpr;
-    if(!f->funcretset || list_length(f->args)!=6 || f->funcresulttype!=RECORDOID) return;
+    if(!f->funcretset || f->funcresulttype!=RECORDOID) return;
     name=get_func_name(f->funcid);
-    if(!name || strcmp(name,"cypher_native")) return;
+    if(!name || !((!strcmp(name,"cypher_native") && list_length(f->args)==6) ||
+                  (!strcmp(name,"cypher_write") && list_length(f->args)==3))) return;
     ext=get_extension_oid("pgadj",true);
     if(!OidIsValid(ext) || getExtensionOfObject(ProcedureRelationId,f->funcid)!=ext) return;
     base=linitial(r->pathlist);
@@ -233,7 +246,10 @@ consider(PlannerInfo *root,RelOptInfo *r,Index idx,RangeTblEntry *e)
         GEstimate est={.rows=base->rows,.work=base->rows,.adaptive=true};
         Cost forward,adaptive;
         char *detail;
-        if(superuser() && IsA(cy,Const) && !((Const *)cy)->constisnull &&
+        if(list_length(f->args)==3){
+            if(base->param_info) elog(ERROR,"pgadj: correlated write pipeline");
+            est=(GEstimate){.rows=1,.work=100,.known=true};
+        }else if(superuser() && IsA(cy,Const) && !((Const *)cy)->constisnull &&
            ((Const *)cy)->consttype==TEXTOID)
             est=gx_estimate(((Const *)cy)->constvalue);
         r->rows=clamp_row_est(est.rows);

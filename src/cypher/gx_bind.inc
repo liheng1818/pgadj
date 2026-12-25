@@ -274,6 +274,7 @@ static GExpr *gprobe(GQuery *q,GVertex *v,GExpr *cond,int n)
 static void gbvertex(GQuery *q,GVertex *v,cypher_node *a)
 {
     gxneed(is_ag_node(a,cypher_node) && !a->use_equals,"invalid vertex");
+    gxneed(!a->second_label,"compound labels currently require CREATE");
     v->label=glabel(q,a->label);
     v->slot=gslot(q,a->name);
     if(a->props){

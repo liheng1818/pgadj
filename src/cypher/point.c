@@ -476,7 +476,7 @@ point_query(FuncExpr *call,RangeTblFunction *rtf)
         !is_ag_node(linitial(path->path),cypher_node))
         unsupported("relationships and named paths are outside the point subset");
     v=linitial(path->path);
-    require(v->name && v->label && !v->use_equals,"pgadj: expected (variable:Label)");
+    require(v->name && v->label && !v->second_label && !v->use_equals,"pgadj: expected (variable:Label)");
     require(list_length(ret->items)==rtf->funccolcount,"pgadj: output column count mismatch");
 
     p->scope=make_cypher_parsestate(NULL);

@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+deleted 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 472} {'dir': 'OUT', 'last': 469, 'root': 476, 'type': 37, 'first': 0, 'height': 3, 'physical': 179999}
+deleted 125000 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 471} {'dir': 'OUT', 'last': 469, 'root': 478, 'type': 37, 'first': 0, 'height': 3, 'physical': 179998}
+deleted 199999 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 471} {'dir': 'OUT', 'last': 270, 'root': 480, 'type': 37, 'first': 0, 'height': 3, 'physical': 179997}
+PASS three levels, first/middle/tail deletes, cross-parent seeks and scan
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  6758
+Bad checksums:  0
+Data checksum version: 1

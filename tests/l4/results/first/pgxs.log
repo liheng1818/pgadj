@@ -1,0 +1,645 @@
+src/storage/mutation.inc:101:9: warning: ISO C90 forbids mixed declarations and code [-Wdeclaration-after-statement]
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'A': 6, 'B': 6, 'C': 7, 'D': 5, 'E': 5, 'F': 3, 'G': 8, 'H': 11, 'I': 7, 'J': 5, 'K': 4, 'L': 8, 'M': 9, 'N': 4, 'O': 6, 'P': 5}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1001
+Blocks scanned:  3085
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+order VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+order VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+order_and VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+pivot VertexScan / Project / GraphExpand / GraphExpand / Group / Project / NodePredicateCache / ReverseKeyExpand seed rejected 0 1
+pivot VertexScan / Project / GraphExpand / Group / Project / NodePredicateCache / ReverseKeyExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / NodePredicateCache / ReverseSetExpand seed rejected 0 1
+in VertexScan / VertexScan / VertexScan / Project / GraphExpand / GraphExpand / Group / Project / NodePredicateCache / ReverseSetExpand seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / NodePredicateCache / EdgePropertyFilter seed rejected 0 1
+range VertexScan / Project / GraphExpand / Group / Project / NodePredicateCache / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / NodePredicateCache / EdgePropertyFilter seed rejected 0 1
+range_and VertexScan / Project / GraphExpand / Group / Project / NodePredicateCache / EdgePropertyFilter seed rejected 0 1
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount seed rejected 0 9
+fold_copy VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount seed rejected 0 9
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+bound VertexScan / Project / GraphExpand / BoundSetScan / Sort seed rejected 0 4
+seed VertexScan / Project seed rejected 39 1
+seed VertexScan / Project seed rejected 39 1
+limit VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+limit VertexScan / Project / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand seed rejected 0 4
+J9 PASS {'A': 15, 'B': 11, 'C': 6, 'D': 4, 'E': 4, 'F': 5, 'G': 5, 'H': 3}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3057
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+rel_scalar [(101,), (107,), (111,)]
+rel_path_named [(101,), (107,), (111,)]
+rel_path_anon [(101,), (107,), (111,)]
+rel_path_vle [(101,), (107,), (111,)]
+rel_path_reduce [(101,), (107,), (111,)]
+rel_path_where [(2,)]
+null_in_empty [(False,)]
+null_in_one [(None,)]
+map_case [(0,)]
+map_null [(None,)]
+list_case [(0,)]
+null_in_nested [(None,)]
+null_coalesce [(1,)]
+unwind_null [(0,)]
+sum_null [(0,)]
+collect_null [([1],)]
+keys_duplicate [(2,)]
+division [(-2,)]
+int_real [(False,)]
+exists_parallel [(3,)]
+path_zero [(0,)]
+optional_missing [(1, 0)]
+out_of_scope pgadj pipeline: unknown variable a
+distinct_scope pgadj pipeline: unprojected ORDER BY variable after aggregation or DISTINCT
+aggregate_scope pgadj pipeline: unprojected ORDER BY variable after aggregation or DISTINCT
+optional_where [(2,)]
+empty_bad_agg [(1,)]
+nonempty_agg [(4,)]
+empty_property []
+missing_property [(None,)]
+type_fn [('ROUTES',)]
+size_fn [(3,)]
+avg_fn [(1.5,)]
+element [(20,)]
+starts_with [(11,)]
+union [(1,), (2,)]
+subquery [(1,)]
+wild_type [(3,)]
+wild_label [(40,)]
+rel_map [(1,)]
+bound_into [(2,)]
+unordered_limit [(1,)]
+unneeded_rel [(3,)]
+unneeded_anon [(3,)]
+needed_endpoint [(3,)]
+reordered_projection [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+reverse_key [(14,)]
+reverse_where [(14,)]
+reverse_and [(14,)]
+reverse_named [(14,)]
+edge_filter [(10,)]
+edge_unneeded [(10,)]
+edge_alias [(10,)]
+edge_less [(10,)]
+edge_or [(10,)]
+fold_base [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_comma [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_dead [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+fold_and [(1, 2), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1), (7, 1), (8,
+bound_base [(11,), (13,), (13,), (15,)]
+bound_extra [(11,), (13,), (13,), (15,)]
+schedule_before [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+schedule_after [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+schedule_where [(150, 15, 4), (150, 15, 5), (140, 14, 3), (140, 14, 4)]
+J10 A-D 64 equivalent 0 unsupported
+J10 extra checks PASS 21
+J10 through G PASS 30
+J10 through H PASS 37
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3062
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+into_10001 0.4515 1 2 0 0 2 0 1 - -
+seek_10001 0.9115 - - - - - - - 1 1
+into_10002 0.473 0 0 0 0 2 0 1 - -
+seek_10002 0.8704 - - - - - - - 0 1
+anon 2.1728 45 20000 0 0 1 0 1 - -
+named 2.1026 45 20000 0 0 1 0 1 - -
+endpoint 3.4277 45 20000 0 0 1 0 1 - -
+projected 6.6291 45 20000 20000 0 1 0 1 - -
+limit_one 0.3387 1 1 0 0 1 0 1 - -
+all_rows 10.13 45 20000 0 0 1 0 20000 - -
+unused_with 5.2188 45 20000 0 0 1 0 1 - -
+plain_with 5.5881 45 20000 0 0 1 0 1 - -
+v_attr 7.8473 45 20000 0 0 10001 0 1 - -
+v_tail_code 7.0884 45 20000 0 0 10001 0 1 - -
+v_hot 4.9176 45 20000 0 0 1 20000 1 - -
+dead_expr 5.2539 45 20000 0 0 1 0 1 - -
+live_only 5.0804 45 20000 0 0 1 0 1 - -
+named_limit 0.4044 1 1 0 0 1 0 1 - -
+v_limit 0.437 1 1 0 0 2 0 1 - -
+two_bound_unnamed 0.3754 1 1 0 0 2 0 1 - -
+has_edge 0.9173 - - - - - - - 1 1
+J10 B/C high-degree checks PASS
+TID scatter PASS [(1880, 29.692838), (9071, 25.627774)]
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3612
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+openCypher TCK subset PASS 36
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3057
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS correlate 1 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS correlate 1 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS correlate 0 UNWIND [1,1,2,40] AS k RETURN size([(s:A
+PASS reach_sets 49 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 1 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 0 MATCH (s:Asset)-[:ROUTES*0..]->(d:Asset)
+PASS predicate_cache 1 MATCH (s:Asset)-[:ROUTES]->(d:Asset) RET
+PASS reach_sets 0 RETURN single(x IN [false,null] WHERE x)
+PASS correlate 4 UNWIND [[1,21],[1,22],[1,23],[2,21],[2,2
+PASS correlate 0 UNWIND [[1,21],[1,22],[1,23],[2,21],[2,2
+PASS reach_sets 0 MATCH (s:Asset)-[:ROUTES*0..]->(d:Asset)
+PASS reach_sets 49 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 40 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 153 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 41 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 161 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 40 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 100 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 41 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 44 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 52 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 164 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 56 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 168 MATCH (s:Asset)-[:ROUTES|USES*0..]->(d:A
+PASS reach_sets 56 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+PASS reach_sets 0 MATCH (s:Asset)<-[:ROUTES|USES*0..]-(d:A
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3058
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+routes on off 0 0 VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount
+routes on on 10000 140 VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount
+routes off off 0 0 VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount
+routes off on 10000 140 VertexScan / VertexScan / Group / Project / Optional / GraphExpand / Group / Project / Sort / NodePredicateCache / BatchByVertex / GroupedTrailCount
+PASS 20000 parallel trails, direct dense routes and visibility checks
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3915
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+500
+1000
+1500
+2000
+TCK comparisons Counter({'error': 1050, 'pass': 1042})
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3058
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS rejected 22023 pgadj: expected matching full rows from a session temporary table
+PASS rejected 55000 pgadj: absent XD vertex
+PASS rejected 21000 pgadj: duplicate change key
+PASS rejected 25000 pgadj.apply_changes requires READ COMMITTED
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS rejected 55P03 canceling statement due to lock timeout
+PASS reader/writer, writer/reader, writer/writer, rollback with both models
+PASS rejected 40001 pgadj: stale graph generation
+PASS rejected 55000 pgadj: graph supply is frozen in the static graph build
+PASS upsert, delete, endpoint validation, generation check and fresh native traversal
+PASS queued writer rechecks version and rejects lost update
+PASS waiting reader retries on 40001, fresh and prepared reads see new generation
+PASS rejected 40001 pgadj: graph generation no longer available
+PASS stale REPEATABLE READ snapshot cannot cross generations
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3070
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS committed generation survives immediate shutdown and WAL recovery
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS uncommitted generation rolled back after checkpoint and immediate shutdown
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1006
+Blocks scanned:  3072
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+[('asset1', 101, 11), ('asset1', 107, 11), ('asset1', 111, 12)]
+PASS K1 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+PASS K2 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1, 'changed': 1, 'scanned_arcs': 0}
+[('xyz', 101, 11), ('xyz', 107, 11), ('xyz', 111, 12)]
+PASS K3
+{'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 8}
+PASS K4 covered and uncovered type share one column
+{'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 8}
+{'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 6}
+[('xyz', 55, 1), ('xyz', 107, 11), ('xyz', 212, 11), ('xyz', 111, 12)] {'rxd': [1, 14, 1], 'vid': 1, 'slot': 1, 'used': 112, 'block': 1, 'dense': [0, 0, 0], 'edges': [{'dir': 'OUT', 'eid': 502, 'type_id': 23, 'neighbor': 1, 'root_tid': '(0,32)', 'visible_tid': '(0,32)'}, {'dir': 'OUT', 'eid': 19, 'type_id': 23, 'neighbor': 11, 'root_tid': '(0,19)', 'visible_tid': '(0,19)'}, {'dir': 'OUT', 'eid': 501, 'type_id': 23, 'neighbor': 11, 'root_tid': '(0,31)', 'visible_tid': '(0,31)'}, {'dir': 'OUT', 'eid': 10, 'type_id': 23, 'neighbor': 12, 'root_tid': '(0,10)', 'visible_tid': '(0,10)'}, {'dir': 'IN', 'eid': 502, 'type_id': 23, 'neighbor': 1, 'root_tid': '(0,32)', 'visible_tid': '(0,32)'}], 'groups': 2, 'offset': 208, 'label_id': 13, 'root_tid': '(0,42)', 'slot_bytes': 128, 'visible_tid': '(0,42)', 'dense_groups': 0, 'cover_invalid': True, 'retained_mask': 11}
+PASS K5
+PASS K7
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1002
+Blocks scanned:  3063
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS K7 reserved VID insert
+PASS K4 dense covered property, incoming/outgoing
+PASS K6 Dense multi-page to direct leaf
+PASS K3 XD inline text, multibyte, overflow, NULL, TOAST
+PASS K6 Dense to XD to Inline
+PASS K6 reclamation (24576, 90112, 3) (16384, 8192, 4)
+PASS K7 vertex delete + reuse
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3184
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS K8 direct DML, illegal property, connected DELETE and dangling endpoint guards
+PASS K8 MVCC old reader, VACUUM, savepoint, visibility and reverse adjacency
+PASS K9 waiting writer sees preceding committed changes on the same owner
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3068
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS K8 replay WAL, Dense multi-page two directions, committed replacements
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS K8 crash uncommitted DETACH with CHECKPOINT
+PASS K8 vacuum after recovery
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3083
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L1 cross-page visible TIDs (0,2) (93,52) (93,54)
+PASS L2 old snapshots block unsafe refresh
+PASS L3 VACUUM restored inline coverage and direct TID
+PASS L4 abort candidate skipped and repaired
+PASS L5 cross-page recovery of 350 aborted roots
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3923
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L6 four typed properties, DDL rollback, guards, stable NODE/file identities
+PASS L7 old snapshot sees NULL, new sees 12800-byte property
+PASS L8 shrink, unset, compact and reload property metadata
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3064
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L9 direct, batch, auto, BFS scalar, old and new snapshots on 10000 vertices
+PASS L10 UTF-8 overflow bypass and VACUUM
+PASS L11 NULL versus empty string and expired scalar
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3954
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L12 rolled back insertion, repeated VID and new XD route
+PASS L13 DETACH, VID reuse, old snapshot keeps value and outgoing edges
+PASS L14 concurrent VACUUM skips active writer, next pass refreshes
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3075
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L15 W64 boundaries, stable 104-byte NODE and adjacency across snapshots
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  3046
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS F1 changed first string, ID, second text and scalar retained across snapshots
+PASS F2 real ID change invalidates previous value, multiple writes and rollback
+PASS F3 empty versus NULL, overflow, clean refresh and heap-only mode
+PASS F4 signed packing limits, full-width bigint fallback, NULL, BFS and scalar projection
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3916
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS F5 W64 no scalar, generated column invalidated across snapshots
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   997
+Blocks scanned:  3050
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS F6 typed column addition preserves unrelated certificates, HOT 0
+PASS F7 topology change, same VID and label with different key, name and scalar
+PASS F8 rollback to savepoint does not re-enable any certificate prematurely
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3928
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS initial height {'dir': 'OUT', 'last': 45, 'root': 46, 'type': 37, 'first': 1, 'height': 2, 'physical': 20000}
+insert 447
+update 11
+delete 447
+PASS old snapshot, parallel keys, forward/reverse TIDs, rollback
+PASS short-to-full leaf split {'dir': 'IN', 'last': 70, 'root': 80, 'type': 23, 'first': 0, 'height': 2, 'physical': 10001}
+PASS vacuum after path copy
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3930
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'edges': {'hot': 0, 'owners': 10002, 'changed': 30002, 'scanned_arcs': 60004}, 'vertices': {'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 0}}
+{'edges': {'hot': 0, 'owners': 10002, 'changed': 30002, 'scanned_arcs': 60004}, 'vertices': {'hot': 0, 'owners': 2, 'changed': 2, 'scanned_arcs': 0}}
+PASS 30002 edges; crossing 2048-owner chunks, shared endpoints, loop, rollback and old reader
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1001
+Blocks scanned:  4273
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+{'hot': 0, 'owners': 1225, 'changed': 1225, 'scanned_arcs': 0}
+PASS crossed NODE and history pages, old snapshot, NULL-safe TID equality, rollback, VACUUM
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  4002
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+deleted 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 472} {'dir': 'OUT', 'last': 469, 'root': 476, 'type': 37, 'first': 0, 'height': 3, 'physical': 179999}
+deleted 125000 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 471} {'dir': 'OUT', 'last': 469, 'root': 478, 'type': 37, 'first': 0, 'height': 3, 'physical': 179998}
+deleted 199999 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 471} {'dir': 'OUT', 'last': 270, 'root': 480, 'type': 37, 'first': 0, 'height': 3, 'physical': 179997}
+PASS three levels, first/middle/tail deletes, cross-parent seeks and scan
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  6758
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS unchanged 20k tree, targeted group 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 5}
+PASS unchanged 20k tree, targeted group 20 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 24}
+PASS unchanged 20k tree, targeted group 160 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 12}
+PASS unchanged 20k tree, targeted group 160 {'hot': 1, 'owners': 0, 'changed': 1, 'scanned_arcs': 0}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  4075
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS replay of committed path, batch TID and topology changes
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS checkpoint with uncommitted paths, TID changes and routing batch
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3949
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+expected rejection pgadj: unknown node label Unknown
+expected rejection pgadj pipeline: unknown variable b
+PASS A scope and label validation
+PASS B vertex, typed edge and read-your-writes
+PASS C vertex and edge SET and REMOVE
+expected rejection pgadj: vertex still has relationships
+PASS D parallel edge delete and restrict
+PASS MERGE
+expected rejection duplicate key value violates unique constraint "vertex_id_label_id_key"
+PASS G rollback across WITH
+PASS 0 U1 (1, 5) None
+PASS 0 U4 (1, 3) None
+PASS 0 U5 (0, 1) None
+PASS 0 U6 (1, 5) None
+PASS 0 U7 (1, 5) None
+PASS 0 U7r (1, 5) None
+PASS 0 U2 (0, 1) None
+PASS 0 U3 (0, 1) None
+PASS 0 U8 (0, 1) None
+PASS 0 D2 (0, 1) 1
+PASS 0 D3 (0, 1) 1
+PASS 0 D5 (0, 1) 1
+PASS 0 D8 (0, 1) 1
+PASS 0 D7 (2, 10) 2
+PASS 0 U7 (1, 5) None
+PASS 0 U7r (1, 5) None
+PASS 0 D6 (3, 15) 3
+PASS 0 U6 (1, 5) None
+PASS 0 U7 (1, 5) None
+PASS 0 U7r (1, 5) None
+PASS 0 D4 (4, 18) 3
+PASS 0 U4 (1, 3) None
+PASS 0 U6 (1, 5) None
+PASS 0 U7 (1, 5) None
+PASS 0 U7r (1, 5) None
+PASS 0 D1 (5, 23) 15
+PASS E/F all update and delete templates
+PASS H parent labels, original statement hashes, counts and scalar results
+expected rejection pgadj pipeline: missing or ambiguous mapping for KNOWS
+PASS edge MERGE, typed endpoint rejection
+PASS EXPLAIN ANALYZE Unwind / VertexScan / GraphEager / GraphSetProperty / Group / Project
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  3262
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS disjoint vset progresses before rollback. Shared target blocks.
+PASS independent topology writers, then overlapping endpoints wait and reread
+PASS batch TIDs, gaps, duplicates, absent vertices, NULL
+PASS Cypher SET disjoint progress, contended increment rechecks committed value
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  4126
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+eset 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 14}
+eset 31 {'hot': 1, 'owners': 31, 'changed': 31, 'scanned_arcs': 346}
+edelete 10 {'hot': 0, 'owners': 11, 'changed': 10, 'scanned_arcs': 201}
+PASS direct leaf update and multi-delete
+eset 32 {'hot': 0, 'owners': 33, 'changed': 32, 'scanned_arcs': 372}
+edelete 32 {'hot': 0, 'owners': 33, 'changed': 32, 'scanned_arcs': 711}
+PASS shared leaf batched changes within 20k arcs
+eset 3 {'hot': 0, 'owners': 4, 'changed': 3, 'scanned_arcs': 19978}
+PASS cross-leaf fallback
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3986
+Bad checksums:  0
+Data checksum version: 1
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS no premature reuse under RR 598016 630784 4
+within abort 630784 4
+after abort 630784 4
+PASS rollback and 32 replacements without Dense growth 630784 4
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3936
+Bad checksums:  0
+Data checksum version: 1

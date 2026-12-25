@@ -82,6 +82,7 @@ static void gmodel(GQuery *q,Datum graph)
                     }
                     gxneed(f->att==att,"conflicting vertex mappings for %s",keys[i]);
                     for(int j=0;j<nlists;j++) if(gxstr(split[j],keys[i])) f->split=true;
+                    l->columns=bms_add_member(l->columns,att);
                     if(gxstr(key,keys[i])) l->key=att;
                 }
             }else{
@@ -92,6 +93,7 @@ static void gmodel(GQuery *q,Datum graph)
                 t->name=GTEXT("logical_type");
                 if(!*t->name) t->name=GTEXT("label");
                 t->kind=DatumGetInt32(FIELD("type_id",INT4OID));
+                t->src=GTEXT("source_label");t->dst=GTEXT("target_label");
                 t->field=GTEXT("property_name");
                 if(*attr){
                     t->att=get_attnum(spec.edges,attr);

@@ -1,6 +1,8 @@
 #ifndef PGADJ_PROGRAM_H
 #define PGADJ_PROGRAM_H
 #include "postgres.h"
+#include "utils/array.h"
+
 #include "executor/tuptable.h"
 #include "expand.h"
 typedef struct GDatabase GDatabase;
@@ -32,6 +34,9 @@ typedef struct GEstimate {
 } GEstimate;
 extern GEstimate gx_estimate(Datum);
 typedef struct GQuery GQuery;
+#include "utils/jsonb.h"
+extern void gx_write(Datum *,TupleTableSlot *,GInfo *);
+extern Jsonb *pgadj_dml(Datum,const char *,ArrayType *,const char *,text *,ArrayType *);
 extern bool pgadj_correlate,pgadj_predicate_cache;
 extern bool pgadj_sorted_routes;
 extern bool pgadj_reach_sets;

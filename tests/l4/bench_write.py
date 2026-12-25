@@ -1,0 +1,115 @@
+"""Interactive v2 write templates against SF1 plus a connected, deterministic test thread."""
+from pathlib import Path
+import sys,json,time,hashlib
+assert __debug__
+eng=sys.argv[1]
+pg=eng=='pg'
+P,F,M,C,R=[900000000000000+i for i in range(5)]
+A=933
+T=1600000000000
+labels={P:1,F:4,M:2,C:3,R:3,A:1}
+rel='- KNOWS HAS_CREATOR REPLY_OF IS_LOCATED_IN CONTAINER_OF HAS_MODERATOR HAS_MEMBER LIKES HAS_TAG HAS_INTEREST STUDY_AT WORK_AT'.split()
+# The three zero IDs refer to disjoint labels (Country, Company, Tag).
+def params(x):
+    return dict(personId=P,personFirstName='Alice',personLastName='L3',gender='female',
+        birthday=631152000000,creationDate=T,locationIP='192.0.2.1',browserUsed='Example',
+        languages=['en','es'],emails=['a@example.org'],cityId=111,tagIds=[0,1],studyAt=[[1575,2011]],
+        workAt=[[0,2012]],forumId=F,forumTitle='Album L3',moderatorPersonId=P,postId=M,
+        authorPersonId=A if x=='U7r' else P,commentId=R if x=='U7r' else C,
+        countryId=0,language='en',content='test',imageFile='',length=4,
+        replyToPostId=0 if x=='U7r' else M,replyToCommentId=C if x=='U7r' else 0,
+        person1Id=P,person2Id=A)
+def spec(x):
+    u=params(x)
+    z=u['commentId']
+    if x=='U1':return P,[(P,4,111),(P,10,0),(P,10,1),(P,11,1575),(P,12,0)]
+    if x=='U4':return F,[(F,6,P),(F,9,0),(F,9,1)]
+    if x=='U6':return M,[(M,2,P),(F,5,M),(M,4,0),(M,9,0),(M,9,1)]
+    if x.startswith('U7'):return z,[(z,2,u['authorPersonId']),(z,3,C if z==R else M),(z,4,0),(z,9,0),(z,9,1)]
+    return None,[{'2':(P,8,M),'3':(P,8,C),'5':(F,7,P),'8':(P,1,A)}[x[1]]]
+def prop(k):
+    return {1:T,7:T,8:T,11:2011,12:2012}.get(k)
+if pg:
+    import psycopg2
+    db=psycopg2.connect('')
+    db.autocommit=True
+    c=db.cursor()
+    c.execute("load 'pgadj';set pgadj.enable_vm=on;set pgadj.dense_layout='direct'")
+    def check():
+        c.execute("select vid,id,ts from vertex where id=any(%s)",([P,F,M,C,R],))
+        vs=c.fetchall()
+        assert sorted(j for _,j,_ in vs)==sorted(nodes)
+        got=[]
+        for v,j,ts in vs:
+            assert ts==T
+            c.execute("""select b.id,e.type_id,e.ts,e.dst,e.eid from pgadj.expand('sfadj',%s,'OUT') x
+              join e on e.eid=x.eid join vertex b on b.vid=x.neighbor
+              where e.src=%s and e.dst=x.neighbor""",(v,v))
+            for dst,k,y,w,i in c.fetchall():
+                assert y==prop(k)
+                got.append((j,k,dst))
+                c.execute("select count(*) from pgadj.expand_into('sfadj',%s,%s,'IN',%s) where eid=%s",(w,v,k,i))
+                assert c.fetchone()[0]==1
+        return got
+else:
+    from neo4j import GraphDatabase
+    db=GraphDatabase.driver('bolt://127.0.0.1:7764',auth=None)
+    s=db.session(database='neo4j')
+    def check():
+        got=[]
+        actual=[]
+        for i,l in [(P,'Person'),(M,'Post'),(C,'Comment'),(R,'Comment'),(F,'Forum')]:
+            rec=s.run('MATCH (n:'+l+' {id:$i}) OPTIONAL MATCH (n)-[e]->(m) RETURN n.creationDate,type(e),m.id,coalesce(e.classYear,e.workFrom,e.creationDate)',i=i).values()
+            if rec:actual.append(i)
+            for t,r,v,y in rec:
+                assert t==T
+                if r:
+                    k=rel.index(r)
+                    assert y==prop(k)
+                    got.append((i,k,v))
+        assert sorted(actual)==sorted(nodes)
+        return got
+steps='U1 U4 U5 U6 U7 U7r U2 U3 U8 D2 D3 D5 D8 D7 U7 U7r D6 U6 U7 U7r D4 U4 U6 U7 U7r D1'.split()
+nodes=set()
+edges=set()
+result=[]
+assert not check()
+for cycle in range(int(sys.argv[2])):
+  for x in steps:
+    template='interactive-'+('update' if x[0]=='U' else 'delete')+'-'+x[1]+'.cypher'
+    q=Path('../l3/queries',template).read_text()
+    args=params(x)
+    before=len(nodes),len(edges)
+    if x.startswith('U'):
+        i,es=spec(x)
+        if i:nodes.add(i)
+        edges.update(es)
+    elif x in ('D2','D3','D5','D8'):
+        edges.remove(spec(x)[1][0])
+    else:
+        gone={'D7':{C,R},'D6':{M,C,R},'D4':{F,M,C,R},'D1':{P,F,M,C,R}}[x]
+        nodes-=gone
+        edges={e for e in edges if not gone.intersection((e[0],e[2]))}
+    expect=(abs(len(nodes)-before[0]),abs(len(edges)-before[1]))
+    t=time.perf_counter_ns()
+    if pg:
+        c.execute("select * from pgadj.cypher_write('sfadj',%s,%s::jsonb)",(q,json.dumps(args)))
+        a,b,h,d,sets,ret=c.fetchone()
+        assert sets==0 and c.rowcount==1
+        counts=a+h,b+d
+        value=ret[0][0] if ret else None
+    else:
+        stream=s.run(q,args)
+        data=stream.values()
+        value=data[0][0] if data else None
+        z=stream.consume().counters
+        counts=(z.nodes_created+z.nodes_deleted,z.relationships_created+z.relationships_deleted)
+    elapsed=time.perf_counter_ns()-t
+    assert counts==expect,(x,counts,expect)
+    assert sorted(check())==sorted(edges),x
+    result.append([x,*counts,elapsed,hashlib.sha256(q.encode()).hexdigest(),value,cycle])
+    print('PASS',cycle,x,counts,value,flush=True)
+assert not nodes and not edges
+if not pg:s.close()
+db.close()
+Path(('build/'+eng+'-fixture.json' if len(sys.argv)>3 else 'results/'+eng+'-ldbc.json')).write_text(json.dumps(result,indent=1))

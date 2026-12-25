@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS no premature reuse under RR 598016 630784 4
+within abort 630784 4
+after abort 630784 4
+PASS rollback and 32 replacements without Dense growth 630784 4
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1000
+Blocks scanned:  3936
+Bad checksums:  0
+Data checksum version: 1

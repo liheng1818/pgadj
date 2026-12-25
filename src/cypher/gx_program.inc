@@ -48,9 +48,10 @@ typedef struct GField {
 typedef struct GLabel {
     char *name,*filter;
     int n,*ids,filteratt,key;
+    Bitmapset *columns;
 } GLabel;
 typedef struct GType {
-    char *name,*field;
+    char *name,*field,*src,*dst;
     int kind,att;
 } GType;
 typedef struct GSymbol { char *name; int slot; } GSymbol;
@@ -272,3 +273,4 @@ static void gfeed(GQuery *,GOutput *,int);
 #include "gx_match.inc"
 #include "gx_stage.inc"
 #include "gx_result.inc"
+#include "gx_write.inc"

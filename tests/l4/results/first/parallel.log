@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS disjoint vset progresses before rollback. Shared target blocks.
+PASS independent topology writers, then overlapping endpoints wait and reread
+PASS batch TIDs, gaps, duplicates, absent vertices, NULL
+PASS Cypher SET disjoint progress, contended increment rechecks committed value
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   999
+Blocks scanned:  4126
+Bad checksums:  0
+Data checksum version: 1

@@ -1,3 +1,9 @@
+# pgadj 0.8-L4 · Cypher 写入与 Dense 页复用
+
+用 `pgadj.cypher_write` 直接传入参数化 Cypher 原文。图匹配和写入算子在 C 执行器内完成，受管 Heap DML 维护原生图索引。支持小事务并发、按页维护顶点 TID、单向与双向 Dense 叶页批量修改及可见性水位之后的叶页复用。仅用于 PostgreSQL 18 隔离实验库。参见[使用范围与复现步骤](tests/l4/README.md)和[两轮 SF1 热测及对照](docs/L4.md)。
+
+---
+
 # pgadj 0.8-L3 · 原生邻接的增量维护
 
 单边变化按类型、方向和键定位，复制 Dense 搜索路径。在混合关系中保留无关树根。级联删除按端点批量发布路由，批量属性更新按 NODE 页发布 TID 与保留位。点和边仍在 PostgreSQL Heap。新写入的索引需配套 L3 读取器，仅用于隔离的新建实验库。参见[设计、源码对照和复现](tests/l3/README.md)与[SF1 写入和查询结果](docs/L3.md)。
