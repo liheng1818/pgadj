@@ -106,6 +106,13 @@ static void explain(CustomScanState *node,List *ancestors,ExplainState *es){
         ExplainPropertyText("Operators",s->ops?s->ops:"",es);
         ExplainPropertyText("Graph decisions",s->choices?s->choices:"",es);
 #define STAT(k,v) ExplainPropertyUInteger(k,NULL,s->v,es)
+        if(((ProgramState *)node)->writing){
+            STAT("Delete vertex inputs",delete_inputs);
+            STAT("Unique detach expands",detach_visits);
+            STAT("Unique edge deletes",delete_edge_keys);
+            STAT("Locked write targets",write_locks);
+            STAT("Heap write batches",write_batches);
+        }
         STAT("MATCH scopes",ir_matches);
         STAT("Pattern edges",ir_edges);
         STAT("Frontier alternatives",alternatives);

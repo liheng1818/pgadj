@@ -35,6 +35,7 @@ typedef struct Pool {
     Relation r;
     GraphHeader meta;
     BlockNumber hints[XD_CLASSES];
+    bool missed[XD_CLASSES];
     bool live;
 } Pool;
 typedef struct Route {
@@ -85,6 +86,9 @@ extern unsigned pool_width(unsigned used);
 extern void pool_open(Pool *,Oid,int,GraphHeader *,bool);
 extern bool pool_identity(Page,const GraphHeader *,BlockNumber);
 extern void pool_retire(Pool *,GraphRef,uint64);
+extern void pool_unlink(Pool *,GraphRef,GraphRef,uint64);
+extern void queue_aux(Pool *,int,unsigned,BlockNumber,unsigned);
+extern BlockNumber take_aux(Pool *,int,unsigned,unsigned *);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
 /* The returned RXD cell is valid only under the caller's shared buffer lock. */
 extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);
@@ -154,6 +158,7 @@ extern void run_take(Run *,Adj *,unsigned);
 extern DenseGroup dense_build(Pool *,uint64,unsigned,Run *,uint64,int,bool);
 extern GraphRef directory_write(Pool *,uint64,DenseGroup *,unsigned);
 extern DenseGroup *directory_read(Pool *,uint64,GraphRef,int,unsigned *,Stats *);
+extern void dense_unlink_tree(Pool *,uint64,GraphRef);
 extern bool dense_edit(Pool *,uint64,Route *,Adj *,unsigned,int,int64 *);
 extern unsigned dense_verify(Pool *,uint64,DenseGroup *);
 extern void stream_init(Stream *,Pool *,Pool *,uint64,Route *,int,int,Stats *);

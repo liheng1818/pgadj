@@ -1,7 +1,7 @@
 /* Native read binding, included by point.c. The relational side owns seed
  * lookup, sort and aggregate. One correlated RTE is the entire traversal. */
-void
-pgadj_native_binding(int64 generation,Datum *out)
+static void
+read_graph_binding(int64 generation,const Datum *graph,Datum *out)
 {
     static const char *cols[]={"node","graph_id","generation","v","e","layout","maxvid",
         "rxd","dense","cover","vertex_attr","vi","ei","node_include","file_ids","signature"};
@@ -14,7 +14,8 @@ pgadj_native_binding(int64 generation,Datum *out)
     admin_only();
     r=catalog_open("registry");
     slot=table_slot_create(r,NULL);
-    ScanKeyInit(&key,field(r,"generation"),BTEqualStrategyNumber,F_INT8EQ,Int64GetDatum(generation));
+    if(graph) text_key(&key,r,"name",*graph);
+    else ScanKeyInit(&key,field(r,"generation"),BTEqualStrategyNumber,F_INT8EQ,Int64GetDatum(generation));
     scan=table_beginscan(r,GetActiveSnapshot(),1,&key);
     if (!table_scan_getnextslot(scan,ForwardScanDirection,slot))
         ereport(ERROR,(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -23,6 +24,18 @@ pgadj_native_binding(int64 generation,Datum *out)
     ExecDropSingleTupleTableSlot(slot);
     table_endscan(scan);
     table_close(r,NoLock);
+}
+
+void
+pgadj_native_binding(int64 generation,Datum *out)
+{
+    read_graph_binding(generation,NULL,out);
+}
+
+void
+pgadj_named_binding(Datum graph,Datum *out)
+{
+    read_graph_binding(0,&graph,out);
 }
 
 typedef struct EdgeModel {

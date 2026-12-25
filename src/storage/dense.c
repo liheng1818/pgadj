@@ -9,6 +9,8 @@
 #define LEVEL(h) (RAW_LEVEL(h)&~SHORT_LEAF)
 #define IS_SHORT(h) (RAW_LEVEL(h)==SHORT_LEAF)
 #define NEXT(h) g32((char *)(h)->reserved)
+/* Only versioned branches may be allocated out of physical order. */
+#define VERSION_BRANCH (-1)
 
 static unsigned
 part(uint64 n,unsigned pages,unsigned i)
@@ -27,6 +29,27 @@ emit(Pool *ds,int kind,uint64 vid,unsigned tag,unsigned count,
     Page p;
     GenericXLogState *wal;
     if(!len || len>BODY) GUARD_ERROR("invalid Dense page size");
+    blk=0;
+    if(ds->live && (kind==DDIR_ROOT || kind==DDIR_LEAF || kind==VERSION_BRANCH)){
+        if(kind==VERSION_BRANCH) kind=DINTERNAL_PAGE;
+        blk=take_aux(ds,kind,0,NULL);
+    }
+    if(blk){
+        GraphHeader *h;
+        b=pool_get(ds,blk,BUFFER_LOCK_EXCLUSIVE);
+        if(header(BufferGetPage(b))->kind!=kind) GUARD_ERROR("invalid recycled branch");
+        wal=GenericXLogStart(ds->r);
+        p=GenericXLogRegisterBuffer(wal,b,GENERIC_XLOG_FULL_IMAGE);
+        h=header(p);
+        h->count=count;h->owner=tag;h->nentries=vid;
+        s32((char *)h->reserved,next);
+        s32((char *)h->reserved+4,level);
+        memcpy(PAYLOAD(p),bytes,len);
+        memset(PAYLOAD(p)+len,0,BODY-len);
+        GenericXLogFinish(wal);
+        UnlockReleaseBuffer(b);
+        return blk;
+    }
     blk=pool_add(ds,kind,count,tag,vid);
     b=ReadBuffer(ds->r,blk);
     wal=GenericXLogStart(ds->r);
@@ -255,8 +278,8 @@ entries(Pool *ds,const char *data,unsigned n,unsigned prev,unsigned high,
          * to their original snapshots. */
         if(g.td<=prev || g.td<2 || g.td>65535 || !g.count || !g.last ||
            g.first>g.last || g.last>ds->meta.count || !g.root || g.root>ds->meta.count ||
-           ((g.first==g.last) ? g.root!=g.first : g.root<=g.last) ||
-           g.count>(uint64)(g.first?g.last-g.first+1:g.root-1)*SHORT_CAP)
+           (g.first ? (g.first==g.last ? g.root!=g.first : g.root<=g.last) : g.root==g.last) ||
+           g.count>(uint64)(g.first?g.last-g.first+1:ds->meta.count)*SHORT_CAP)
             GUARD_ERROR("invalid Dense directory entry");
         prev=g.td;
         if(type && (g.td>>1)!=type) break;
@@ -302,7 +325,7 @@ directory_read(Pool *ds,uint64 vid,GraphRef ref,int type,unsigned *used,Stats *s
     }
     for(i=0;i<n;i++){
         unsigned high=g32(data+8*i),child=g32(data+8*i+4);
-        if(high<=prev || high>65535 || !child || child>=ref.block)
+        if(high<=prev || high>65535 || !child || child==ref.block || child>ds->meta.count)
             GUARD_ERROR("invalid directory child or upper bound");
         prev=high;
     }
@@ -357,7 +380,8 @@ verify_page(Pool *ds,Verify *v,BlockNumber blk,int level)
         if(a.td!=v->g->td) GUARD_ERROR("Dense verification group mismatch");
         if(depth){
             BlockNumber child=g32(q+w);
-            if(!child || child>=blk || g32(q+w+4)) GUARD_ERROR("invalid Dense child");
+            if(!child || child>ds->meta.count || child==blk ||
+               (v->g->first && child>=blk) || g32(q+w+4)) GUARD_ERROR("invalid Dense child");
             verify_page(ds,v,child,depth-1);
             if(adj_cmp(&a,&v->last)) GUARD_ERROR("Dense branch key differs from child");
         }else{
@@ -468,7 +492,7 @@ copied_descend(Stream *s,BlockNumber blk,unsigned d,unsigned start,uint64 target
         c->pos_in_parent[d]=lo;
         q=PAYLOAD(p)+lo*(w+8);
         child=g32(q+w);
-        if(!child || child>=blk || g32(q+w+4)) GUARD_ERROR("bad Dense branch child");
+        if(!child || child>s->ds->meta.count || child==blk || g32(q+w+4)) GUARD_ERROR("bad Dense branch child");
         s->stats->branches++;
         UnlockReleaseBuffer(b);
         if(++d==c->depth) return child;

@@ -1,3 +1,13 @@
+# pgadj 0.8-L5 · 并发 Cypher 写入、跨页维护和在线回收
+
+本轮在 PostgreSQL 18 上保留点边 Heap 与 NODE、Relationship XD、Dense 三个 Store。批量属性更新按日志页和 NODE 页发布。遍历后更新可在锁定并重读目标后并发提交。Dense 跨页批量编辑复用未改动的叶页。XD 和目录槽、分支、目录页及 TID 历史按安全条件再次分配。
+
+[逐项 SF1 数据与限制](docs/L5.md) · [测试方法与七组验收](tests/l5/README.md)
+
+本版仅用于新建的实验集群。不能把新动态库直接覆盖到已有写入历史的 L4 数据库。
+
+---
+
 # pgadj 0.8-L4 · Cypher 写入与 Dense 页复用
 
 用 `pgadj.cypher_write` 直接传入参数化 Cypher 原文。图匹配和写入算子在 C 执行器内完成，受管 Heap DML 维护原生图索引。支持小事务并发、按页维护顶点 TID、单向与双向 Dense 叶页批量修改及可见性水位之后的叶页复用。仅用于 PostgreSQL 18 隔离实验库。参见[使用范围与复现步骤](tests/l4/README.md)和[两轮 SF1 热测及对照](docs/L4.md)。

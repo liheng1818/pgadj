@@ -1,5 +1,8 @@
 /* GraphExpand owns a single frozen reader across all depths of one seed. */
 #include "access/relation.h"
+#include "catalog/pg_namespace_d.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/namespace.h"
 #include "catalog/pg_inherits.h"
 #include "parser/parse_func.h"
 #include "utils/datum.h"
@@ -27,7 +30,10 @@ check_heaps(Oid id,Oid freeze,StringInfo sig)
     TupleDesc desc=RelationGetDescr(rel);
     TriggerDesc *tr=rel->trigdesc;
     bool guard=false;
-    if(rel->rd_rel->relkind!=RELKIND_RELATION || rel->rd_rel->relpersistence!=RELPERSISTENCE_PERMANENT ||
+    if(rel->rd_rel->relam!=HEAP_TABLE_AM_OID || rel->rd_rel->relrowsecurity ||
+       RelationGetNamespace(rel)==PG_CATALOG_NAMESPACE ||
+       RelationGetNamespace(rel)==get_namespace_oid("pgadj",false) ||
+       rel->rd_rel->relkind!=RELKIND_RELATION || rel->rd_rel->relpersistence!=RELPERSISTENCE_PERMANENT ||
        rel->rd_rel->relispartition || rel->rd_rel->relisshared ||
        has_superclass(id) || (has_subclass(id) && find_inheritance_children(id,NoLock)!=NIL))
         GUARD_ERROR("unsupported heap");
@@ -48,21 +54,16 @@ check_heaps(Oid id,Oid freeze,StringInfo sig)
     table_close(rel,NoLock);
 }
 
+/* Validate physical identities on every command. Reader and writer use
+ * the same signatures, relation locks, trigger checks and binding AM. */
 static void
-native_reader(Reader *r,const ExpandSpec *spec)
+validate_graph_binding(Datum *cols,GDml *binding)
 {
-    Snapshot snap=GetActiveSnapshot();
-    Datum cols[16];
     const int files[]={3,4,11,12,0,7,8};
-    Oid v=spec->heap,e=spec->edges,freeze;
+    Oid v=DatumGetObjectId(cols[3]),e=DatumGetObjectId(cols[4]),freeze;
     ArrayType *ids;
     StringInfoData sig;
-    if(!snap || snap->snapshot_type!=SNAPSHOT_MVCC || snap->takenDuringRecovery || IsolationIsSerializable())
-        ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                       errmsg("pgadj: frozen traversal requires a primary, non-serializable MVCC snapshot")));
-    pgadj_native_binding(spec->generation,cols);
-    if(v!=DatumGetObjectId(cols[3]) || e!=DatumGetObjectId(cols[4]) || DatumGetInt32(cols[5])<=0)
-        GUARD_ERROR("stale graph binding");
+    if(v==e || DatumGetInt32(cols[5])<=0) GUARD_ERROR("invalid bound heap pair");
     freeze=LookupFuncName(list_make2(makeString("pgadj"),makeString("_freeze")),0,NULL,false);
     initStringInfo(&sig);
     check_heaps(Min(v,e),freeze,&sig);
@@ -94,6 +95,33 @@ native_reader(Reader *r,const ExpandSpec *spec)
         }
         pgadj_validate(fc);
     }
+    if(binding)
+        *binding=(GDml){v,e,DatumGetObjectId(cols[11]),DatumGetObjectId(cols[12]),
+                        DatumGetObjectId(cols[0]),DatumGetObjectId(cols[7]),DatumGetObjectId(cols[8]),
+                        DatumGetInt64(cols[1]),DatumGetInt64(cols[2]),true};
+}
+
+void
+pgadj_write_binding(Datum graph,GDml *binding)
+{
+    Datum cols[16];
+    pgadj_named_binding(graph,cols);
+    validate_graph_binding(cols,binding);
+}
+
+static void
+native_reader(Reader *r,const ExpandSpec *spec,GDml *binding)
+{
+    Snapshot snap=GetActiveSnapshot();
+    Datum cols[16];
+    Oid v=spec->heap,e=spec->edges;
+    if(!snap || snap->snapshot_type!=SNAPSHOT_MVCC || snap->takenDuringRecovery || IsolationIsSerializable())
+        ereport(ERROR,(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                       errmsg("pgadj: frozen traversal requires a primary, non-serializable MVCC snapshot")));
+    pgadj_native_binding(spec->generation,cols);
+    if(v!=DatumGetObjectId(cols[3]) || e!=DatumGetObjectId(cols[4]) || DatumGetInt32(cols[5])<=0)
+        GUARD_ERROR("stale graph binding");
+    validate_graph_binding(cols,binding);
     bind_reader(r,cols,true);
     if(spec->edge_value) require_property(r);
 }
@@ -118,7 +146,7 @@ pgadj_expand_begin(const ExpandSpec *spec,int64 id,int mode,ExpandStats *stats)
     c->stats=stats;
     stats->opens++;
     c->row=AllocSetContextCreate(CurrentMemoryContext,"pgadj expand projection",ALLOCSET_SMALL_SIZES);
-    native_reader(&s->r,spec);
+    native_reader(&s->r,spec,NULL);
     if(id<=0 || id>s->r.meta.marker) GUARD_ERROR("invalid graph seed");
     desc=RelationGetDescr(s->r.vertex);
     for(int i=0;i<spec->ncols;i++){

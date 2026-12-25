@@ -1,0 +1,22 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS old XD and directory cells protected (696320, 1327104) {3: 33, 4: 6, 6: 6}
+PASS rollback and 128 committed rewrites, stable physical sizes (696320, 1327104) {3: 33, 4: 6, 6: 6}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS branch and slot WAL replay, abort, subsequent claim
+PASS multi-page directory root and child reuse with 87 groups (6930432, 1736704) {3: 182, 4: 1, 6: 7, 7: 1, 8: 1}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1005
+Blocks scanned:  4917
+Bad checksums:  0
+Data checksum version: 1

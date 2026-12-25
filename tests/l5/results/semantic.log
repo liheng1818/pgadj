@@ -1,0 +1,14 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS MERGE repeated and empty inputs
+PASS MERGE relationship with bound endpoints
+PASS parameter map, empty patch, omitted field preserved, null removal
+PASS list of maps, map projection and atomic failure on unknown property
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1002
+Blocks scanned:  3262
+Bad checksums:  0
+Data checksum version: 1

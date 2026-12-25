@@ -26,6 +26,7 @@ typedef struct GInfo {
     uint64 correlation_hits,correlation_builds,correlation_fallbacks,predicate_hits,predicate_misses;
     uint64 route_keys,route_blocks;
     uint64 reach_reuse,reach_visits,reach_cycles;
+    uint64 delete_inputs,detach_visits,delete_edge_keys,write_locks,write_batches;
     char *ops,*choices;
 } GInfo;
 typedef struct GEstimate {
@@ -36,7 +37,14 @@ extern GEstimate gx_estimate(Datum);
 typedef struct GQuery GQuery;
 #include "utils/jsonb.h"
 extern void gx_write(Datum *,TupleTableSlot *,GInfo *);
-extern Jsonb *pgadj_dml(Datum,const char *,ArrayType *,const char *,text *,ArrayType *);
+typedef struct GDml {
+    Oid v,e,vi,ei,node,xd,ds;
+    int64 graph,gen;
+    bool ready;
+} GDml;
+extern void pgadj_write_binding(Datum,GDml *);
+extern GDml gx_validated_binding(GDatabase *);
+extern int64 pgadj_dml(GDml *,Datum,const char *,ArrayType *,const char *,text *,ArrayType *);
 extern bool pgadj_correlate,pgadj_predicate_cache;
 extern bool pgadj_sorted_routes;
 extern bool pgadj_reach_sets;

@@ -193,6 +193,8 @@ place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,
     return false;
 }
 
+#include "reuse.inc"
+
 GraphRef
 pool_write(Pool *pool,const char *bytes,unsigned used)
 {
@@ -203,6 +205,10 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
         GUARD_ERROR("invalid pool write");
     for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
     if(k==XD_CLASSES) GUARD_ERROR("unknown slot class");
+    if(pool->live && !pool->missed[k]){
+        if(reuse_cell(pool,width,bytes,used,&ref)) return ref;
+        pool->missed[k]=true;
+    }
     /* In an unpublished append-only build all older pages of a class
      * preceding its last hint are full. A cold hint triggers a bitmap search. */
     blk=pool->hints[k];

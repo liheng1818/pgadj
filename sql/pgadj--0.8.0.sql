@@ -793,3 +793,15 @@ CREATE FUNCTION pgadj._past_horizon(xid8) RETURNS boolean
 AS 'MODULE_PATHNAME','pgadj_past_horizon' LANGUAGE C STRICT VOLATILE PARALLEL UNSAFE;
 REVOKE ALL ON pgadj.retired_leaf FROM PUBLIC;
 REVOKE ALL ON FUNCTION pgadj._past_horizon(xid8) FROM PUBLIC;
+
+-- Unlinked physical objects. The queue and published history share the
+-- transaction; storage is reusable only after all older snapshots drain.
+CREATE TABLE pgadj.retired_aux (
+    generation bigint NOT NULL REFERENCES pgadj.registry(generation) ON DELETE CASCADE,
+    kind integer NOT NULL, width integer NOT NULL CHECK(width >= 0),
+    block bigint NOT NULL CHECK(block > 0), cell integer NOT NULL CHECK(cell >= 0),
+    retired xid8 NOT NULL DEFAULT pg_current_xact_id(),
+    PRIMARY KEY(generation,kind,block,cell)
+);
+CREATE INDEX retired_class ON pgadj.retired_aux(generation,kind,width,retired,block,cell);
+REVOKE ALL ON pgadj.retired_aux FROM PUBLIC;

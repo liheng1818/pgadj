@@ -15,6 +15,7 @@ typedef struct GRoot {
 } GRoot;
 
 struct GDatabase {
+    GDml binding;
     MemoryContext owner;
     Reader r;
     Iter it;
@@ -26,13 +27,19 @@ struct GDatabase {
     GRoot roots[4096];
 };
 
+GDml
+gx_validated_binding(GDatabase *db)
+{
+    return db->binding;
+}
+
 GDatabase *
 gx_open(ExpandSpec *spec,GInfo *info)
 {
     GDatabase *db=palloc0(sizeof(*db));
     db->info=info;
     db->owner=CurrentMemoryContext;
-    native_reader(&db->r,spec);
+    native_reader(&db->r,spec,&db->binding);
     db->vatt=get_attnum(spec->heap,"vid");
     db->latt=get_attnum(spec->heap,"label_id");
     if(db->vatt<=0 || db->latt<=0) GUARD_ERROR("bad vertex keys");

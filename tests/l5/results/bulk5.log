@@ -1,0 +1,11 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS all 10000 locators, old snapshot, VACUUM and four cycles of reuse 253952 499712 499712
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1003
+Blocks scanned:  4278
+Bad checksums:  0
+Data checksum version: 1

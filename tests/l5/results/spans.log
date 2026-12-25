@@ -1,0 +1,16 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+eset {'hot': 0, 'owners': 4, 'changed': 3, 'scanned_arcs': 1342}
+eset {'hot': 0, 'owners': 4, 'changed': 3, 'scanned_arcs': 1313}
+edelete {'hot': 0, 'owners': 322, 'changed': 321, 'scanned_arcs': 2743}
+edelete {'hot': 0, 'owners': 521, 'changed': 520, 'scanned_arcs': 3300}
+PASS range delete, packed IN / ordinary OUT, redistribution, RR old roots
+PASS cross-leaf inserts {'hot': 0, 'owners': 298, 'changed': 297, 'scanned_arcs': 2243}
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  4002
+Bad checksums:  0
+Data checksum version: 1

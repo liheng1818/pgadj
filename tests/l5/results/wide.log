@@ -1,0 +1,11 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L15 W64 boundaries, stable 104-byte NODE and adjacency across snapshots
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   997
+Blocks scanned:  3049
+Bad checksums:  0
+Data checksum version: 1

@@ -78,6 +78,7 @@ replace_leaf(Pool *ds,BlockNumber old,uint64 vid,unsigned td,unsigned n,unsigned
 typedef struct EditPath {
     char *data;
     unsigned index,count;
+    BlockNumber origin;
 } EditPath;
 
 static bool
@@ -158,12 +159,14 @@ edit_pair(Pool *ds,uint64 vid,Route *r,DenseGroup *groups,Adj *change,
     return true;
 }
 
+#include "dense_span.inc"
+
 bool
 dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int64 *arcs)
 {
     Stats stats={0};
     unsigned ng,td=change->td,w=layouts[ds->meta.flags].edge_width,slot=w+8;
-    unsigned depth=0,n=0,key,cap,pages,pos=0;
+    unsigned height=0,depth=0,n=0,key,cap,pages,pos=0;
     bool packed=false,prop=covered(&ds->meta,td);
     DenseGroup *groups,*g=NULL;
     DenseGroup local;
@@ -210,6 +213,8 @@ dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int6
         unsigned lo=0,hi=h->count;
         EditPath *step;
         BlockNumber child;
+        if(!depth) height=LEVEL(h);
+        if(LEVEL(h)+depth!=height) GUARD_ERROR("invalid Dense path height");
         if(h->kind==DLEAF_PAGE){
             const char *values;
             if((!depth && g->first!=g->last) || LEVEL(h)) GUARD_ERROR("invalid Dense edit leaf");
@@ -260,6 +265,7 @@ dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int6
         }
         if(depth==lengthof(path)) GUARD_ERROR("Dense edit path too deep");
         step=&path[depth++];
+        step->origin=blk;
         step->count=h->count;
         step->data=palloc(BODY);
         memcpy(step->data,PAYLOAD(p),h->count*slot);
@@ -275,10 +281,11 @@ dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int6
         if(edits>1 && step->index+1<step->count){
             Adj high;
             adj_unpack(step->data+step->index*slot,ds->meta.flags,ds->meta.marker,&high);
-            if(edge_before(&high,change+edits-1)) return false;
+            if(edge_before(&high,change+edits-1))
+                return span_edit(ds,vid,r,groups,ng,g,change,edits,mode,arcs);
         }
         child=g32(step->data+slot*step->index+w);
-        if(!child || child>=blk) GUARD_ERROR("invalid Dense edit path");
+        if(!child || child>ds->meta.count || child==blk) GUARD_ERROR("invalid Dense edit path");
         blk=child;
     }
     *arcs+=n;
@@ -303,8 +310,10 @@ dense_edit(Pool *ds,uint64 vid,Route *r,Adj *change,unsigned edits,int mode,int6
     cap=BODY/(key+(prop?8:0));
     pages=(n+cap-1)/cap;
     /* Decide on a fallback before allocating any durable pages. */
-    if(!n || (depth && mode==3 && n<cap/2) || pages>lengthof(children) ||
-       (depth && path[depth-1].count+pages-1>BRANCH_CAP(ds->meta.flags))) return false;
+    if(depth && (!n || (mode==3 && n<cap/2) || pages>lengthof(children) ||
+       path[depth-1].count+pages-1>BRANCH_CAP(ds->meta.flags)))
+        return span_edit(ds,vid,r,groups,ng,g,change,edits,mode,arcs);
+    if(!n || pages>lengthof(children)) return false;
     for(unsigned j=0,off=0;j<pages;j++){
         unsigned size=part(n,pages,j);
         for(unsigned i=0;i<size;i++){
@@ -323,7 +332,7 @@ publish:
     if(!depth && pages>1){
         for(unsigned j=0;j<pages;j++)
             upper(ds,children[j],vid,td,0,payload+j*slot);
-        children[0]=emit(ds,DINTERNAL_PAGE,vid,td,pages,1,0,payload,pages*slot);
+        children[0]=emit(ds,VERSION_BRANCH,vid,td,pages,1,0,payload,pages*slot);
     }
     for(unsigned h=1;h<=depth;h++){
         EditPath *step=&path[depth-h];
@@ -333,7 +342,8 @@ publish:
             memmove(at+slot*pages,at+slot,(step->count-step->index-1)*slot);
         for(unsigned j=0;j<pages;j++)
             upper(ds,children[j],vid,td,h-1,at+j*slot);
-        children[0]=emit(ds,DINTERNAL_PAGE,vid,td,count,h,0,step->data,count*slot);
+        children[0]=emit(ds,VERSION_BRANCH,vid,td,count,h,0,step->data,count*slot);
+        queue_aux(ds,DINTERNAL_PAGE,0,step->origin,0);
         pages=1;
     }
     g->root=children[0];

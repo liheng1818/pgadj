@@ -1,0 +1,5 @@
+PASS 0 array 129.531029 ms 103 MiB
+PASS 1 series 107.312555 ms 100 MiB
+PASS 2 series 108.478884 ms 95 MiB
+PASS 3 array 178.623741 ms 92 MiB
+nested plans 2

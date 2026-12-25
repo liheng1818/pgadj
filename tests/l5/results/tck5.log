@@ -1,0 +1,23 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS Create1 3 (1, 0, 0, 0, 0, []) (1, 0, 0)
+PASS Create1 4 (2, 0, 0, 0, 0, []) (2, 0, 0)
+PASS Merge5 1 (0, 1, 0, 0, 0, [[1]]) (2, 1, 0)
+PASS Merge5 2 (0, 0, 0, 0, 0, [[1]]) (2, 1, 0)
+PASS Merge5 3 (0, 0, 0, 0, 0, [[2]]) (2, 2, 0)
+PASS Merge7 2 (0, 1, 0, 0, 0, []) (2, 1, 0)
+PASS Merge9 4 (0, 0, 0, 0, 0, [[42]]) (1, 0, 0)
+PASS Merge9 2 (5, 4, 0, 0, 0, []) (5, 4, 0)
+PASS Merge6 1 (0, 1, 0, 0, 1, []) (2, 1, 0)
+PASS Merge7 1 (0, 1, 0, 0, 0, []) (2, 1, 0)
+PASS Remove1 1 (0, 0, 0, 0, 1, [[False]]) (1, 0, 0)
+PASS Delete5 3 (0, 0, 2, 0, 0, []) (0, 0, 0)
+PASS Delete5 4 (0, 0, 0, 2, 0, []) (2, 0, 0)
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   996
+Blocks scanned:  3054
+Bad checksums:  0
+Data checksum version: 1

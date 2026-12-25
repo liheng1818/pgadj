@@ -124,6 +124,7 @@ typedef struct KBuild {
     Pool xd,ds;
     KOwner *owner;
     Record record;
+    GraphRef old_xd,old_dir;
     Relation vi;
     Datum *vids,*images;
     unsigned pending;
@@ -171,6 +172,10 @@ k_publish(void *arg,uint64 vid,Route *route)
     Datum vals[]={Int64GetDatum(k->w->gen),Int64GetDatum(vid),PointerGetDatum(image)};
     Buffer buf;
     Page p;
+    if(k->w->target==k->w->e){
+        pool_unlink(&k->xd,k->old_xd,route->xd,vid);
+        pool_unlink(&k->ds,k->old_dir,route->dense,vid);
+    }
     SET_VARSIZE(image,VARHDRSZ+len);
     if(!k->owner->deleted){
         unsigned pos=X1_BYTES,end=width;
@@ -262,7 +267,7 @@ k_dense_batch(KBuild *k,KOwner *o,Route *route)
     unsigned n=0;
     Adj *a=&o->changes->edge;
     for(KChange *d=o->changes;d;d=d->next){
-        if(++n>SHORT_CAP || (d->edge.td>>1)!=(a->td>>1)) return false;
+        if(++n>4096 || (d->edge.td>>1)!=(a->td>>1)) return false;
         check_id(k->ds.meta.flags,d->edge.eid);
     }
     if(n>1){
@@ -298,6 +303,8 @@ k_apply_owner(KBuild *k,KOwner *o)
     LockBuffer(b,BUFFER_LOCK_SHARE);
     if(!node_identity(BufferGetPage(b),m,a.blk,w->v)) GUARD_ERROR("bad NODE page");
     present=decode(k_view(b,a,o->vid,&scratch),a,m->flags,rec,route,&stats);
+    k->old_xd=route->xd;
+    k->old_dir=route->dense;
     UnlockReleaseBuffer(b);
     if(o->vertex && w->mode==1){
         if(present) GUARD_ERROR("vertex already present");
@@ -363,6 +370,7 @@ k_apply_owner(KBuild *k,KOwner *o)
         stream_free(s);
         if(hash_get_num_entries(drop)) GUARD_ERROR("missing reverse incidence");
         qsort(items,n,sizeof(Adj),k_compare);
+        if(route->dense.block) dense_unlink_tree(&k->ds,o->vid,route->dense);
         pack_owner(&k->xd,&k->ds,o->vid,items,n,k_publish,k);
     }
 }
@@ -388,14 +396,59 @@ k_cover_pages(KBuild *k)
         if(i && changes[i-1].vid>=changes[i].vid) ordered=false;
     }
     if(!ordered) qsort(changes,n,sizeof(CoverChange),k_cover_order);
-    for(unsigned j=0;j<n;){
-        BlockNumber blk=address(ctx->meta.flags,changes[j].vid).blk;
-        unsigned end=j+1;
+    /* Group by TID log page as well as NODE page. Publish a contiguous
+     * log span before exposing any of its pointers. The per-row heap
+     * locks stabilize the candidate; concurrent hint changes are preserved. */
+    LockPage(k->vi,1,ExclusiveLock);
+    for(unsigned start=0;start<n;){
+        unsigned stop=Min(n,start+LOC_CAP*4);
+        Locator *old=palloc_array(Locator,stop-start);
+        uint64 base=0;
         CHECK_FOR_INTERRUPTS();
-        while(end<n && address(ctx->meta.flags,changes[end].vid).blk==blk) end++;
-        invalidate_page(ctx->store,k->vi,&ctx->meta,changes+j,end-j);
-        j=end;
+        for(unsigned j=start;j<stop;){
+            Address a=address(ctx->meta.flags,changes[j].vid);
+            Buffer b=ReadBuffer(ctx->store,a.blk);
+            Page p;
+            LockBuffer(b,BUFFER_LOCK_SHARE);
+            p=BufferGetPage(b);
+            if(!node_identity(p,&ctx->meta,a.blk,w->v)) GUARD_ERROR("invalid NODE batch");
+            do{
+                if(j && changes[j-1].vid>=changes[j].vid) GUARD_ERROR("duplicate batch root");
+                changes[j].off=a.off;
+                old[j-start]=previous_cover(p+a.off,&changes[j]);
+                j++;
+            }while(j<stop && (a=address(ctx->meta.flags,changes[j].vid)).blk==BufferGetBlockNumber(b));
+            UnlockReleaseBuffer(b);
+        }
+        for(unsigned j=start;j<stop;){
+            unsigned taken;
+            uint64 link=append_locators(k->vi,w->gen,old+j-start,stop-j,&taken);
+            if(j==start) base=link;
+            if(!taken || link!=base+j-start) GUARD_ERROR("invalid TID batch span");
+            j+=taken;
+        }
+        pfree(old);
+        for(unsigned j=start;j<stop;){
+            BlockNumber blk=address(ctx->meta.flags,changes[j].vid).blk;
+            GenericXLogState *wal=GenericXLogStart(ctx->store);
+            Buffer b=ReadBuffer(ctx->store,blk);
+            Page p;
+            LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+            p=GenericXLogRegisterBuffer(wal,b,0);
+            do{
+                CoverChange *c=changes+j;
+                ItemPointerData tid=c->tid;
+                tid.ip_posid|=PGADJ_DIRTY|c->keep;
+                memcpy(p+c->off,&tid,6);
+                s64(p+c->off+8,(base+j-start)|c->packed);
+                j++;
+            }while(j<stop && address(ctx->meta.flags,changes[j].vid).blk==blk);
+            GenericXLogFinish(wal);
+            UnlockReleaseBuffer(b);
+        }
+        start=stop;
     }
+    UnlockPage(k->vi,1,ExclusiveLock);
     pfree(changes);
 }
 
@@ -496,8 +549,12 @@ k_endpoints(KWrite *w,int n)
     KOwner *o;
     int i=0;
     int64 *ids=palloc_array(int64,n);
-    hash_seq_init(&seq,w->owners);
-    while((o=hash_seq_search(&seq))) ids[i++]=o->vid;
+    if(w->bulk){
+        for(i=0;i<n;i++) ids[i]=w->bulk[i].vid;
+    }else{
+        hash_seq_init(&seq,w->owners);
+        while((o=hash_seq_search(&seq))) ids[i++]=o->vid;
+    }
     qsort(ids,n,sizeof(int64),k_vid_cmp);
     for(i=0;i<n;i++)
         DirectFunctionCall1(pg_advisory_xact_lock_int8,
@@ -518,7 +575,7 @@ k_interval(ArrayType *ids,int n)
 }
 
 static Datum
-k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
+k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
 {
     KWrite w={.ctx=CurrentMemoryContext};
     HASHCTL ht={.keysize=sizeof(uint64),.entrysize=sizeof(KOwner),.hcxt=CurrentMemoryContext};
@@ -548,7 +605,7 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
     if(w.mode!=1 && !PG_ARGISNULL(2)){
         ids=PG_GETARG_ARRAYTYPE_P(2);
         nkeys=ArrayGetNItems(ARR_NDIM(ids),ARR_DIMS(ids));
-        shared=vertex?(w.mode==2 && nkeys==1):nkeys<=32;
+        shared=vertex?(w.mode==2 && nkeys<=32):nkeys<=32;
         if(vertex && w.mode==2 && nkeys>1){
             w.capacity=nkeys;
             w.bulk=palloc_array(CoverChange,nkeys);
@@ -564,13 +621,20 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
                              "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
                              "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
                               1,&gt,&g,NULL,false,0)!=SPI_OK_SELECT) GUARD_ERROR("writer gate");
-    if(k_command(0,"SELECT v,e,vi,ei,node,rxd,dense,graph_id,generation FROM pgadj._bound($1)",
-                 1,&gt,&g)!=SPI_OK_SELECT || SPI_processed!=1)
-        GUARD_ERROR("unknown graph");
-    w.v=DatumGetObjectId(k_row(0,1));w.e=DatumGetObjectId(k_row(0,2));
-    w.vi=DatumGetObjectId(k_row(0,3));w.ei=DatumGetObjectId(k_row(0,4));
-    w.node=DatumGetObjectId(k_row(0,5));w.xd=DatumGetObjectId(k_row(0,6));w.ds=DatumGetObjectId(k_row(0,7));
-    w.graph=DatumGetInt64(k_row(0,8));w.gen=DatumGetInt64(k_row(0,9));
+    /* A single Cypher command holds both heap locks throughout. Reuse
+     * only identities, never heap slots, page images or snapshots. */
+    {
+        GDml local={0};
+        if(!binding || !binding->ready){
+            PushActiveSnapshot(GetTransactionSnapshot());
+            pgadj_write_binding(g,&local);
+            PopActiveSnapshot();
+            if(binding) *binding=local;
+        }else local=*binding;
+        w.v=local.v;w.e=local.e;w.vi=local.vi;w.ei=local.ei;
+        w.node=local.node;w.xd=local.xd;w.ds=local.ds;
+        w.graph=local.graph;w.gen=local.gen;
+    }
     w.owners=hash_create("pgadj dirty owners",64,&ht,HASH_ELEM|HASH_BLOBS|HASH_CONTEXT);
     w.target=vertex?w.v:w.e;
     heap=table_open(w.target,RowExclusiveLock);
@@ -624,9 +688,15 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
             if(a->attgenerated || a->attidentity) GUARD_ERROR("generated column");
             if(PG_ARGISNULL(4)) nulls[1]='n';
             else vals[1]=PG_GETARG_DATUM(4);
-            query=psprintf("UPDATE ONLY %s SET %s=$2::%s WHERE %s %s",
-                           table,quote_identifier(col),format_type_be(a->atttypid),key,
-                           k_interval(ids,nkeys)?psprintf("BETWEEN $1[1] AND $1[%d]",nkeys):"=ANY($1)");
+            if(k_interval(ids,nkeys)){
+                const int64 *bounds=(const int64 *)ARR_DATA_PTR(ids);
+                /* Never serialize the entire array into the planner twice. */
+                types[0]=INT8OID;vals[0]=Int64GetDatum(bounds[0]);
+                query=psprintf("UPDATE ONLY %s SET %s=$2::%s WHERE %s BETWEEN $1 AND " INT64_FORMAT,
+                               table,quote_identifier(col),format_type_be(a->atttypid),key,bounds[nkeys-1]);
+            }else
+                query=psprintf("UPDATE ONLY %s SET %s=$2::%s WHERE %s=ANY($1)",
+                               table,quote_identifier(col),format_type_be(a->atttypid),key);
         }else{
             nulls[1]='n';
             query=psprintf("DELETE FROM ONLY %s WHERE %s=ANY($1) RETURNING %s",table,key,
@@ -664,6 +734,7 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
     k_finish(&w);
     PopActiveSnapshot();
     SPI_finish();
+    if(binding) return Int64GetDatum(changed);
     summary=psprintf("{\"changed\":" INT64_FORMAT ",\"owners\":" INT64_FORMAT
                      ",\"hot\":" INT64_FORMAT ",\"scanned_arcs\":" INT64_FORMAT "}",
                      changed,owners,w.mode==2?changed-w.roots:0,w.arcs);
@@ -673,13 +744,13 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed)
 Datum
 pgadj_mutate(PG_FUNCTION_ARGS)
 {
-    return k_mutate(fcinfo,NULL);
+    return k_mutate(fcinfo,NULL,NULL);
 }
 
 /* The Cypher executor shares DML capture and publication with the SQL API.
  * Composite rows stay typed and never enter a staging table. */
-Jsonb *
-pgadj_dml(Datum graph,const char *op,ArrayType *ids,const char *column,text *value,ArrayType *rows)
+int64
+pgadj_dml(GDml *binding,Datum graph,const char *op,ArrayType *ids,const char *column,text *value,ArrayType *rows)
 {
     LOCAL_FCINFO(call,6);
     InitFunctionCallInfoData(*call,NULL,6,InvalidOid,NULL,NULL);
@@ -689,5 +760,5 @@ pgadj_dml(Datum graph,const char *op,ArrayType *ids,const char *column,text *val
     call->args[3]=(NullableDatum){column?CStringGetTextDatum(column):0,column==NULL};
     call->args[4]=(NullableDatum){PointerGetDatum(value),value==NULL};
     call->args[5]=(NullableDatum){0,true};
-    return DatumGetJsonbP(k_mutate(call,rows));
+    return DatumGetInt64(k_mutate(call,rows,binding));
 }

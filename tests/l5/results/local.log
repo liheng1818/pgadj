@@ -1,0 +1,22 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+eset 1 {'hot': 0, 'owners': 2, 'changed': 1, 'scanned_arcs': 14}
+eset 31 {'hot': 1, 'owners': 31, 'changed': 31, 'scanned_arcs': 167}
+edelete 10 {'hot': 0, 'owners': 11, 'changed': 10, 'scanned_arcs': 201}
+PASS direct leaf update and multi-delete
+eset 32 {'hot': 0, 'owners': 33, 'changed': 32, 'scanned_arcs': 372}
+edelete 32 {'hot': 0, 'owners': 33, 'changed': 32, 'scanned_arcs': 711}
+PASS shared leaf batched changes within 20k arcs
+eset 3 {'hot': 0, 'owners': 4, 'changed': 3, 'scanned_arcs': 1312}
+PASS cross-leaf localized writes
+eset 5 {'hot': 0, 'owners': 5, 'changed': 5, 'scanned_arcs': 184}
+edelete 3 {'hot': 0, 'owners': 3, 'changed': 3, 'scanned_arcs': 174}
+PASS paired direct leaf, shared OUT/IN edits, delete, insert, self loop, retirement
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1004
+Blocks scanned:  3960
+Bad checksums:  0
+Data checksum version: 1

@@ -3,7 +3,8 @@
  * values, route copies or user-defined visibility rules. A WAL-logged append
  * precedes publication of the tagged candidate in NODE. An aborted publication
  * is safe: table AM tests each candidate against the caller's snapshot.
- * Record numbers are 1-based, never recycled within one graph generation. */
+ * A new numbering cycle starts only after all links are detached and
+ * the last in-flight history walker has released its interlock. */
 #include "access/visibilitymap.h"
 #include "utils/snapmgr.h"
 typedef struct LocatorMeta {
@@ -11,6 +12,8 @@ typedef struct LocatorMeta {
     uint64 swept;
     Oid peer;
     uint32 magic;
+    BlockNumber allocated;
+    uint32 cycles;
 } LocatorMeta;
 typedef struct Locator {
     uint64 vid, prev;
@@ -67,8 +70,9 @@ pgadj_tid_log_valid(Relation vi,const GraphHeader *h)
     physical=RelationGetNumberOfBlocks(vi)-1;
     ok=LOC_INFO(p)->magic==LOC_MAGIC && LOC_INFO(p)->swept<=LOC_INFO(p)->entries &&
        header(p)->generation==h->generation && pages<=MaxBlockNumber &&
-       physical>=pages && physical<=pages+1;
-    if(ok && physical>pages){
+       pages<=LOC_INFO(p)->allocated && physical>=LOC_INFO(p)->allocated &&
+       physical<=(uint64)LOC_INFO(p)->allocated+1;
+    if(ok && physical>LOC_INFO(p)->allocated){
         Buffer tail=ReadBuffer(vi,physical);
         LockBuffer(tail,BUFFER_LOCK_SHARE);
         ok=PageIsNew(BufferGetPage(tail));
@@ -110,7 +114,13 @@ append_locators(Relation vi,uint64 gen,const Locator *entries,unsigned n,unsigne
     if(BufferGetBlockNumber(b)!=blk) GUARD_ERROR("unexpected TID history page");
     p=GenericXLogRegisterBuffer(wal,b,off?0:GENERIC_XLOG_FULL_IMAGE);
     if(!off){
-        if(!PageIsNew(BufferGetPage(b))) GUARD_ERROR("nonempty TID history tail");
+        if(blk<=LOC_INFO(meta)->allocated)
+            check_locator(BufferGetPage(b),vi,blk,gen);
+        else{
+            if(!PageIsNew(BufferGetPage(b)) || blk!=LOC_INFO(meta)->allocated+1)
+                GUARD_ERROR("nonempty TID history tail");
+            LOC_INFO(meta)->allocated=blk;
+        }
         PageInit(p,BLCKSZ,0);
         ((PageHeader)p)->pd_lower=BLCKSZ;
         *header(p)=*header(meta);
@@ -253,7 +263,9 @@ static void
 invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid,uint16 keep)
 {
     CoverChange c={.vid=id,.tid=tid,.keep=keep};
+    LockPage(vi,1,ShareLock);
     invalidate_page(node,vi,meta,&c,1);
+    UnlockPage(vi,1,ShareLock);
 }
 
 static void
@@ -328,6 +340,9 @@ resolve_candidate(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
         m=*header(BufferGetPage(b));
         UnlockReleaseBuffer(b);
         a=address(m.flags,vid);
+        if(!gate->vi) gate->vi=locator_meta(node).peer;
+        vi=index_open(gate->vi,AccessShareLock);
+        LockPage(vi,0,ShareLock);
         b=ReadBuffer(node,a.blk);
         LockBuffer(b,BUFFER_LOCK_SHARE);
         p=BufferGetPage(b);
@@ -336,10 +351,9 @@ resolve_candidate(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
         link=invalidated(root)?history_link(p+a.off+8):0;
         UnlockReleaseBuffer(b);
         resolved=untag(root);
-        if(candidate(gate,resolved,vid,label,snap)) return resolved;
-        if(!gate->vi) gate->vi=locator_meta(node).peer;
-        vi=index_open(gate->vi,AccessShareLock);
-        ok=walk_locators(gate,vi,m.generation,link,vid,label,snap,&resolved);
+        ok=candidate(gate,resolved,vid,label,snap) ||
+           walk_locators(gate,vi,m.generation,link,vid,label,snap,&resolved);
+        UnlockPage(vi,0,ShareLock);
         index_close(vi,AccessShareLock);
         if(ok) return resolved;
     }

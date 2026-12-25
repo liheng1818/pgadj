@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS K8 direct DML, illegal property, connected DELETE and dangling endpoint guards
+PASS K8 MVCC old reader, VACUUM, savepoint, visibility and reverse adjacency
+PASS K9 waiting writer sees preceding committed changes on the same owner
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1007
+Blocks scanned:  3073
+Bad checksums:  0
+Data checksum version: 1

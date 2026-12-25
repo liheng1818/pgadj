@@ -1,0 +1,4 @@
+PASS traversal writes 1 60 False TPS 310 p95 5.672
+PASS traversal writes 4 50 False TPS 344 p95 14.276
+PASS traversal writes 16 40 False TPS 291 p95 68.273
+PASS traversal writes 16 15 True TPS 277 p95 72.331

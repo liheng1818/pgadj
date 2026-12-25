@@ -33,7 +33,7 @@ refresh_one(Builder *ctx,Relation vi,uint64 vid,uint64 pos,Buffer *vm)
          * may still need the chain, so leave it untouched and reachable.
          * A future VID reuse will append its own pending entry. */
         ReleaseBuffer(b);
-        return true;
+        return false;
     }
     ok=VM_ALL_VISIBLE(g->heap,ItemPointerGetBlockNumber(&root),&heapvm);
     *vm=heapvm;
@@ -83,7 +83,7 @@ pgadj_vacuum_inline(Relation vi,Relation heap)
        h.self!=RelationGetRelid(vi) || h.kind!=META_PAGE)
         GUARD_ERROR("invalid vertex binding at VACUUM");
     log=locator_meta(vi);
-    if(log.swept==log.entries) return;
+    if(!log.entries) return;
     ctx.store=open_part(log.peer,NODE,RowExclusiveLock);
     ctx.meta=check_page(ctx.store,0,h.graph,h.generation,NODE,InvalidOid);
     if(ctx.meta.nentries!=h.owner || locator_meta(ctx.store).peer!=h.self)
@@ -118,6 +118,27 @@ pgadj_vacuum_inline(Relation vi,Relation heap)
     }
     if(BufferIsValid(vm)) ReleaseBuffer(vm);
     locator_close(&ctx.gate);
+    /* Nonblocking. The heap lock excludes appenders, the short page lock
+     * excludes stale readers between copying a NODE link and following it.
+     * Registered old snapshots keep the affected VM bit clear. */
+    if(swept==log.entries && ConditionalLockRelation(heap,ShareLock)){
+        if(ConditionalLockPage(vi,0,ExclusiveLock)){
+            GenericXLogState *wal=GenericXLogStart(vi);
+            Page p;
+            b=ReadBuffer(vi,0);
+            LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
+            p=GenericXLogRegisterBuffer(wal,b,0);
+            if(LOC_INFO(p)->entries==swept){
+                LOC_INFO(p)->entries=LOC_INFO(p)->swept=0;
+                LOC_INFO(p)->cycles++;
+                GenericXLogFinish(wal);
+                swept=0;
+            }else GenericXLogAbort(wal);
+            UnlockReleaseBuffer(b);
+            UnlockPage(vi,0,ExclusiveLock);
+        }
+        UnlockRelation(heap,ShareLock);
+    }
     if(swept>log.swept){
         GenericXLogState *wal=GenericXLogStart(vi);
         Page p;

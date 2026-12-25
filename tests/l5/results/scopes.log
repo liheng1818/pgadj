@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS concurrent traversal WITH SET, edge and vertex lock recheck
+PASS disjoint UNWIND before rollback
+PASS 8 vertex inputs -> 2 expands -> 1 EID, RETURN count 4
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   1002
+Blocks scanned:  3261
+Bad checksums:  0
+Data checksum version: 1

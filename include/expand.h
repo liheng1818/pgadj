@@ -31,6 +31,7 @@ typedef struct ExpandStats {
 typedef struct GraphCursor GraphCursor;
 extern void pgadj_expand_init(void);
 extern void pgadj_native_binding(int64,Datum *);
+extern void pgadj_named_binding(Datum,Datum *);
 extern GraphCursor *pgadj_expand_begin(const ExpandSpec *,int64,int,ExpandStats *);
 extern bool pgadj_expand_pull(GraphCursor *,TupleTableSlot *);
 extern void pgadj_expand_end(GraphCursor *);
