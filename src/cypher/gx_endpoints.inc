@@ -101,3 +101,32 @@ ge_endpoints(GQuery *q,GOutput *out)
     gop(q,"DistinctEndpointBFS");
     return true;
 }
+
+/* count(DISTINCT v) and WITH DISTINCT v RETURN count(v) share the
+ * same set producer. Keep the actual aggregate (including NULL/empty
+ * semantics) and remove only the redundant per-group membership test.
+ * Never let a failed eligibility check change the fallback plan. */
+static bool
+ge_distinct_aggregate(GQuery *q,GOutput *out)
+{
+    GStage *s=out->stage;
+    GColumn key={0};
+    GStage projection={.nm=s->nm,.m=s->m,.distinct=true,.n=1,.nout=1,
+                       .limit=-1,.cols=&key};
+    GOutput source={.stage=&projection,.sink=out,.ctx=out->ctx};
+    GExpr *agg;
+    if(!pgadj_distinct_fusion || !s->aggregate || s->n!=1 ||
+       s->cols[0].agg!=AG_COUNT) return false;
+    agg=s->cols[0].expr;
+    if(!agg->distinct || agg->star || agg->n!=1 || agg->a[0]->op!=X_VAR)
+        return false;
+    key.expr=agg->a[0];
+    key.slot=key.expr->slot;
+    out->unique_slot=key.slot+1;
+    if(ge_endpoints(q,&source)){
+        gop(q,"StreamDistinctAggregate");
+        return true;
+    }
+    out->unique_slot=0;
+    return false;
+}

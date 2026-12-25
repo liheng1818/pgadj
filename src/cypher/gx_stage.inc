@@ -187,7 +187,8 @@ static void gaccept(GQuery *q,GOutput *o)
                 GColumn *c=s->cols+i;
                 GV *acc=g->v+i;
                 if(!c->agg || !v[i].tag) continue;
-                if(c->expr->distinct){
+                if(c->expr->distinct && !(o->unique_slot && !c->expr->star &&
+                   c->expr->a[0]->op==X_VAR && c->expr->a[0]->slot+1==o->unique_slot)){
                     if(gcontains(g->seen[i].l,v[i])) continue;
                     gappend(g->seen[i].l,gcopy(v[i]));
                 }
@@ -259,6 +260,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     o->multi=input && input->n>1;
     if(sink){
         o->sink=goutput(ctx,sink);
+        if(s->n==1) o->sink->unique_slot=s->cols[0].slot+1;
         gop(q,"StreamDistinctAggregate");
     }
     MemoryContextSwitchTo(arena);
@@ -266,7 +268,7 @@ static GOutput *grun_pair(GQuery *q,GStage *s,GOutput *input,GStage *sink)
     reduced=gf_product(q,o,input) || gf_reduce(q,o,input);
     if(!reduced && !input && s->membership) reach=gr_execute(q,o);
     if(!reduced && !reach && !input && pgadj_reach_sets)
-        endpoints=ge_endpoints(q,o);
+        endpoints=ge_endpoints(q,o) || ge_distinct_aggregate(q,o);
     if(!reduced && !reach && !endpoints && !o->stream && !q->info->linear) alternate=gf_run(q,o,input);
     if(!reduced && !reach && !alternate && !endpoints){
         GTidBatch *batch=gb_columns(q,s,input);

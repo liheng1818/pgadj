@@ -106,6 +106,9 @@ start_queue(Reach *s,const int64 *ids,int n)
     if(bytes+sizeof(uint64)>avail)
         ereport(ERROR,(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),errmsg("pgadj: visited set exceeds work_mem")));
     s->maxq=(avail-bytes)/sizeof(uint64);
+    /* The remaining budget is reserved for the sorted page scratch.
+     * Do not let geometric FIFO growth consume it past the VID bound. */
+    if(s->borrowed) s->maxq=Min(s->maxq,reach_reader(s)->meta.marker);
     if(s->borrowed && bytes>REACH_SMALL*sizeof(uint64)){
         s->seen_bytes=REACH_SMALL*sizeof(uint64);
         s->small=palloc0(s->seen_bytes);

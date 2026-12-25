@@ -42,5 +42,28 @@ FROM pgadj.cypher('demo',$$UNWIND [1,2,1] AS x UNWIND [1,2] AS y WITH DISTINCT x
 SELECT pg_temp.expect(n=2 AND s=203,'distinct properties aggregate')
 FROM pgadj.cypher('demo',$$MATCH (p:Person) WITH DISTINCT p RETURN count(p),sum(p.id)$$)
     AS t(n bigint,s bigint);
+DO $test$
+DECLARE
+    sql text;
+    n bigint;
+    plan json;
+BEGIN
+    sql:=$q$SELECT * FROM pgadj.cypher('demo',
+        $$MATCH (a:Person {id:101})-[:KNOWS*1..7]-(b) WHERE b<>a
+          RETURN count(DISTINCT b)$$) AS t(n bigint)$q$;
+    EXECUTE sql INTO n;
+    EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON)'||sql INTO plan;
+    PERFORM pg_temp.expect(n=1 AND plan::text LIKE '%UniqueCardinality%','direct count distinct');
+    EXECUTE replace(sql,'(b) WHERE','(b:Person) WHERE') INTO n;
+    PERFORM pg_temp.expect(n=1,'labeled count distinct');
+    EXECUTE replace(sql,'DISTINCT b','DISTINCT b.id') INTO n;
+    PERFORM pg_temp.expect(n=1,'property distinct fallback');
+    EXECUTE replace(sql,'id:101','id:500') INTO n;
+    PERFORM pg_temp.expect(n=0,'empty count distinct');
+END $test$;
+SELECT pg_temp.expect(n=2,'DISTINCT on one key of a compound row still required')
+FROM pgadj.cypher('demo',$$UNWIND [1,2] AS x UNWIND [1,2] AS y
+  WITH DISTINCT x,y RETURN count(DISTINCT x)$$) AS t(n bigint);
 ROLLBACK TO fusion;
 \echo PASS H2 unique cardinality, grouped streaming, aliases, NULL, barriers and empty sets
+\echo PASS H5 direct DISTINCT aggregate and compound keys
