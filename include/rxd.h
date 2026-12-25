@@ -184,9 +184,18 @@ typedef struct VertexRoot {
     char tail[48];
 } VertexRoot;
 
-/* The high bit never reaches table AM. Tagged roots carry a candidate
- * TID, never an authoritative inline value or a heap visibility proof. */
-#define PGADJ_DIRTY 0x8000U
+/* Non-HOT publication. Bits 11..14 explicitly certify fields unchanged
+ * since the last safe cover. A new entity never inherits a certificate.
+ * No flag is passed to the table AM. */
+#define PGADJ_DIRTY  0x8000U
+#define KEEP_SCALAR  0x0800U
+#define KEEP_NUMBER  0x1000U
+#define KEEP_FIRST   0x2000U
+#define KEEP_SECOND  0x4000U
+#define KEEP_TAIL    (KEEP_NUMBER|KEEP_FIRST|KEEP_SECOND)
+#define KEEP_FIELDS  (KEEP_SCALAR|KEEP_TAIL)
+#define ROOT_OFFSET  0x07ffU
+StaticAssertDecl(MaxHeapTuplesPerPage<=ROOT_OFFSET,"insufficient spare TID bits");
 static inline bool invalidated(ItemPointerData t) {return (t.ip_posid & PGADJ_DIRTY)!=0;}
 typedef struct HeapGate {
     Relation node;

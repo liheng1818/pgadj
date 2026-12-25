@@ -1,0 +1,39 @@
+PASS SF1 committed while older snapshot active {'hot': 0, 'owners': 9892, 'changed': 9892, 'scanned_arcs': 0}
+PASS two snapshots verified TID count per view 9892
+{'server_version': '18.7 (Debian 18.7-1.pgdg13+5)', 'shared_buffers': '1GB', 'work_mem': '32MB', 'max_parallel_workers_per_gather': '0', 'jit': 'off', 'pgadj.enable_vm': 'on', 'pgadj.dense_layout': 'direct', 'fsync': 'on', 'temp_tablespaces': '""', 'pgadj.enable_frontier_paths': 'on', 'pgadj.enable_trail_batch': 'on', 'pgadj.enable_graph_costs': 'on', 'pgadj.verify_frontier_estimates': 'off', 'pgadj.enable_batch_tid': 'on', 'pgadj.enable_plan_cache': 'on', 'pgadj.enable_pattern_search': 'on', 'pgadj.enable_bidirectional': 'on', 'pgadj.enable_correlate': 'on', 'pgadj.enable_sorted_routes': 'on', 'pgadj.enable_reach_sets': 'on', 'pgadj.enable_predicate_cache': 'on', 'pgadj.enable_factor': 'on', 'extensions': ['pgadj', 'plpgsql'], 'label_index_bytes': 22183936, 'affinity': [0, 1]}
+checked plans IS1 GraphExpand / Project
+checked plans IS2 GraphExpand / TopK / GraphExpand / GraphExpand / Sort
+checked plans IS3 GraphExpand / Sort
+checked plans IS4 VertexScan / Project
+checked plans IS5 GraphExpand / Project
+checked plans IS6 GraphExpand / Project
+checked plans IS7 GraphExpand / Optional / GraphExpand / Sort
+checked plans IC1 VertexScan / VertexScan / Project / ShortestPath / Group / TopK / GraphExpand / Optional / GraphExpand / Group / Project / Optional / GraphExpand / Group / Project / TopK
+checked plans IC2 GraphExpand / TopK / NodePredicateCache
+checked plans IC3 VertexScan / VertexScan / VertexScan / Project / GraphExpand / BoundSetScan / Group / Project / GraphExpand / Distinct / Project / GraphExpand / GraphExpand / EarlyFilter / Project / Group / Project / TopK / ReverseSetExpand / NodePredicateCache
+checked plans IC4 GraphExpand / GraphExpand / Distinct / Project / Project / Group / Project / TopK / NodePredicateCache
+checked plans IC5 GraphExpand / Distinct / Project / GraphExpand / Group / Project / Optional / ReverseExpand / Group / Project / TopK / EdgePropertyFilter / GroupedTrailCount
+checked plans IC6 VertexScan / Project / GraphExpand / Group / Project / Unwind / GraphExpand / GraphExpand / GraphExpand / Group / Project / TopK / ReverseKeyExpand
+checked plans IC7 GraphExpand / Sort / Group / Project / GraphExpand / TopK
+checked plans IC8 GraphExpand / TopK
+checked plans IC9 GraphExpand / Group / Project / Unwind / GraphExpand / TopK / NodePredicateCache / OrderedPropertyExpand
+checked plans IC10 GraphExpand / GraphExpand / GraphExpand / EarlyFilter / Project / Distinct / Project / Optional / GraphExpand / Group / Project / GraphExpand / Project / TopK
+checked plans IC11 GraphExpand / Distinct / Project / GraphExpand / TopK
+checked plans IC12 GraphExpand / Group / Project / GraphExpand / Group / TopK / ReachableMembership / NodePredicateCache
+checked plans IC13 VertexScan / VertexScan / ShortestPath / Project / BidirectionalBFS
+checked plans IC14 AllShortestPaths / Group / Project / Unwind / Project / GraphExpand / UnionSeek / GraphExpand / UnionSeek / Project / Project / Sort / BidirectionalBFS / CorrelatedTrailCounts / CorrelatedTrailCounts
+warm 1 105 3.742
+warm 2 105 4.206
+warm 3 105 3.445
+hot 4 105 3.506
+hot 5 105 3.218
+hot 6 105 3.441
+hot 7 105 3.043
+hot 8 105 3.616
+hot 9 105 3.34
+hot 10 105 3.258
+PASS 105 plans 1050 answers
+PASS focused read old IC14 and IS3 100 answers
+PASS focused read new IC14 and IS3 100 answers
+PASS focused read vacuum IC14 and IS3 100 answers
+PASS SF1 after commit and VACUUM, 40 probes

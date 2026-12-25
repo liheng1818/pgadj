@@ -1,0 +1,15 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L1 cross-page visible TIDs (0,2) (93,52) (93,54)
+PASS L2 old snapshots block unsafe refresh
+PASS L3 VACUUM restored inline coverage and direct TID
+PASS L4 abort candidate skipped and repaired
+PASS L5 cross-page recovery of 350 aborted roots
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   994
+Blocks scanned:  3918
+Bad checksums:  0
+Data checksum version: 1

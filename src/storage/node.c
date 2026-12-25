@@ -646,6 +646,7 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     Buffer b;
     Record rec;
     bool found,dirty;
+    unsigned retained=0;
     ItemPointerData visible;
     unsigned i;
     StringInfoData s;
@@ -678,6 +679,7 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     if(dirty){
         Relation heap=table_open(vertex,AccessShareLock);
         HeapGate gate={.heap=heap,.blocks=RelationGetNumberOfBlocks(heap),.node=r};
+        retained=(rec.root.ip_posid&KEEP_FIELDS)>>11;
         rec.root=resolve_candidate(&gate,rec.root,vid,rec.label);
         locator_close(&gate);
         table_close(heap,NoLock);
@@ -697,7 +699,8 @@ Datum pgadj_read_node(PG_FUNCTION_ARGS)
     appendStringInfo(&s,"{\"vid\":" INT64_FORMAT ",\"block\":%u,\"slot\":%u,\"offset\":%u,\"label_id\":%u",
                      vid,a.blk,a.slot,a.off,rec.label);
     append_tids(&s,&rec.root,&visible);
-    appendStringInfo(&s,",\"cover_invalid\":%s",dirty?"true":"false");
+    appendStringInfo(&s,",\"cover_invalid\":%s,\"retained_mask\":%u",
+                     dirty?"true":"false",retained);
     appendStringInfo(&s,",\"rxd\":[%u,%u,%u],\"dense\":[%u,%u,%u],"
                      "\"slot_bytes\":%u,\"used\":%u,\"groups\":%u,\"dense_groups\":%u,\"edges\":[",
                      rec.route.xd.block,rec.route.xd.slot,rec.route.xd.gen,
@@ -818,14 +821,34 @@ fetch_vertex(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label,VertexV
     ExecClearTuple(gate->vslot);
 }
 
-/* Copy by value under the page lock. Exposure still requires a live
- * all-visible bit for this root. Non-covering projections always use
- * the heap slot, even if the corresponding page is all-visible. */
+/* Remove only attribute numbers from the copied descriptor. Never
+ * change byte lengths: the second text starts after the first even
+ * when the first has expired. Zero is not a valid user attribute. */
 static inline void
-copy_hot(Page p,Address a,VertexValue *dst)
+copy_tail(const char *src,VertexRoot *dst,bool xd)
 {
+    unsigned flags=dst->tid.ip_posid;
+    char *q=dst->tail;
+    if(!xd || (invalidated(dst->tid) && !(flags&KEEP_TAIL))){
+        s16(q,0);
+        return;
+    }
+    memcpy(q,src,48);
+    if(invalidated(dst->tid)){
+        if(!(flags&KEEP_NUMBER)) s16(q,g16(q)&0xc000);
+        if(!(flags&KEEP_FIRST)) s16(q+2,0);
+        if(!(flags&KEEP_SECOND)) s16(q+4,0);
+    }
+}
+
+/* A clean scalar needs a VM proof. A dirty one needs a certificate. */
+static inline void
+copy_hot(Page p,Address a,ItemPointerData root,VertexValue *dst)
+{
+    if(invalidated(root) && !(root.ip_posid&KEEP_SCALAR)) return;
     dst->isnull=(((uint8 *)p)[NULL_POS+a.slot/8] & (1u<<(a.slot%8)))!=0;
-    memcpy(&dst->value,(char *)p+a.off+8,8);
+    if(invalidated(root)) dst->value=packed_scalar(p+a.off+8);
+    else memcpy(&dst->value,(char *)p+a.off+8,8);
     if(dst->isnull && dst->value!=0) GUARD_ERROR("malformed null vertex value");
 }
 
@@ -836,6 +859,10 @@ visit_vertex(HeapGate *gate,ItemPointerData root,uint64 id,uint16 label,VertexVa
         /* Existence/label/adjacency come from the snapshot topology.
          * A topology-only walk never follows a property history link. */
         if(gate->project_att){
+            if(gate->inline_prop && gate->enabled && (root.ip_posid&KEEP_SCALAR)){
+                gate->inline_hits++;
+                return;
+            }
             gate->fetches++;
             fetch_vertex(gate,root,id,label,dst);
         }
@@ -874,11 +901,9 @@ lookup_route(Relation node,GraphHeader *meta,HeapGate *gate,int64 vid,Route *rou
         VertexRoot *dst=gate->text_root;
         dst->tid=rec.root;
         dst->label=rec.label;
-        if(route->xd.block && !invalidated(rec.root))
-            memcpy(dst->tail,(char *)view+a.off+X1_BYTES,48);
-        else s16(dst->tail,0);
+        copy_tail(view+a.off+X1_BYTES,dst,route->xd.block!=0);
     }
-    if(found && gate->inline_prop && !invalidated(rec.root)) copy_hot(view,a,&gate->current);
+    if(found && gate->inline_prop) copy_hot(view,a,rec.root,&gate->current);
     UnlockReleaseBuffer(b);
     if(!found) return false;
     if(!gate->text_root)
@@ -991,10 +1016,9 @@ read_frontier(Relation node,GraphHeader *meta,HeapGate *gate,
                     VertexRoot *dstrow=&gate->layer_roots[base+j-1];
                     dstrow->tid=rec.root;
                     dstrow->label=rec.label;
-                    if(dest->xd.block && !invalidated(rec.root)) memcpy(dstrow->tail,(char *)view+a.off+X1_BYTES,48);
-                    else s16(dstrow->tail,0);
+                    copy_tail(view+a.off+X1_BYTES,dstrow,dest->xd.block!=0);
                 }
-                if(gate->inline_prop && !invalidated(rec.root)) copy_hot(view,a,&gate->layer_values[keys[count].pos]);
+                if(gate->inline_prop) copy_hot(view,a,rec.root,&gate->layer_values[keys[count].pos]);
                 keys[count++].id=id;
             }
             UnlockReleaseBuffer(b);

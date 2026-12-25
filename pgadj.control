@@ -1,4 +1,4 @@
-comment = 'pgadj 0.8-L fixed NODE and MVCC-aware vertex property reads for PostgreSQL 18'
+comment = 'pgadj 0.8-L2 fixed NODE with per-field inline validity and Heap MVCC for PostgreSQL 18'
 default_version = '0.8.0'
 module_pathname = '$libdir/pgadj'
 relocatable = false

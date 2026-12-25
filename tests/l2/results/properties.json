@@ -1,0 +1,12 @@
+{
+  "msg_by_time": {
+    "bytes": 96272384,
+    "ddl": "CREATE INDEX msg_by_time ON public.vertex USING btree (ts DESC, id) WHERE (label_id = ANY (ARRAY[2, 3]))",
+    "seconds": 4.299
+  },
+  "member_date": {
+    "bytes": 35430400,
+    "ddl": "CREATE INDEX member_date ON public.e USING btree (ts) WHERE (type_id = 7)",
+    "seconds": 3.384
+  }
+}

@@ -145,14 +145,32 @@ old_locator(Relation vi,uint64 gen,uint64 pos)
 static ItemPointerData
 untag(ItemPointerData t)
 {
-    t.ip_posid&=~PGADJ_DIRTY;
+    t.ip_posid&=ROOT_OFFSET;
     return t;
+}
+
+/* MaxBlockNumber * 336 fits in 41 bits. The high 23 bits are available
+ * for a signed scalar while its usual word holds a link. Keep the null
+ * bitmap unchanged. Larger values fall back to Heap until refresh. */
+#define LINK_BITS 41
+#define LINK_MASK ((UINT64CONST(1)<<LINK_BITS)-1)
+StaticAssertDecl((uint64)MaxBlockNumber*LOC_CAP<=LINK_MASK,"locator does not fit");
+static inline uint64
+history_link(const char *word)
+{
+    return g64(word)&LINK_MASK;
+}
+static inline int64
+packed_scalar(const char *word)
+{
+    uint64 u=g64(word)>>LINK_BITS;
+    return (int64)(u^0x400000U)-0x400000;
 }
 
 /* Graph writers serialize. VACUUM cannot refresh in the presence of a
  * heap writer. Avoid holding a NODE content lock while touching the log. */
 static void
-invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid)
+invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPointerData tid,uint16 keep)
 {
     Address a=address(meta->flags,id);
     Buffer b=ReadBuffer(node,a.blk);
@@ -160,14 +178,23 @@ invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPoint
     Page p;
     char *r;
     GenericXLogState *wal;
-    uint64 link;
+    uint64 link,packed=0;
     LockBuffer(b,BUFFER_LOCK_SHARE);
     p=BufferGetPage(b);
     if(!node_identity(p,meta,a.blk,meta->nentries)) GUARD_ERROR("invalid NODE for TID publication");
     r=p+a.off;
     memcpy(&old.tid,r,6);
+    /* No publication, including a rolled-back change, can bring a
+     * certificate back. Only a safe VACUUM or rebuild resets this chain. */
+    if(invalidated(old.tid)) keep&=old.tid.ip_posid;
+    if(!get_ref(r+16).block || !g16(r+X1_BYTES)) keep&=~KEEP_TAIL;
+    if(keep&KEEP_SCALAR){
+        int64 v=invalidated(old.tid)?packed_scalar(r+8):(int64)g64(r+8);
+        if(v < -4194304 || v > 4194303) keep&=~KEEP_SCALAR;
+        else packed=((uint64)v)<<LINK_BITS;
+    }
     if(invalidated(old.tid)){
-        old.prev=g64(r+8);
+        old.prev=history_link(r+8);
         old.tid=untag(old.tid);
     }
     LockBuffer(b,BUFFER_LOCK_UNLOCK);
@@ -176,11 +203,11 @@ invalidate_cover(Relation node,Relation vi,GraphHeader *meta,uint64 id,ItemPoint
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     p=GenericXLogRegisterBuffer(wal,b,0);
     r=p+a.off;
-    tid.ip_posid|=PGADJ_DIRTY;
+    tid.ip_posid|=PGADJ_DIRTY|keep;
     memcpy(r,&tid,6);
-    s64(r+8,link);
-    /* While dirty the scalar word is a history reference. Readers must
-     * also disregard any old text/NULL tags. The route bytes are intact. */
+    s64(r+8,link|packed);
+    /* Both the candidate and its certificates are published in one WAL
+     * record. Text bytes, lengths, NULL bit and routing remain intact. */
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
 }
@@ -262,7 +289,7 @@ resolve_candidate(HeapGate *gate,ItemPointerData root,uint64 vid,uint16 label)
         p=BufferGetPage(b);
         if(!node_identity(p,&m,a.blk,RelationGetRelid(gate->heap))) GUARD_ERROR("wrong locator NODE");
         memcpy(&root,p+a.off,6);
-        link=invalidated(root)?g64(p+a.off+8):0;
+        link=invalidated(root)?history_link(p+a.off+8):0;
         UnlockReleaseBuffer(b);
         resolved=untag(root);
         if(candidate(gate,resolved,vid,label,snap)) return resolved;

@@ -23,6 +23,8 @@ typedef struct KWrite {
     Oid v,e,vi,ei,node,xd,ds,target;
     int64 graph,gen;
     int mode; /* 1 insert, 2 update, 3 delete */
+    AttrNumber updated;
+    uint16 keep;
     int64 roots,arcs;
     HTAB *owners;
 } KWrite;
@@ -171,7 +173,7 @@ k_apply_owner(KBuild *k,KOwner *o)
     bool present;
     if(o->vid>m->marker) GUARD_ERROR("VID outside reserved NODE range");
     if(o->vertex && w->mode==2){
-        invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid);
+        invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid,w->keep);
         return;
     }
     memset(rec,0,sizeof(*rec));
@@ -191,7 +193,7 @@ k_apply_owner(KBuild *k,KOwner *o)
         }else{
             if(present && rec->label!=o->label) GUARD_ERROR("label changed during property update");
             rec->root=o->tid;rec->label=o->label;
-            invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid);
+            invalidate_cover(ctx->store,k->vi,m,o->vid,o->tid,0);
         }
         k_publish(k,o->vid,route);
     }else{
@@ -245,6 +247,24 @@ k_finish(KWrite *w)
     ctx->store=open_part(w->node,NODE,RowExclusiveLock);
     ctx->meta=check_page(ctx->store,0,w->graph,w->gen,NODE,InvalidOid);
     k.vi=index_open(w->vi,RowExclusiveLock);
+    if(w->target==w->v && w->mode==2){
+        /* vset constructs one assignment and managed heaps forbid user
+         * triggers/rules. Stored generated columns may depend on any input.
+         * Use binding attnums, never model names or query-specific keys. */
+        Relation rel=table_open(w->v,NoLock);
+        TupleDesc desc=RelationGetDescr(rel);
+        Form_pg_index idx=k.vi->rd_index;
+        int start=2+(ctx->meta.vertex_attr!=0);
+        if(idx->indnatts!=start && idx->indnatts!=start+3)
+            GUARD_ERROR("unexpected vertex binding keys");
+        for(int i=2;i<idx->indnatts;i++){
+            AttrNumber att=idx->indkey.values[i];
+            if(att<=0 || att>desc->natts) GUARD_ERROR("invalid vertex binding column");
+            if(att==w->updated || TupleDescAttr(desc,att-1)->attgenerated) continue;
+            w->keep|=i<start ? KEEP_SCALAR : (KEEP_NUMBER<<(i-start));
+        }
+        table_close(rel,NoLock);
+    }
     if(w->target==w->e){
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
@@ -354,7 +374,7 @@ pgadj_mutate(PG_FUNCTION_ARGS)
             Form_pg_attribute a;
             if(PG_ARGISNULL(3)) GUARD_ERROR("missing property name");
             col=text_to_cstring(PG_GETARG_TEXT_PP(3));
-            att=get_attnum(w.target,col);
+            w.updated=att=get_attnum(w.target,col);
             if(att<=0 || !strcmp(col,key) || (vertex?!strcmp(col,"label_id"):
                (!strcmp(col,"src") || !strcmp(col,"dst") || !strcmp(col,"type_id"))))
                 GUARD_ERROR("unknown property or immutable graph key");

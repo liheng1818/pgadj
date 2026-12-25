@@ -1,0 +1,13 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+waiting for server to start.... done
+server started
+PASS L9 direct, batch, auto, BFS scalar, old and new snapshots on 10000 vertices
+PASS L10 UTF-8 overflow bypass and VACUUM
+PASS L11 NULL versus empty string and expired scalar
+waiting for server to shut down.... done
+server stopped
+Checksum operation completed
+Files scanned:   995
+Blocks scanned:  3949
+Bad checksums:  0
+Data checksum version: 1

@@ -19,7 +19,7 @@ refresh_one(Builder *ctx,Relation vi,uint64 vid,uint64 pos,Buffer *vm)
         GUARD_ERROR("wrong NODE at VACUUM");
     memcpy(&tagged,p+a.off,6);
     has_tail=ctx->extra && get_ref(p+a.off+16).block;
-    if(!invalidated(tagged) || g64(p+a.off+8)!=pos){
+    if(!invalidated(tagged) || history_link(p+a.off+8)!=pos){
         UnlockReleaseBuffer(b);
         return true;
     }
@@ -51,7 +51,7 @@ refresh_one(Builder *ctx,Relation vi,uint64 vid,uint64 pos,Buffer *vm)
     wal=GenericXLogStart(ctx->store);
     LockBuffer(b,BUFFER_LOCK_EXCLUSIVE);
     p=GenericXLogRegisterBuffer(wal,b,0);
-    if(memcmp(p+a.off,&tagged,6) || g64(p+a.off+8)!=pos) GUARD_ERROR("concurrent NODE change");
+    if(memcmp(p+a.off,&tagged,6) || history_link(p+a.off+8)!=pos) GUARD_ERROR("concurrent NODE change");
     memcpy(p+a.off,&root,6);
     s64(p+a.off+8,scalar);
     if(null) OCTET(p,NULL_POS,a)|=OBIT(a);

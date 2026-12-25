@@ -77,7 +77,10 @@ gx_root(GDatabase *db,int64 vid)
     v->vid=vid;
     /* The route was checked against this snapshot. Defer all property
      * work, including old-root resolution, until an attribute is read. */
-    if(invalidated(v->root.tid)){v->visible=false;return v;}
+    /* On a tagged slot only fields surviving copy_tail / KEEP_SCALAR
+     * are valid across every snapshot. No candidate VM test can prove
+     * a different property. Respect the explicit heap-only mode. */
+    if(invalidated(v->root.tid)){v->visible=g->enabled;return v;}
     v->visible=visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&v->root.tid));
     if(!v->visible) (void)gx_slot(db,v);
     return v;
@@ -89,7 +92,7 @@ uint64
 gx_tid(GDatabase *db,int64 vid)
 {
     ItemPointer tid=&gx_root(db,vid)->root.tid;
-    return ((uint64)ItemPointerGetBlockNumber(tid)<<16) | ItemPointerGetOffsetNumber(tid);
+    return ((uint64)ItemPointerGetBlockNumber(tid)<<16) | (ItemPointerGetOffsetNumber(tid)&ROOT_OFFSET);
 }
 
 int
@@ -105,7 +108,8 @@ gx_attr(GDatabase *db,int64 vid,int att,Oid type,bool *null)
     const char *q=v->root.tail;
     unsigned tag=g16(q);
     if(v->visible){
-        if(db->r.meta.vertex_attr==att && type==INT8OID){
+        if(db->r.meta.vertex_attr==att && type==INT8OID &&
+           (!invalidated(v->root.tid) || (v->root.tid.ip_posid&KEEP_SCALAR))){
             db->info->storage.vertex_inline++;
             *null=v->hot.isnull;
             return Int64GetDatum(v->hot.value);

@@ -608,7 +608,7 @@ emit_tail(Reader *r,ReturnSetInfo *rs,const VertexRoot *root,uint64 vid,int dept
     int i;
     HeapGate *g=&r->vertices;
     if(!g->enabled || !tail_matches(q,p)) return false;
-    if(!visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&root->tid))){
+    if(!invalidated(root->tid) && !visible_block(g,&g->vertex_map,ItemPointerGetBlockNumber(&root->tid))){
         /* Direct fetch accounts for its own heap access. */
         g->fetches--;
         return false;
