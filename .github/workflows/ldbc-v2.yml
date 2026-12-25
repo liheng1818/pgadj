@@ -1,0 +1,31 @@
+name: Mirror pinned Datagen inputs for Interactive v2
+on:
+  push:
+    branches: [data/ldbc-snb-v2]
+    paths: ['benchmarks/ldbc-v2/mirror.py', '.github/workflows/ldbc-v2.yml']
+permissions:
+  contents: write
+jobs:
+  mirror:
+    if: github.repository == 'liheng1818/pgadj'
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sf: 1, stripe: 0}
+          - {sf: 10, stripe: 0}
+          - {sf: 100, stripe: 0}
+          - {sf: 100, stripe: 1}
+          - {sf: 100, stripe: 2}
+          - {sf: 100, stripe: 3}
+    concurrency: pgadj-v2-${{ matrix.sf }}-${{ matrix.stripe }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Upload source byte ranges and verify GitHub digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u benchmarks/ldbc-v2/mirror.py ${{ matrix.sf }} ${{ matrix.stripe }}
