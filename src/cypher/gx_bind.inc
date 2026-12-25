@@ -47,6 +47,17 @@ static GExpr *gbop(GQuery *q,A_Expr_Kind kind,List *name,Node *left,Node *right)
     GExpr *e=gexpr(X_OP,2);
     gxneed(list_length(name)==1 && IsA(linitial(name),String) && left && right,"unsupported operator");
     e->name=kind==AEXPR_IN?"IN":strVal(linitial(name));
+    /* The parser encodes unary minus as 0 - x. The positive magnitude
+     * of INT64_MIN cannot be parsed as a signed integer on its own. */
+    if(gxstr(e->name,"-") && IsA(left,A_Const) && IsA(right,A_Const)){
+        A_Const *l=(A_Const *)left,*r=(A_Const *)right;
+        if(!l->isnull && !r->isnull && IsA(&l->val,Integer) && !intVal(&l->val) &&
+           IsA(&r->val,Float) && gxstr(((Float *)&r->val)->fval,"9223372036854775808")){
+            e=gexpr(X_CONST,0);
+            e->constant=gint(PG_INT64_MIN);
+            return e;
+        }
+    }
     e->a[0]=gbind(q,left); e->a[1]=gbind(q,right);
     return e;
 }
@@ -133,24 +144,55 @@ static GExpr *gbind(GQuery *q,Node *n)
     }
     if(IsA(n,FuncCall)){
         FuncCall *f=(FuncCall *)n;
-        gxneed(list_length(f->funcname)==1 && IsA(linitial(f->funcname),String),"invalid function");
+        bool qualified=list_length(f->funcname)==2;
+        gxneed((qualified || list_length(f->funcname)==1) && IsA(linitial(f->funcname),String) &&
+               IsA(llast(f->funcname),String),"invalid function");
         e=gargs(q,X_CALL,f->args);
         e->name=pstrdup(strVal(linitial(f->funcname)));
         for(char *x=e->name;*x;x++) *x=pg_ascii_tolower((unsigned char)*x);
+        if(qualified && gt_kind(e->name) && !f->agg_star && !f->agg_distinct){
+            char *suffix=pstrdup(strVal(llast(f->funcname)));
+            for(char *x=suffix;*x;x++) *x=pg_ascii_tolower((unsigned char)*x);
+            if((e->n<=1 && (gxstr(suffix,"statement") || gxstr(suffix,"transaction") || gxstr(suffix,"realtime"))) ||
+               (gxstr(e->name,"datetime") && ((gxstr(suffix,"fromepoch") && e->n==2) ||
+                                               (gxstr(suffix,"fromepochmillis") && e->n==1)))){
+                e->elem=gt_kind(e->name);e->name=suffix;
+                return e;
+            }
+        }
+        if(qualified && gxstr(e->name,"duration")){
+            char *part=pstrdup(strVal(llast(f->funcname)));
+            for(char *x=part;*x;x++) *x=pg_ascii_tolower((unsigned char)*x);
+            gxneed(e->n==2 && !f->agg_star && !f->agg_distinct &&
+                   (gxstr(part,"between") || gxstr(part,"inmonths") ||
+                    gxstr(part,"indays") || gxstr(part,"inseconds")),"invalid duration function");
+            e->name=part;
+            return e;
+        }
+        if(qualified){
+            gxneed(!pg_strcasecmp(strVal(llast(f->funcname)),"truncate") &&
+                   gt_kind(e->name) && (e->n==2 || e->n==3) && !f->agg_distinct && !f->agg_star,
+                   "unsupported qualified function");
+            e->elem=gt_kind(e->name);
+            e->name="truncate";
+            return e;
+        }
         e->distinct=f->agg_distinct; e->star=f->agg_star;
         {
             static const char *const functions[]={
                 "count","collect","min","max","sum","avg","type","head","size","nodes","relationships",
                 "length","startnode","endnode","tointeger","tofloat","floor","datetime","coalesce",
                 "range","last","tail","reverse","toboolean","tostring","toupper","tolower","trim",
-                "abs","ceil","round","sqrt","sign","id","properties","keys","labels"
+                "abs","ceil","round","sqrt","sign","id","properties","keys","labels",
+                "date","time","localtime","localdatetime","rand","substring","split","duration"
             };
             unsigned j=0;
             while(j<lengthof(functions) && !gxstr(functions[j],e->name)) j++;
             gxneed(j<lengthof(functions),"unsupported function %s",e->name);
             gxneed(!e->distinct || (j<6 && !e->star),"invalid DISTINCT");
             gxneed(e->star?(j==0 && !e->n):(gxstr(e->name,"coalesce")?e->n>0:
-                   gxstr(e->name,"range")?(e->n==2 || e->n==3):e->n==1),
+                   gt_kind(e->name)?e->n<=1:gxstr(e->name,"rand")?e->n==0:gxstr(e->name,"split")?e->n==2:
+                   (gxstr(e->name,"range") || gxstr(e->name,"substring"))?(e->n==2 || e->n==3):e->n==1),
                    "invalid arguments to %s",e->name);
         }
         return e;
@@ -491,7 +533,7 @@ static void gn_checkagg(GExpr *x)
 {
     for(int i=0;i<x->n;i++) gxneed(!gn_hasagg(x->a[i]),"nested aggregate");
 }
-static GExpr *gn_lift(GQuery *q,GStage *s,GExpr *x)
+static GExpr *gn_lift(GQuery *q,GStage *s,GExpr *x,Bitmapset *locals)
 {
     int agg;
     if(!x) return NULL;
@@ -506,8 +548,14 @@ static GExpr *gn_lift(GQuery *q,GStage *s,GExpr *x)
         c->slot=v->slot=gallocslot(q);
         return v;
     }
-    gxneed(x->op!=X_VAR && !x->sub,"ungrouped expression outside aggregate");
-    for(int i=0;i<x->n;i++) x->a[i]=gn_lift(q,s,x->a[i]);
+    gxneed((x->op!=X_VAR || bms_is_member(x->slot,locals)) && !x->sub,
+           "ungrouped expression outside aggregate");
+    for(int i=0;i<x->n;i++){
+        Bitmapset *nested=locals;
+        if((x->op==X_QUANT || x->op==X_COMP) && i>0)
+            nested=bms_add_member(bms_copy(locals),x->slot);
+        x->a[i]=gn_lift(q,s,x->a[i],nested);
+    }
     return x;
 }
 static bool gn_same(GExpr *a,GExpr *b)
@@ -517,7 +565,7 @@ static bool gn_same(GExpr *a,GExpr *b)
     if(a->op==X_VAR) return a->slot==b->slot;
     if(a->op==X_CONST) return a->constant.tag==b->constant.tag && !gcmp(a->constant,b->constant);
     if((a->op!=X_PROP && a->op!=X_CALL && a->op!=X_OP) ||
-       !gxstr(a->name,b->name) || a->distinct!=b->distinct || a->star!=b->star) return false;
+       a->elem!=b->elem || !gxstr(a->name,b->name) || a->distinct!=b->distinct || a->star!=b->star) return false;
     for(int i=0;i<a->n;i++) if(!gn_same(a->a[i],b->a[i])) return false;
     return true;
 }
@@ -562,6 +610,33 @@ static GStage *gbstage(GQuery *q,List *clauses,int *at)
             break;
         }else invalid("pgadj: read clauses only");
     }
+    /* Expand a star without modifying a cached syntax tree. */
+    {
+        List *expanded=NIL;
+        ListCell *lc;
+        foreach(lc,items){
+            ResTarget *t=lfirst(lc);
+            if(IsA(t->val,ColumnRef) && list_length(((ColumnRef *)t->val)->fields)==1 &&
+               IsA(linitial(((ColumnRef *)t->val)->fields),A_Star)){
+                int order[GX_SLOTS];
+                for(int i=0;i<q->ns;i++){
+                    int j=i;
+                    while(j>0 && strcmp(q->scope[order[j-1]].name,q->scope[i].name)>0){
+                        order[j]=order[j-1];j--;
+                    }
+                    order[j]=i;
+                }
+                for(int i=0;i<q->ns;i++){
+                    ResTarget *r=makeNode(ResTarget);
+                    ColumnRef *ref=makeNode(ColumnRef);
+                    ref->fields=list_make1(makeString(q->scope[order[i]].name));
+                    r->val=(Node *)ref;
+                    expanded=lappend(expanded,r);
+                }
+            }else expanded=lappend(expanded,t);
+        }
+        items=expanded;
+    }
     s->n=list_length(items);s->nsort=list_length(order);
     gxneed(s->n>0 && s->n<=GX_MAX && s->nsort<=GX_MAX,"invalid projection");
     s->nout=s->n;s->cols=gxnew(GColumn,GX_MAX);
@@ -584,7 +659,7 @@ static GStage *gbstage(GQuery *q,List *clauses,int *at)
     for(int i=0;i<s->nout;i++){
         GColumn *c=s->cols+i;
         if(!c->agg && gn_hasagg(c->expr)){
-            c->expr=gn_lift(q,s,c->expr);c->agg=AG_DERIVED;
+            c->expr=gn_lift(q,s,c->expr,NULL);c->agg=AG_DERIVED;
             s->aggregate=true;
         }
     }

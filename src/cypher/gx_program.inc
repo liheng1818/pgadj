@@ -19,6 +19,9 @@
 #define gxneed(c,...) do{if(!(c)) invalid("pgadj pipeline: " __VA_ARGS__);}while(0)
 #define gxnew(T,n) ((T *)palloc0(sizeof(T)*(n)))
 #define gxstr(a,b) (strcmp((a),(b))==0)
+#include "common/pg_prng.h"
+typedef struct GSpan GSpan;
+typedef struct GTemporal GTemporal;
 typedef struct GV GV;
 typedef struct GList GList;
 typedef struct GExpr GExpr;
@@ -28,10 +31,10 @@ typedef struct GRow GRow;
 typedef struct GOutput GOutput;
 typedef struct GPath GPath;
 typedef struct GGroup GGroup;
-enum {GNUL,GINT,GREAL,GBOOL,GSTR,GNODE,GREL,GLIST,GMAP,GPATH,GDATE,GDIST};
+enum {GNUL,GINT,GREAL,GBOOL,GSTR,GNODE,GREL,GLIST,GMAP,GPATH,GTEMP,GSPAN,GDIST};
 struct GV {
     int tag;
-    union { int64 i; double d; char *s; GList *l; GEdge *e; };
+    union { int64 i; double d; char *s; GList *l; GEdge *e; GTemporal *t; GSpan *span; };
 };
 struct GList {
     int n,cap,hashed,mask;
@@ -182,8 +185,12 @@ static void gappend(GList *l,GV v)
     }
     l->v[l->n++]=v;
 }
+#include "gx_temporal.inc"
+#include "gx_duration.inc"
 static GV gcopy(GV v)
 {
+    if(v.tag==GSPAN){GSpan *s=gxnew(GSpan,1);*s=*v.span;v.span=s;}
+    if(v.tag==GTEMP){GTemporal *t=gxnew(GTemporal,1);*t=*v.t;v.t=t;}
     if(v.tag==GSTR) v.s=pstrdup(v.s);
     if(v.tag==GREL){GEdge *e=gxnew(GEdge,1);*e=*v.e;v.e=e;}
     if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH){
@@ -214,8 +221,14 @@ static int gcmp(GV a,GV b)
     if(a.tag!=b.tag){
         if(gnum(a) && gnum(b))
             return a.tag==GINT?gxintfloat(a.i,b.d):-gxintfloat(b.i,a.d);
-        return a.tag-b.tag;
+        /* Cypher total order for grouping, sorting and min/max. */
+        {
+            static const int ranks[]={12,10,10,9,5,1,2,3,0,4,6,7,8};
+            return ranks[a.tag]-ranks[b.tag];
+        }
     }
+    if(a.tag==GSPAN) return gs_cmp(a.span,b.span);
+    if(a.tag==GTEMP) return gt_cmp(a.t,b.t);
     if(a.tag==GSTR) return strcmp(a.s,b.s);
     if(a.tag==GREAL){
         if(isnan(a.d) || isnan(b.d)) return (int)isnan(a.d)-(int)isnan(b.d);
@@ -234,6 +247,8 @@ static int gcmp(GV a,GV b)
 }
 static uint32 ghash(GV v)
 {
+    if(v.tag==GSPAN) return hash_combine(v.span->months,hash_bytes_uint32((uint32)v.span->sec));
+    if(v.tag==GTEMP) return hash_combine(v.t->jd,hash_bytes_uint32((uint32)v.t->ns));
     if(v.tag==GSTR) return hash_bytes((unsigned char *)v.s,strlen(v.s));
     if(v.tag==GREL) return hash_bytes_uint32((uint32)v.e->id);
     if(v.tag==GLIST || v.tag==GMAP || v.tag==GPATH){

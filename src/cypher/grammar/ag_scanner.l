@@ -362,6 +362,15 @@ ag_token token;
     /* ignore */
 }
 
+0[oO][0-7]+ {
+    update_location();
+    /* Reuse the checked legacy octal parser, preserving original offsets. */
+    yytext[1] = '0';
+    integer_literal_to_token(yytext + 1, &token, &yyextra);
+    token.location = get_location();
+    return token;
+}
+
 {digitseq} |
 {hexint} {
     update_location();

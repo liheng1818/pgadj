@@ -67,6 +67,8 @@ static void gx_json(StringInfo out,GV v)
         case GBOOL:appendStringInfoString(out,v.i?"true":"false");break;
         case GINT:appendStringInfo(out,INT64_FORMAT,v.i);break;
         case GREAL:gxneed(isfinite(v.d),"non-finite JSON number");appendStringInfo(out,"%.17g",v.d);break;
+        case GSPAN:escape_json(out,gs_format(v.span));break;
+        case GTEMP:escape_json(out,gt_format(v.t));break;
         case GSTR:escape_json(out,v.s);break;
         case GMAP:
             appendStringInfoChar(out,'{');

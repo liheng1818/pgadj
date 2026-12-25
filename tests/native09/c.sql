@@ -1,5 +1,5 @@
-SELECT pg_temp.expect(i=7 AND amt=2.25 AND flag AND missing IS NULL
-  AND a=ARRAY[3,4] AND x='{"a":[true,null,{"key":"中文"}]}'::jsonb,
+SELECT pg_temp.expect(count(*)=1 AND bool_and((i=7 AND amt=2.25 AND flag AND missing IS NULL
+  AND a=ARRAY[3,4] AND x='{"a":[true,null,{"key":"中文"}]}'::jsonb) IS TRUE),
   'typed results and nested parameters')
 FROM pgadj.cypher('demo', $$RETURN $i, $amount, $ok, $n, $list, $map$$,
   '{"i":7,"amount":2.25,"ok":true,"n":null,"list":[3,4],"map":{"a":[true,null,{"key":"中文"}]}}')

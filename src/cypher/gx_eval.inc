@@ -38,15 +38,13 @@ static GV gprop(GQuery *q,GV v,char *key)
         for(int i=0;i<v.l->n;i++) if(gxstr(key,v.l->names[i])) return v.l->v[i];
         return gnull();
     }
-    if(v.tag==GDATE){
-        int y,m,d;
-        int64 day=v.i/86400000-(v.i%86400000<0);
-        gxneed(day>=-UNIX_EPOCH_JDATE && day<INT_MAX-UNIX_EPOCH_JDATE,"datetime out of range");
-        j2date((int)day+UNIX_EPOCH_JDATE,&y,&m,&d);
-        if(gxstr(key,"month")) return gint(m);
-        if(gxstr(key,"day")) return gint(d);
-        if(gxstr(key,"year")) return gint(y);
+    if(v.tag==GSPAN){
+        if(gxstr(key,"months")) return gint(v.span->months);
+        if(gxstr(key,"days")) return gint(v.span->days);
+        if(gxstr(key,"seconds")) return gint(v.span->sec);
+        if(gxstr(key,"nanosecondsOfSecond")) return gint(v.span->nano);
     }
+    if(v.tag==GTEMP) return gt_prop(v.t,key);
     if(v.tag==GREL){
         for(int i=0;i<q->ntypes;i++){
             GType *t=q->types+i;
@@ -116,6 +114,8 @@ static GV gequal(GV a,GV b)
 static GV gstring_value(GV x)
 {
     switch(x.tag){
+        case GSPAN:return gtext(gs_format(x.span));
+        case GTEMP:return gtext(gt_format(x.t));
         case GSTR:case GNUL:return x;
         case GBOOL:return gtext(x.i?"true":"false");
         case GINT:return gtext(psprintf(INT64_FORMAT,x.i));
@@ -217,6 +217,56 @@ static GV gcall(GQuery *q,GExpr *e)
 {
     char *fn=e->name;
     GV v;
+    int kind=gt_kind(fn);
+    if(gxstr(fn,"duration")) return gs_build(geval(q,e->a[0]));
+    if(gxstr(fn,"between") || gxstr(fn,"inmonths") || gxstr(fn,"indays") || gxstr(fn,"inseconds")){
+        GV left=geval(q,e->a[0]),right=geval(q,e->a[1]);
+        return gs_between(fn,left,right);
+    }
+    if(gxstr(fn,"rand")) return greal(pg_prng_double(&pg_global_prng_state));
+    if(gxstr(fn,"fromepoch") || gxstr(fn,"fromepochmillis")){
+        GV epoch=geval(q,e->a[0]),frac=e->n==2?geval(q,e->a[1]):gint(0);
+        if(!epoch.tag || !frac.tag) return gnull();
+        gxneed(epoch.tag==GINT && frac.tag==GINT && frac.i>=0 && frac.i<GT_SEC,"invalid epoch");
+        if(e->n==1) return gt_epoch(epoch.i/1000,(epoch.i%1000)*1000000);
+        return gt_epoch(epoch.i,frac.i);
+    }
+    if((kind && !e->n) || gxstr(fn,"transaction") || gxstr(fn,"statement") || gxstr(fn,"realtime")){
+        GV zone=e->n?geval(q,e->a[0]):gtext("Z");
+        if(!zone.tag) return gnull();
+        gxneed(zone.tag==GSTR,"expected timezone");
+        return gt_now(kind?kind:e->elem,fn,zone.s);
+    }
+    if(kind) return gt_new(kind,geval(q,e->a[0]),NULL,gnull());
+    if(gxstr(fn,"truncate")){
+        GV unit=geval(q,e->a[0]),input=geval(q,e->a[1]);
+        GV extra=e->n==3?geval(q,e->a[2]):gnull();
+        if(!unit.tag || !input.tag || (e->n==3 && !extra.tag)) return gnull();
+        gxneed(unit.tag==GSTR,"expected truncation unit");
+        return gt_new(e->elem,input,unit.s,extra);
+    }
+    if(gxstr(fn,"split") || gxstr(fn,"substring")){
+        GV textval=geval(q,e->a[0]),arg=geval(q,e->a[1]);
+        GV len=e->n==3?geval(q,e->a[2]):gnull();
+        if(!textval.tag || !arg.tag || (e->n==3 && !len.tag)) return gnull();
+        gxneed(textval.tag==GSTR,"expected string");
+        if(gxstr(fn,"split")){
+            char *s=textval.s,*next;
+            GV list=glist(GLIST,4);
+            gxneed(arg.tag==GSTR && *arg.s,"expected a non-empty delimiter");
+            while((next=strstr(s,arg.s))!=NULL){
+                gappend(list.l,gtext(pnstrdup(s,next-s)));
+                s=next+strlen(arg.s);
+            }
+            gappend(list.l,gtext(pstrdup(s)));
+            return list;
+        }
+        gxneed(arg.tag==GINT && arg.i>=0 && arg.i<PG_INT32_MAX &&
+               (!len.tag || (len.tag==GINT && len.i>=0 && len.i<=PG_INT32_MAX)),"invalid substring bounds");
+        return gtext(TextDatumGetCString(len.tag?
+             DirectFunctionCall3(text_substr,CStringGetTextDatum(textval.s),Int32GetDatum(arg.i+1),Int32GetDatum(len.i)):
+             DirectFunctionCall2(text_substr_no_len,CStringGetTextDatum(textval.s),Int32GetDatum(arg.i+1))));
+    }
     if(gxstr(fn,"coalesce")){
         for(int j=0;j<e->n;j++){
             v=geval(q,e->a[j]);
@@ -301,13 +351,6 @@ static GV gcall(GQuery *q,GExpr *e)
         return greal(gdbl(v));
     }
     if(gxstr(fn,"floor")) return greal(floor(gdbl(v)));
-    if(gxstr(fn,"datetime")){
-        bool present=false;
-        if(v.tag==GMAP) for(int i=0;i<v.l->n;i++) if(gxstr(v.l->names[i],"epochMillis")) present=true;
-        gxneed(present,"datetime currently requires epochMillis");
-        v=gprop(q,v,"epochMillis");if(!v.tag) return v;
-        gxneed(v.tag==GINT,"expected epochMillis");v.tag=GDATE;return v;
-    }
     if(v.tag==GLIST && gxstr(fn,"last")) return v.l->n?v.l->v[v.l->n-1]:gnull();
     if(v.tag==GLIST && (gxstr(fn,"tail") || gxstr(fn,"reverse"))){
         GV result=glist(GLIST,v.l->n);

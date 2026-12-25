@@ -16,6 +16,16 @@ static Datum gout(GQuery *q,GV v,Oid type,bool *null)
         gxneed(type==expected,"expected pgadj.%s result",name);
         d=lookup_rowtype_tupdesc(type,-1);
         gxneed(d->natts==(v.tag==GNODE?3:v.tag==GREL?5:2),"graph type layout mismatch");
+        /* Composite DDL can change a type's layout without changing its OID. */
+        if(v.tag!=GPATH){
+            static const Oid vertex_types[]={INT8OID,TEXTARRAYOID,JSONBOID};
+            static const Oid rel_types[]={INT8OID,INT8OID,INT8OID,TEXTOID,JSONBOID};
+            const Oid *types=v.tag==GNODE?vertex_types:rel_types;
+            for(int i=0;i<d->natts;i++){
+                Form_pg_attribute a=TupleDescAttr(d,i);
+                gxneed(!a->attisdropped && a->atttypid==types[i],"graph type layout mismatch");
+            }
+        }
         if(v.tag==GNODE){
             attrs[0]=Int64GetDatum(v.i);
             attrs[1]=gout(q,ge_labels(q,v),TEXTARRAYOID,&zs[1]);
@@ -33,6 +43,24 @@ static Datum gout(GQuery *q,GV v,Oid type,bool *null)
         tuple=heap_form_tuple(d,attrs,zs);
         ReleaseTupleDesc(d);
         return HeapTupleGetDatum(tuple);
+    }
+    if(v.tag==GSPAN && type==TEXTOID) return CStringGetTextDatum(gs_format(v.span));
+    if(v.tag==GTEMP){
+        GTemporal *t=v.t;
+        if(type==TEXTOID) return CStringGetTextDatum(gt_format(t));
+        if(type==JSONBOID) return gx_jsonb(v);
+        gxneed(t->jd>=0 && t->jd<DATE_END_JULIAN,"date is outside PostgreSQL range");
+        if(type==DATEOID && t->kind==GT_DATE) return DateADTGetDatum(t->jd-POSTGRES_EPOCH_JDATE);
+        if(type==TIMEOID && t->kind==GT_LOCALTIME) return TimeADTGetDatum(t->ns/1000);
+        gxneed(t->jd<TIMESTAMP_END_JULIAN,"timestamp is outside PostgreSQL range");
+        if((type==TIMESTAMPOID && t->kind==GT_LOCALDT) ||
+           (type==TIMESTAMPTZOID && t->kind==GT_DT))
+        {
+            Timestamp ts=(t->jd-POSTGRES_EPOCH_JDATE)*USECS_PER_DAY+
+                         t->ns/1000-t->offset*USECS_PER_SEC;
+            gxneed(IS_VALID_TIMESTAMP(ts),"timestamp is outside PostgreSQL range");
+            return TimestampGetDatum(ts);
+        }
     }
     if(type==JSONBOID) return gx_jsonb(v);
     if(type==INT4OID && v.tag==GINT)

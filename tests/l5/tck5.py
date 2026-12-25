@@ -35,6 +35,15 @@ def scenario(s,k,counts,rows,sizes):
     c.execute("select (select count(*) from v),(select count(*) from e),(select count(created) from e)")
     assert c.fetchone()==sizes
     c.execute("rollback")
+    # Exercise the same original statements through the unified record API.
+    c.execute("begin")
+    for q in sql:
+        c.execute("select * from pgadj.cypher('g',%s) as t(value jsonb)",(q,))
+        actual=[list(row) for row in c.fetchall()]
+    assert actual==rows,(s,k,actual)
+    c.execute("select (select count(*) from v),(select count(*) from e),(select count(created) from e)")
+    assert c.fetchone()==sizes
+    c.execute("rollback")
     print('PASS',s,k,r,sizes)
 scenario('Create1',3,(1,0,0,0,0),[],(1,0,0))
 scenario('Create1',4,(2,0,0,0,0),[],(2,0,0))
