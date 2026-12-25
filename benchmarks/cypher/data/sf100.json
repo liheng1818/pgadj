@@ -1,0 +1,364 @@
+{
+  "sf": 100,
+  "version": 2,
+  "files": [
+    {
+      "name": "bi-sf100-composite-merged-fk.tar.zst",
+      "size": 22273326595,
+      "sha256": "946a5aa4a3b380382c93e3129cff05d3930e7137ebbcd06702a6cf6c3f7b0da7",
+      "source": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf100-composite-merged-fk.tar.zst",
+      "etag": "2585491d8d134a0281852389f0914226-2656",
+      "parts": [
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part000",
+          "size": 335544320,
+          "sha256": "658206b1b768da9b1c0b9f32d965a10cdd58d8b8e5ea3b848722bae56e226846"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part001",
+          "size": 335544320,
+          "sha256": "9bd3be844129ceb5a348f826507fe81ffddf8c23104c765915b025dd60ef136c"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part002",
+          "size": 335544320,
+          "sha256": "527e70f2d54a61c56ae4b779729e7462daefc85b080ba53f1e795b87021c0e8c"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part003",
+          "size": 335544320,
+          "sha256": "3773909a637d90370310f092d7e2a5205a75dc8823bc5b922fcfb176f876ea3b"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part004",
+          "size": 335544320,
+          "sha256": "f3d0088dee4d0c2f8aa9f075717b8b807ebc8171f283a5ad36e68d8ba75d7d89"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part005",
+          "size": 335544320,
+          "sha256": "7dac7bb91f93a37bfa41d21bba24bf515126802fbe4fb85742b444acd82c3031"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part006",
+          "size": 335544320,
+          "sha256": "f5286d6b6a30dfc6cda928407db0a3dd68b7cd23f56b45f4101fd40abbb00f5a"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part007",
+          "size": 335544320,
+          "sha256": "28296f4f278d1f26937b9905023c77b195acaf2948f164f707288415ae4a0026"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part008",
+          "size": 335544320,
+          "sha256": "5ecc623c79a8b565273b6a7088816c8e2f3429d98732260c56fcb30bcf8f3634"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part009",
+          "size": 335544320,
+          "sha256": "e5b6b912e071eabae4f7e704b582528aee6366c9e1b3e443babc0e7278ac216f"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part010",
+          "size": 335544320,
+          "sha256": "f434fa8fcb0ebf44c6e1feef08112de42a976092d9fb64ba5b17212fc07f3aba"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part011",
+          "size": 335544320,
+          "sha256": "86ae9a7c9e779e2c5d19f2c56a4de3d3d3460c031172d33e8e965249dd0f3656"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part012",
+          "size": 335544320,
+          "sha256": "01f934e80eb1d7f0173d9323b24508c5187bef5dbd6ba758d6e02ba11bc898b9"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part013",
+          "size": 335544320,
+          "sha256": "5928404f376e9678baed43a2a3e91adc07e4bfbb1537090d2a1316def0579919"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part014",
+          "size": 335544320,
+          "sha256": "cd7dc8488ed4f184b29edcd0168d570929bcda21ff0be58deaaddfdc313e1a9a"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part015",
+          "size": 335544320,
+          "sha256": "c8b93e1a3993a3f93c5c339533031082a3bc6278c9b4c1dab60709a9844bb398"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part016",
+          "size": 335544320,
+          "sha256": "9d45cfd32c87c932279867a6f671497c48c3e1553fdee81bc283747b4fcdd753"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part017",
+          "size": 335544320,
+          "sha256": "515141675683a35eb43fff9063f4a313977a938ea1a7dbc31256117acb47706b"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part018",
+          "size": 335544320,
+          "sha256": "84edbe371b384d3f11cff3d215d0d0eaa325c1b5af697406112026409bb74ec1"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part019",
+          "size": 335544320,
+          "sha256": "fa8a0dc90c66763bc72e8cba69b8e1f4998663378b74470329a947b4e3d27848"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part020",
+          "size": 335544320,
+          "sha256": "0f0a7ba4030536e8a7a20194f47d628d12dc77d518214587156702b1f4bdd3b4"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part021",
+          "size": 335544320,
+          "sha256": "3bfc3520538656f19a7a491ac1cb3b0a6e1fbb89252a03b9ae370278c68eb065"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part022",
+          "size": 335544320,
+          "sha256": "80a0f16f73880742c16e733d88493bf2c03fdb194d2258fdb00dbe8122fde685"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part023",
+          "size": 335544320,
+          "sha256": "3fe0d8de8f683dd0c598e3b73f74193b6e6ceec6c38be25def330ff38c0b8c03"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part024",
+          "size": 335544320,
+          "sha256": "8e854b2ae9bf4a044e8e65d0db86ae7fca1a7a0e280e191ca3d1ce3d94332865"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part025",
+          "size": 335544320,
+          "sha256": "208c67558b8f5118c44c811ef22313cb6fa0e6df5e8dc7c5a9c0bea1fe13fb13"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part026",
+          "size": 335544320,
+          "sha256": "497b7bfe2ed5be53cb47b658f7a3858987d15c7607c0edb40012cd5f4b6b146d"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part027",
+          "size": 335544320,
+          "sha256": "193dbfde65a02a50d5ba08699f2befb461a36f75901a5fe55f10f33c17dcb7d7"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part028",
+          "size": 335544320,
+          "sha256": "0af1165a7b164d2f40de3a36e54b43cb72dbd4ec368b1d91cff3c5d4629f8dfa"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part029",
+          "size": 335544320,
+          "sha256": "49f4ea94903413c8c32aa52c648b6e4946171a1f9eb1bcf40b7f6e4233f833de"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part030",
+          "size": 335544320,
+          "sha256": "f3e182241aa9d406173b6b7f48d9c1eb2b8fe91a79a1f460d7d8f23e059f84a6"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part031",
+          "size": 335544320,
+          "sha256": "e78caf02e027ceffbd45aeed34bda8c84aacf13e5ca77bd296b20b31e3eadec6"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part032",
+          "size": 335544320,
+          "sha256": "7fd51172bf1825117cb5b6572cce1deeac0966bf682ef33c8d15136ba335ce10"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part033",
+          "size": 335544320,
+          "sha256": "95ea494e3b5f369dab4ece71e9b4cc610223f03f68ea9d4409f28038c0ed56d2"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part034",
+          "size": 335544320,
+          "sha256": "33a4adb15e23528c1eef1c876dcdce83b3b08dddde618eda34d7c33e92e33252"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part035",
+          "size": 335544320,
+          "sha256": "efad0b9a68103b3299e6fb2f863d2c4e59235bb9e0d06c8187aaf36220d45500"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part036",
+          "size": 335544320,
+          "sha256": "1c6b38197e8a7dd32f312c443f620cb221a73b627652efe8787cf7aad9166c98"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part037",
+          "size": 335544320,
+          "sha256": "dfe5dcc7b36dbed4f720833ea4fdc9bfcb9ce69169a747b0bcd9c6fe167803c1"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part038",
+          "size": 335544320,
+          "sha256": "a1f3883ef5c6cecc34b0a12f0231dea56934d2f6634d49046dffb0f177a83c2e"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part039",
+          "size": 335544320,
+          "sha256": "5a6bcd133421d94daa593c29f7cc0f140eca753aec345c7d6a155ad40feabb95"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part040",
+          "size": 335544320,
+          "sha256": "371a90d2c3ac94f08aeae6fe8d72adb5da97ffd96e25185fcdbe295503a1cc1e"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part041",
+          "size": 335544320,
+          "sha256": "01240707aa0488c2d4038dffecb0f20efb3dfea3b8268728d76b7cf355002c5d"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part042",
+          "size": 335544320,
+          "sha256": "008d25018a024a2e3855be619c2b8522fcfc3740c5a85adb794aec54813e6626"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part043",
+          "size": 335544320,
+          "sha256": "a394cfef4dff420754b11293146cd66a9c3ff0ee8d7c4f9ec5f47464cdf824cf"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part044",
+          "size": 335544320,
+          "sha256": "f28ac5a3f0578ef1f13f1bb475cbff4dcd4608dab2ce7615d77b57205267d4c0"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part045",
+          "size": 335544320,
+          "sha256": "632f6bc6d9219ed0833a22c8d6fda5340d0605c4ddfab4a1e7dc6de3386f96c2"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part046",
+          "size": 335544320,
+          "sha256": "1c76ce968925ade021528832fb5e4368d47271d0c42b0706e992518f2f007cd1"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part047",
+          "size": 335544320,
+          "sha256": "91edc0b1708c48952004857fede2d82fbd88d714c9c9f6d61849822e682f3326"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part048",
+          "size": 335544320,
+          "sha256": "c0a57fddcb2bf31efa2ba27a16d80e0bb7060ca6cd4e52469f5ec9e6e578d85d"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part049",
+          "size": 335544320,
+          "sha256": "a93c2a13eb4ffa346c8c1b2e0941b0f4d68ea6af5c6bc9a5ce409506da24e318"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part050",
+          "size": 335544320,
+          "sha256": "53a2f3f437a6b4212d4571df7518a49df80a288cff9b3703e09bf675840b7bb2"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part051",
+          "size": 335544320,
+          "sha256": "f739223bd8578bf13ad924713b59d392509130a22e2817cb581c70c88904bb1f"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part052",
+          "size": 335544320,
+          "sha256": "589c8e2e96025968b85df0e9007f6611faa9382f6e8a3ac5826a63e3b99480a6"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part053",
+          "size": 335544320,
+          "sha256": "404d805c8357709c05a197e2ab220481d39eb060efccbf754167522293000bba"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part054",
+          "size": 335544320,
+          "sha256": "ef145745aeef2b525feef6ad658bba0637aa4ec6fa05e6784c83bfc15924adf6"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part055",
+          "size": 335544320,
+          "sha256": "6f6a6a9dff650edc93fa493bf07b70133a2f3ea35351b46c5d32f0d6b9491ec4"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part056",
+          "size": 335544320,
+          "sha256": "5557fd34bcefa2a7770fa29186a195fbd902ac11cd4b87a6d7bcd08c24a8b9ea"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part057",
+          "size": 335544320,
+          "sha256": "2afc1bdef1f7702cfeced061fb49c1699bbc56aee78c2d63f7beee8df07514db"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part058",
+          "size": 335544320,
+          "sha256": "cf2acae4006834b23957dca7b15536a75a12e2f80cf14472086533063e52eae5"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part059",
+          "size": 335544320,
+          "sha256": "84b483068722ae21cbd8cfee048056e54fb7316aff08510ea6de8bca12c152d4"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part060",
+          "size": 335544320,
+          "sha256": "4ed365b46650f0efae3decb37cb01fa03e9c3a41686cccbfcac45ecfc09a79ee"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part061",
+          "size": 335544320,
+          "sha256": "8b0daa11b26da49bf26effc03d0d2ce94c3f138640389b4a0a5d39724c4311b3"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part062",
+          "size": 335544320,
+          "sha256": "a9da8063942e5b560f1855f0e56a5eee05dd2e2a2c470e9415e44da3dc051398"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part063",
+          "size": 335544320,
+          "sha256": "a29e6bb40956b06dc56cb4f8264bd2f8c7de9c516021a435aeae5582557b3542"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part064",
+          "size": 335544320,
+          "sha256": "aa0f389f8ab6d0d1196e4eaec89be73e74c38eed81f1932ecd1fd12142a33eea"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part065",
+          "size": 335544320,
+          "sha256": "61f2a007a34000b7963c0b41d70b9b3d148db6641e0056d56d5f58419ea6e99e"
+        },
+        {
+          "name": "bi-sf100-composite-merged-fk.tar.zst.part066",
+          "size": 127401475,
+          "sha256": "918774ffb9f3efa3709350dc2929da81d540f88b0c2cbe8f22f8a078bcd71256"
+        }
+      ]
+    },
+    {
+      "name": "factors-sf100.tar.zst",
+      "size": 269306943,
+      "sha256": "c91adeaf5ec8d062bd0c38ec828fb57cc374aac8c8be4c5cf81a9f28846da338",
+      "source": "https://datasets.ldbcouncil.org/bi-pre-audit/factors/factors-sf100.tar.zst",
+      "etag": "23019b9682f34eeb995549ab27954c2a-33",
+      "parts": [
+        {
+          "name": "factors-sf100.tar.zst",
+          "size": 269306943,
+          "sha256": "c91adeaf5ec8d062bd0c38ec828fb57cc374aac8c8be4c5cf81a9f28846da338"
+        }
+      ]
+    }
+  ]
+}

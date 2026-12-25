@@ -1,0 +1,12 @@
+9b47fbae444feaac4b7e04f0ea294569e4bc282bc69d8c2ce2ac3f23577281e2 org/hdrhistogram/HdrHistogram/2.1.12/HdrHistogram-2.1.12.jar
+ed6a1596a0d27d9805aa2cfffe9114164f4bb67d4de9c4792890b02ac870d929 org/agrona/agrona/1.16.0/agrona-1.16.0.jar
+bc8bb01fc0fad250385706e20f927ddcff6173f6339b387dc879237752567ac6 commons-cli/commons-cli/1.5.0/commons-cli-1.5.0.jar
+1df8b9430b5c8ed143d7815e403e33ef5371b2400aadbe9bda0883762e0846d1 org/apache/commons/commons-collections4/4.4/commons-collections4-4.4.jar
+1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308 org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar
+e2341d809501ce71ab01ad9c228737a9fd6bf46eb6e607f63c2329023e8af300 com/lmax/disruptor/3.3.2/disruptor-3.3.2.jar
+9b24d9866b94b9e0da4f50eb536b83db3401ddeb5a351fb23c47653ce0dfa502 org/duckdb/duckdb_jdbc/0.10.2/duckdb_jdbc-0.10.2.jar
+a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar
+a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab com/google/guava/guava/31.1-jre/guava-31.1-jre.jar
+1d31696445697720527091754369082a6651bd49781b6005deb94e56753406f9 log4j/log4j/1.2.17/log4j-1.2.17.jar
+157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460 org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar
+a7279ca9e8b52ddfd97763411d87f497196e97b44b9e7d9e03428ccaf2f3f358 com/github/chrisvest/stormpot/3.1/stormpot-3.1.jar

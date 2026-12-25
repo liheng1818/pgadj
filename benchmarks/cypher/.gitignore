@@ -1,0 +1,6 @@
+.cache/
+.venv/
+__pycache__/
+.ruff_cache/
+bench-work/
+ldbc-v2/

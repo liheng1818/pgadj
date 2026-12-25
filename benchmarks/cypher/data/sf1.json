@@ -1,0 +1,48 @@
+{
+  "sf": 1,
+  "version": 2,
+  "files": [
+    {
+      "name": "bi-sf1-composite-merged-fk.tar.zst",
+      "size": 216780094,
+      "sha256": "a72938e244e6aa9d99632fcd5065e50c669ecf4d00f60bd162b266df4a7aba13",
+      "source": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-merged-fk.tar.zst",
+      "etag": "156cb1992bac4c9cbabf57aa47752b2e-26",
+      "parts": [
+        {
+          "name": "bi-sf1-composite-merged-fk.tar.zst",
+          "size": 216780094,
+          "sha256": "a72938e244e6aa9d99632fcd5065e50c669ecf4d00f60bd162b266df4a7aba13"
+        }
+      ]
+    },
+    {
+      "name": "bi-sf1-raw.tar.zst",
+      "size": 158791738,
+      "sha256": "77664b2a221fb10aa60da9db99b1f8dd1064a5c89ec447c109ec352585bebfa9",
+      "source": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-raw.tar.zst",
+      "etag": "c976d6c72efa4887945992f733ba5d41-19",
+      "parts": [
+        {
+          "name": "bi-sf1-raw.tar.zst",
+          "size": 158791738,
+          "sha256": "77664b2a221fb10aa60da9db99b1f8dd1064a5c89ec447c109ec352585bebfa9"
+        }
+      ]
+    },
+    {
+      "name": "factors-sf1.tar.zst",
+      "size": 9150532,
+      "sha256": "e46d0d0c4efdc2e10d23db1727f424970b9dc14b91741390022bf893671d8174",
+      "source": "https://datasets.ldbcouncil.org/bi-pre-audit/factors/factors-sf1.tar.zst",
+      "etag": "4cb110b810b140d6b625c2573dbffb16-2",
+      "parts": [
+        {
+          "name": "factors-sf1.tar.zst",
+          "size": 9150532,
+          "sha256": "e46d0d0c4efdc2e10d23db1727f424970b9dc14b91741390022bf893671d8174"
+        }
+      ]
+    }
+  ]
+}
