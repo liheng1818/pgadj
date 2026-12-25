@@ -1,0 +1,364 @@
+{
+  "focus": {
+    "H": {
+      "mean_ms": 14.754431066666665,
+      "other_ms": 43.711950933333334,
+      "delta": -66.24623071807255,
+      "wins": 3,
+      "params": 15
+    },
+    "Block": {
+      "mean_ms": 14.754431066666665,
+      "other_ms": 37.73679153333333,
+      "delta": -60.901734177284496,
+      "wins": 3,
+      "params": 15
+    },
+    "recheck": {
+      "mean_ms": 15.9074998,
+      "other_ms": 52.5785418,
+      "delta": -69.74526250554936,
+      "wins": 3,
+      "params": 15
+    }
+  },
+  "G1-5": {
+    "H": {
+      "mean_ms": 5.81050952,
+      "other_ms": 5.70932756,
+      "delta": 1.772222016282421,
+      "wins": 2,
+      "params": 11
+    },
+    "Block": {
+      "mean_ms": 5.81050952,
+      "other_ms": 17.45752928,
+      "delta": -66.7163123326006,
+      "wins": 5,
+      "params": 25
+    },
+    "recheck": {
+      "mean_ms": 6.00393294,
+      "other_ms": 6.27175398,
+      "delta": -4.270273369364519,
+      "wins": 4,
+      "params": 15
+    }
+  },
+  "graph12": {
+    "H": {
+      "mean_ms": 2.7704017833333334,
+      "other_ms": 2.6696594333333334,
+      "delta": 3.773603057458641,
+      "wins": 3,
+      "params": 17
+    },
+    "Block": {
+      "mean_ms": 2.7704017833333334,
+      "other_ms": 10.660519283333333,
+      "delta": -74.01250624193719,
+      "wins": 12,
+      "params": 60
+    },
+    "recheck": {
+      "mean_ms": 2.8454510166666664,
+      "other_ms": 2.9627800416666665,
+      "delta": -3.9600990741789355,
+      "wins": 7,
+      "params": 34
+    }
+  },
+  "read21": {
+    "H": {
+      "mean_ms": 28.77857338095238,
+      "other_ms": 30.096945285714284,
+      "delta": -4.380417654504221,
+      "wins": 6,
+      "params": 41
+    },
+    "Block": {
+      "mean_ms": 28.77857338095238,
+      "other_ms": 499.7768279047619,
+      "delta": -94.2417151468182,
+      "wins": 21,
+      "params": 105
+    },
+    "recheck": {
+      "mean_ms": 29.567882200000003,
+      "other_ms": 35.69143426666667,
+      "delta": -17.156923481737575,
+      "wins": 16,
+      "params": 74
+    }
+  },
+  "read33": {
+    "H": {
+      "mean_ms": 19.321056436363637,
+      "other_ms": 20.123386793939392,
+      "delta": -3.9870542955393273,
+      "wins": 9,
+      "params": 58
+    },
+    "Block": {
+      "mean_ms": 19.321056436363637,
+      "other_ms": 321.91635204242425,
+      "delta": -93.99811276631968,
+      "wins": 33,
+      "params": 165
+    },
+    "recheck": {
+      "mean_ms": 19.850634496969697,
+      "other_ms": 23.79010545757576,
+      "delta": -16.559283302174567,
+      "wins": 23,
+      "params": 108
+    }
+  },
+  "write16": {
+    "H": {
+      "mean_ms": 4.211728125,
+      "other_ms": 3.7535918125,
+      "delta": 12.205277914725299,
+      "wins": 5,
+      "params": 5
+    },
+    "Block": {
+      "mean_ms": 4.211728125,
+      "other_ms": 5.8803128749999996,
+      "delta": -28.375781790352438,
+      "wins": 15,
+      "params": 15
+    }
+  },
+  "autocommit": {
+    "G1": [
+      4.903288,
+      5.133527,
+      166.781295
+    ],
+    "H1": [
+      4.653593,
+      4.293437,
+      170.651657
+    ],
+    "I1": [
+      4.238525,
+      4.244835,
+      145.313438
+    ],
+    "I2": [
+      4.362868,
+      5.142764,
+      140.963089
+    ],
+    "H2": [
+      4.664065,
+      4.466587,
+      137.425036
+    ],
+    "G2": [
+      4.967062,
+      4.90466,
+      155.667001
+    ],
+    "G": [
+      4.9332125,
+      4.9809675,
+      160.244974
+    ],
+    "H": [
+      4.658829,
+      4.4309385,
+      152.7782365
+    ],
+    "I": [
+      4.3365905,
+      4.7533335,
+      141.833301
+    ]
+  },
+  "controls": {
+    "IC2": {
+      "off": 15.2609724,
+      "on": 15.177512
+    },
+    "IC1": {
+      "off": 21.3631332,
+      "on": 4.2137468
+    },
+    "IC11": {
+      "off": 17.9360556,
+      "on": 10.1348692
+    },
+    "IC12": {
+      "off": 93.5629506,
+      "reverse": 65.5780452,
+      "on": 27.0489292
+    }
+  },
+  "U4": {
+    "Block": [
+      5.271882,
+      4.970093
+    ],
+    "H": [
+      4.09049,
+      3.37594
+    ],
+    "I": [
+      4.227251,
+      3.525158
+    ]
+  },
+  "diag": {
+    "H": {
+      "1": {
+        "explain_client_ms": 3.1939859999999998,
+        "commit_ms": 1.158324,
+        "executor_ms": 2.685,
+        "wal_records": 66.0,
+        "wal_bytes": 15692.5,
+        "fpi": 4.0,
+        "shared_hits": 389.5,
+        "shared_reads": 2.0,
+        "heap_batches": 3.0
+      },
+      "2": {
+        "explain_client_ms": 3.925154,
+        "commit_ms": 1.5153975,
+        "executor_ms": 3.1319999999999997,
+        "wal_records": 66.0,
+        "wal_bytes": 15793.0,
+        "fpi": 4.0,
+        "shared_hits": 394.0,
+        "shared_reads": 2.0,
+        "heap_batches": 3.0
+      }
+    },
+    "I": {
+      "1": {
+        "explain_client_ms": 3.3987214999999997,
+        "commit_ms": 0.803007,
+        "executor_ms": 3.015,
+        "wal_records": 66.0,
+        "wal_bytes": 15685.0,
+        "fpi": 4.0,
+        "shared_hits": 409.0,
+        "shared_reads": 2.0,
+        "heap_batches": 3.0
+      },
+      "2": {
+        "explain_client_ms": 3.8149115,
+        "commit_ms": 1.071834,
+        "executor_ms": 3.191,
+        "wal_records": 66.0,
+        "wal_bytes": 15794.5,
+        "fpi": 4.0,
+        "shared_hits": 410.5,
+        "shared_reads": 2.0,
+        "heap_batches": 3.0
+      }
+    },
+    "I1": {
+      "1": {
+        "explain_client_ms": 3.130712,
+        "commit_ms": 0.793812,
+        "executor_ms": 2.675,
+        "wal_records": 66,
+        "wal_bytes": 15680,
+        "fpi": 4,
+        "shared_hits": 347,
+        "shared_reads": 2,
+        "heap_batches": 3
+      },
+      "2": {
+        "explain_client_ms": 3.63907,
+        "commit_ms": 1.644167,
+        "executor_ms": 2.961,
+        "wal_records": 66,
+        "wal_bytes": 15785,
+        "fpi": 4,
+        "shared_hits": 347,
+        "shared_reads": 2,
+        "heap_batches": 3
+      }
+    },
+    "H1": {
+      "1": {
+        "explain_client_ms": 3.214226,
+        "commit_ms": 0.74594,
+        "executor_ms": 2.708,
+        "wal_records": 66,
+        "wal_bytes": 15692,
+        "fpi": 4,
+        "shared_hits": 373,
+        "shared_reads": 2,
+        "heap_batches": 3
+      },
+      "2": {
+        "explain_client_ms": 4.005492,
+        "commit_ms": 2.62152,
+        "executor_ms": 3.657,
+        "wal_records": 66,
+        "wal_bytes": 15793,
+        "fpi": 4,
+        "shared_hits": 381,
+        "shared_reads": 2,
+        "heap_batches": 3
+      }
+    },
+    "H2": {
+      "1": {
+        "explain_client_ms": 3.173746,
+        "commit_ms": 1.613626,
+        "executor_ms": 2.662,
+        "wal_records": 66,
+        "wal_bytes": 15697,
+        "fpi": 4,
+        "shared_hits": 403,
+        "shared_reads": 2,
+        "heap_batches": 3
+      },
+      "2": {
+        "explain_client_ms": 3.687608,
+        "commit_ms": 1.21886,
+        "executor_ms": 2.828,
+        "wal_records": 66,
+        "wal_bytes": 15793,
+        "fpi": 4,
+        "shared_hits": 400,
+        "shared_reads": 2,
+        "heap_batches": 3
+      }
+    },
+    "I2": {
+      "1": {
+        "explain_client_ms": 3.653953,
+        "commit_ms": 0.812202,
+        "executor_ms": 3.353,
+        "wal_records": 66,
+        "wal_bytes": 15700,
+        "fpi": 4,
+        "shared_hits": 451,
+        "shared_reads": 2,
+        "heap_batches": 3
+      },
+      "2": {
+        "explain_client_ms": 4.059143,
+        "commit_ms": 0.779933,
+        "executor_ms": 3.537,
+        "wal_records": 67,
+        "wal_bytes": 15952,
+        "fpi": 4,
+        "shared_hits": 452,
+        "shared_reads": 2,
+        "heap_batches": 3
+      }
+    }
+  },
+  "cycles": {
+    "Block": 163.761604,
+    "H": 112.407571,
+    "I": 141.309052
+  }
+}

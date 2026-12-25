@@ -29,6 +29,10 @@ if [[ ${PGADJ_I_CONTROLS:-0} == 1 ]]; then
   git -C "$root" archive 0fa7e186bfef78d47d6bc563ea66424c388aee28 src include Makefile pgadj.control sql tests/build.sh |tar -xC hbase
   (cd hbase && bash tests/build.sh normal)
   hlib=$lab/hbase/build/pgadj.so
+  mkdir gbase
+  git -C "$root" archive c78d3c9386648284175cc21a0c7908a76dfdea32 src include Makefile pgadj.control sql tests/build.sh |tar -xC gbase
+  (cd gbase && bash tests/build.sh normal)
+  glib=$lab/gbase/build/pgadj.so
   source "$harness/i/recheck.sh"
 fi
 export L_EXTENSION_ROOT=$lab/base K_RECHECK_LIB=$lab/base/build/pgadj.so
@@ -66,6 +70,7 @@ cluster "$harness/bind_suite.py" write
 cluster "$root/tests/l5/bench_write.py" "$write" 10 sf1 |tee "results/$engine-write.log"
 if [[ ${PGADJ_I_CONTROLS:-0} == 1 ]]; then
   control_writes
+  control_commits
 fi
 stop_cluster
 trap - EXIT

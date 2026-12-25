@@ -175,4 +175,8 @@ if diagnostic:
     assert len(profiles)==20
     Path('results/u4-'+diagnostic+'.json').write_text(json.dumps(dict(rows=result,profiles=profiles)))
 else:
+    if os.environ.get("PGADJ_WRITE_RECHECK"):
+        label=os.environ["PGADJ_WRITE_RECHECK"]
+        assert unified and sf1 and label in ("G1","H1","I1","I2","H2","G2")
+        dest=f"results/autocommit-{label}.json"
     Path(dest).write_text(json.dumps(result,indent=1))
