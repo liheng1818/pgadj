@@ -3,8 +3,39 @@
 set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
+py=(python3)
+if [[ ${MG_PY_NO_SITE:-0} == 1 ]]; then py+=(-S); fi
+export OPENBLAS_NUM_THREADS=1
+if [[ ${1:-} == --native ]]; then
+    cd "${MGBENCH:?Set MGBENCH to the build directory}/native"
+    if [[ -x "$PWD/client" ]]; then export PATH="$PWD:$PATH"; fi
+    if [[ ${2:-} =~ ^(benchmark|compare_results|validation|graph_bench)$ && ${3:-} == --help ]]; then
+        exec "${py[@]}" -c 'import argparse,runpy,sys
+def show(parser):
+    for option in parser._actions:
+        if option.help: option.help=option.help.replace("%","%%")
+    parser.print_help()
+    sys.exit(0)
+argparse.ArgumentParser.parse_args=show
+runpy.run_path(sys.argv[1],run_name="__main__")' "$2.py"
+    fi
+    case "${2:-benchmark}" in
+        benchmark|graph_bench|validation|compare_results|zip_benchgraph|python_client)
+            exec "${py[@]}" "${2:-benchmark}.py" "${@:3}" ;;
+        benchgraph) exec bash -e ./benchgraph.sh "${@:3}" ;;
+        *) echo 'Unknown upstream tool' >&2; exit 2 ;;
+    esac
+fi
+if [[ ${1:-} == --catalog ]]; then
+    exec "${py[@]}" "${MGBENCH:?Set MGBENCH}/catalog.py" "${@:2}"
+fi
+if [[ ${1:-} == --plan-only && ${2:-} == upstream ]]; then
+    exec "${py[@]}" "${MGBENCH:?Set MGBENCH}/upstream_suite.py" --plan-only "${@:3}"
+fi
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     echo "Usage: run.sh OUTPUT_DIRECTORY|--plan-only smoke|compare [SCENARIOS...] [OPTIONS]"
+    echo "       run.sh OUTPUT_DIRECTORY|--plan-only upstream PATTERN... [OPTIONS]"
+    echo "       run.sh --catalog [PATTERN...] | --native TOOL [ARGS...]"
     exec python3 "$here/plan.py" --help
 fi
 if [[ ${1:-} == --plan-only ]]; then
@@ -21,18 +52,23 @@ export PATH="$PG_BIN:$PATH" OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$MGBENCH${PYTHONPATH:+:$PYTHONPATH}"
 py=(python3)
 if [[ ${MG_PY_NO_SITE:-0} == 1 ]]; then py+=(-S); fi
-[[ $# -ge 2 && "$2" =~ ^(smoke|compare)$ ]] || { echo 'Usage: run.sh new-output-dir smoke|compare [NR ER ...] [--scale S | --vertices N | --size tiny] [--edges M] [--threads 1,4,16] [--distribution uniform|powerlaw|zipfian|supernode]'; exit 2; }
+[[ $# -ge 2 && "$2" =~ ^(smoke|compare|upstream)$ ]] || { echo 'Usage: run.sh new-output-dir smoke|compare|upstream [NR ER ...] [--scale S | --vertices N | --size tiny] [--edges M] [--threads 1,4,16] [--distribution uniform|powerlaw|zipfian|supernode]'; exit 2; }
 plan=$("${py[@]}" - "${@:2}" <<'PY'
 import os, socket, psycopg2, neo4j
 import multiprocessing as mp, sys
 from plan import parse
 from layout import Layout
-plan = parse(sys.argv[1:])
-try:
-    Layout(plan)
-except ValueError as exc:
-    raise SystemExit(str(exc)) from exc
-print(plan.dump())
+if sys.argv[1]=='upstream':
+    import json
+    from catalog import parse as upstream
+    print(json.dumps(upstream(sys.argv[2:]),sort_keys=True))
+else:
+    plan = parse(sys.argv[1:])
+    try:
+        Layout(plan)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(plan.dump())
 root = os.environ["MGBENCH"]
 for name in ("UPSTREAM", "benchmark.py", "suite.py", "layout.py", "cases.tsv", "verify.py"):
     if not os.path.isfile(os.path.join(root, name)):
@@ -117,4 +153,6 @@ createdb lb
 taskset -c 0-2 "$D/bin/neo4j" start > neo.log 2>&1 &
 neo_start=$!
 wait "$neo_start"
-taskset -c "${CLIENT_CPUS:-3}" "${py[@]}" -u "$MGBENCH/suite.py" "${@:2}"
+suite=suite.py
+if [[ $2 == upstream ]]; then suite=upstream_suite.py; fi
+taskset -c "${CLIENT_CPUS:-3}" "${py[@]}" -u "$MGBENCH/$suite" "${@:2}"

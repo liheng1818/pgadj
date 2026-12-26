@@ -10,6 +10,8 @@
 
 [12 项 CRUD、热点写入与读取对照](benchmarks/cypher/crud/README.md)
 
+[mgbench 上游 16 套负载、168 个模板与双库校验](benchmarks/cypher/mgbench/UPSTREAM.md)
+
 [mgbench 对比 pgadj 与 Neo4j 的 15 项测试，支持自定义规模、并发和四种分布](benchmarks/cypher/mgbench/README.md)
 
 ## 默认构建
