@@ -185,6 +185,40 @@ BEGIN
 END;
 $create$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- The two-int lock namespace is disjoint from the bigint business-key
+-- locks. Split at bit 24 so both arguments fit in signed int4. In P1 there
+-- is exactly one writable sparse row per owner. Serialize its writers *before*
+-- choosing X1 or XD, with no lock upgrade and no X1 tuple lock for XD edits.
+-- Snapshot readers take neither advisory lock.
+CREATE FUNCTION pgadj_p0.lock_sparse(x bigint)
+RETURNS void AS $lock$
+BEGIN
+    IF x >> 48 <> 1 THEN RAISE EXCEPTION 'invalid sparse owner'; END IF;
+    PERFORM pg_advisory_xact_lock((x >> 24)::integer,(x & 16777215)::integer);
+END;
+$lock$ LANGUAGE plpgsql VOLATILE STRICT;
+
+-- Business-key lifetime locks first, then the complete physical write set.
+-- Never wait on a new owner lock while holding an edge row lock.
+CREATE FUNCTION pgadj_p0.lock_pair(src_key bigint, dst_key bigint)
+RETURNS bigint[] AS $pair$
+DECLARE
+    s bigint;
+    d bigint;
+BEGIN
+    PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
+    IF src_key<>dst_key THEN
+        PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
+    END IF;
+    s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
+    d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
+    IF s IS NULL OR d IS NULL THEN RETURN NULL; END IF;
+    PERFORM pgadj_p0.lock_sparse(least(s,d));
+    IF s<>d THEN PERFORM pgadj_p0.lock_sparse(greatest(s,d)); END IF;
+    RETURN ARRAY[s,d];
+END;
+$pair$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- A mutable X1 has either its inline pairs or exactly one XDRef.
 -- Within an XD size class only the XD payload changes. On migration insert
 -- the new row, switch the owner, then delete the old row in this transaction.
@@ -200,14 +234,14 @@ DECLARE
     next_image bigint[];
 BEGIN
     SELECT xdref INTO old_ref FROM pgadj_p0.x1
-        WHERE ctid=target AND flags=0 AND dense_root=0 FOR UPDATE;
+        WHERE ctid=target AND flags=0 AND dense_root=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
     before_image := pgadj_p0.frame(x);
     next_image := pgadj_p0.edit_frame(before_image,x,pgadj_p0.pack_peer(other_x,edge_type),
                                       signed_eid,removing);
     IF old_ref<>0 AND next_image[3]=before_image[3] THEN
         UPDATE pgadj_p0.xd SET payload=next_image
-            WHERE ctid=pgadj_p0.pos(old_ref) AND payload[1]=0 AND payload[2]=x
+            WHERE ctid=pgadj_p0.pos(old_ref) AND payload=before_image
             RETURNING ctid INTO actual;
         IF NOT FOUND OR actual<>pgadj_p0.pos(old_ref) THEN
             RAISE EXCEPTION 'XD moved during edit';
@@ -234,20 +268,16 @@ $edit$ LANGUAGE plpgsql VOLATILE STRICT;
 CREATE FUNCTION pgadj_p0.add_edge(src_key bigint, dst_key bigint, edge_key bigint, edge_type integer DEFAULT 1)
 RETURNS boolean AS $add$
 DECLARE
+    endpoints bigint[];
     s bigint;
     d bigint;
 BEGIN
     IF edge_key<=0 THEN RAISE EXCEPTION 'expected positive EID'; END IF;
-    PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
-    IF src_key<>dst_key THEN
-        PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
-    END IF;
-    -- Resolve both endpoints after waiting. Never trust a caller-cached TID.
-    s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
-    d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
-    IF s IS NULL OR d IS NULL THEN RETURN false; END IF;
+    endpoints := pgadj_p0.lock_pair(src_key,dst_key);
+    IF endpoints IS NULL THEN RETURN false; END IF;
+    s := endpoints[1];
+    d := endpoints[2];
     INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
-    -- Take X1 row locks in physical order, including for reciprocal edges.
     IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
     PERFORM pgadj_p0.edit_sparse(s,d,edge_key,edge_type,false);
     IF d>s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
@@ -260,17 +290,15 @@ $add$ LANGUAGE plpgsql VOLATILE STRICT;
 CREATE FUNCTION pgadj_p0.delete_edge(src_key bigint, dst_key bigint, edge_key bigint)
 RETURNS boolean AS $remove$
 DECLARE
+    endpoints bigint[];
     s bigint;
     d bigint;
     e record;
 BEGIN
-    PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
-    IF src_key<>dst_key THEN
-        PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
-    END IF;
-    s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
-    d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
-    IF s IS NULL OR d IS NULL THEN RETURN false; END IF;
+    endpoints := pgadj_p0.lock_pair(src_key,dst_key);
+    IF endpoints IS NULL THEN RETURN false; END IF;
+    s := endpoints[1];
+    d := endpoints[2];
     FOR e IN DELETE FROM pgadj_p0.edge
         WHERE eid=edge_key AND src=s AND dst=d RETURNING rel_type LOOP
         IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,e.rel_type,true); END IF;
@@ -290,6 +318,9 @@ DECLARE
     arcs bigint[];
     old_ref bigint;
     incident bigint[];
+    owners bigint[];
+    owner_ref bigint;
+    removed integer := 0;
     i integer;
     e record;
 BEGIN
@@ -297,6 +328,17 @@ BEGIN
     x := (SELECT x1ref FROM pgadj_p0.person WHERE kid=person_key);
     IF x IS NULL THEN RETURN false; END IF;
     target := pgadj_p0.pos(x);
+    -- The exclusive lifetime lock rules out new edges. Another DETACH can
+    -- still remove a shared edge or shrink our XD. Peek only to plan locks,
+    -- then discard this adjacency image and re-read the current route.
+    arcs := pgadj_p0.frame(x);
+    owners := ARRAY[x];
+    FOR i IN 1..arcs[4] LOOP
+        owners := array_append(owners,pgadj_p0.peer_ref(arcs[3+2*i]));
+    END LOOP;
+    FOR owner_ref IN SELECT DISTINCT v FROM unnest(owners) v ORDER BY v LOOP
+        PERFORM pgadj_p0.lock_sparse(owner_ref);
+    END LOOP;
     SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND dense_root=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
     arcs := pgadj_p0.frame(x);
@@ -307,13 +349,18 @@ BEGIN
     -- A competing delete of that endpoint has to resolve the same edge.
     IF detach AND arcs[4]>0 THEN
         FOR i IN 1..arcs[4] LOOP
+            IF NOT (pgadj_p0.peer_ref(arcs[3+2*i])=ANY(owners)) THEN
+                RAISE EXCEPTION 'adjacency changed during detach';
+            END IF;
             incident := array_append(incident,abs(arcs[4+2*i]));
         END LOOP;
         FOR e IN DELETE FROM pgadj_p0.edge
             WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
+            removed := removed+1;
             IF e.src<>x THEN PERFORM pgadj_p0.edit_sparse(e.src,x,e.eid,e.rel_type,true); END IF;
             IF e.dst<>x THEN PERFORM pgadj_p0.edit_sparse(e.dst,x,-e.eid,e.rel_type,true); END IF;
         END LOOP;
+        IF removed<>arcs[4] THEN RAISE EXCEPTION 'incomplete detach'; END IF;
     END IF;
     DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=old_ref AND dense_root=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;

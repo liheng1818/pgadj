@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """X1/XD integration checks. Run against a private, empty openGauss 7 P0 install."""
+import argparse
+
 from lifecycle import DB, call, create_batch, expect_error, graph, require
 
 
@@ -76,8 +78,36 @@ def shrink(db):
     print('all shrink boundaries and return to X1 PASS', flush=True)
 
 
+def hysteresis(db, cycles):
+    db.query('BEGIN')
+    try:
+        create_batch(db, 1, 64)
+        previous = 0
+        for boundary, capacity in [(6, 14), (15, 30), (31, 62), (63, 94)]:
+            for i in range(previous+1, boundary+1):
+                edge(db, i)
+            high = layout(db)
+            require(high[2:] == (capacity, boundary), 'wrong upper tier')
+            low = high[:3] + (boundary-1,)
+            for _ in range(cycles):
+                remove(db, boundary)
+                require(layout(db) == low, 'unexpected shrink near upper boundary')
+                edge(db, boundary)
+                require(layout(db) == high, 'XD moved during oscillation')
+            require(len(graph(db)[1]) == 2*boundary, 'loss during oscillation')
+            previous = boundary
+    finally:
+        db.query('ROLLBACK')
+    print(f'4 boundaries x {cycles} delete/insert cycles PASS', flush=True)
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--cycles', type=int, default=25)
+    args = parser.parse_args()
+    require(args.cycles > 0, 'cycles must be positive')
     with DB() as db:
         require(not graph(db)[0], 'use a fresh P0 database')
         growth(db)
         shrink(db)
+        hysteresis(db, args.cycles)
