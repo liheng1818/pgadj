@@ -1,0 +1,10 @@
+CREATE EXTENSION pgadj;
+LOAD 'pgadj';
+CREATE TABLE v(vid bigint PRIMARY KEY,label_id int NOT NULL,kid bigint UNIQUE);
+CREATE TABLE e(eid bigint PRIMARY KEY,src bigint NOT NULL,dst bigint NOT NULL,type_id int NOT NULL,ts bigint);
+INSERT INTO v SELECT i,1,i FROM generate_series(1,65538) i;
+INSERT INTO e VALUES(1,65537,65538,1,0);
+ANALYZE v;
+SELECT pgadj._build('lb','v'::regclass,'e'::regclass,NULL,'C32',1,'ts',NULL,'{}',70000);
+INSERT INTO pgadj.vertex_model(graph_name,label,label_ids,key_name,properties,columns_) VALUES('lb','V','{1}','kid','{kid}','{kid}');
+INSERT INTO pgadj.edge_model(graph_name,label,type_id,source_label,target_label,property_name,column_name) VALUES('lb','R',1,'V','V','ts','ts');

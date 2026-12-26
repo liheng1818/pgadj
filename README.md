@@ -8,6 +8,8 @@
 
 [结构写并发优化与双会话验收](docs/structural-concurrency.md)（本地实验版，安装 SQL 有变化，请在新建的测试库中安装）。
 
+[12 项 CRUD、热点写入与读取对照](benchmarks/cypher/crud/README.md)
+
 ## 默认构建
 
 使用 PostgreSQL 18 的 `pg_config`、PGXS 和相应编译工具链。在新的实验实例上安装。

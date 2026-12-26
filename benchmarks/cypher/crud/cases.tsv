@@ -1,0 +1,12 @@
+NC	CREATE (n:V {kid:$id,ts:$v}) RETURN n.kid
+NR	MATCH (n:V {kid:$id}) RETURN n.ts
+NU	MATCH (n:V {kid:$id}) SET n.ts=$v RETURN n.ts
+ND	MATCH (n:V {kid:$id}) WITH n,n.kid AS old DELETE n RETURN old
+EC	MATCH (a:V {kid:$s}),(b:V {kid:$t}) CREATE (a)-[r:R]->(b) SET r.ts=$v RETURN r.ts
+ER	MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) RETURN r.ts
+EU	MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) SET r.ts=$v RETURN r.ts
+ED	MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) WITH r,r.ts AS old DELETE r RETURN old
+RL	MATCH (a:V {kid:$s})-[r:R]->(b:V) RETURN b.kid AS dst,r.ts AS ts ORDER BY ts DESC,dst ASC LIMIT 20
+RC	MATCH (a:V {kid:$s})-[r:R]->(b:V) RETURN count(r)
+EM0	MATCH (a:V {kid:$s}),(b:V {kid:$t}) MERGE (a)-[r:R]->(b) SET r.ts=$v RETURN r.ts
+EM1	MATCH (a:V {kid:$s}),(b:V {kid:$t}) MERGE (a)-[r:R]->(b) SET r.ts=$v RETURN r.ts
