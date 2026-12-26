@@ -13,6 +13,7 @@ import psycopg2.extras
 from neo4j import GraphDatabase
 from neo4j.exceptions import Neo4jError
 
+from layout import layout
 from python_client import (Neo4jClient, PostgreSQLClient, calculate_latency_statistics,
                            execute_workload)
 
@@ -26,7 +27,8 @@ NAMES[DEMO] = "demo"
 def operation(query, params):
     # Both MERGE cases execute the same Cypher. Distinguish them by their edge pools.
     if query == CASES['EM0']:
-        return {4*6:'EM1', 4*27:'EM0'}[params['t']-params['s']]
+        s,t = params['s'],params['t']
+        return 'EM1' if 1 <= layout().rank(s,t) <= layout().degree(s) else "EM0"
     return NAMES[query]
 
 
@@ -35,13 +37,15 @@ def check(query, p, rows):
     if op == "demo":
         ok = rows == [(p['id'],)]
     elif op == "RL":
-        ok = rows == [(1+(p['s']-1+4*j)%40000, j) for j in range(25,5,-1)]
+        g, s = layout(), p['s']
+        d = g.degree(s)
+        ok = rows == [(g.target(s,j), j) for j in range(d,max(0,d-20),-1)]
     elif op == "RC":
-        ok = rows == [(25,)]
+        ok = rows == [(layout().degree(p['s']),)]
     elif op in ("NR","NC","ND"):
         ok = rows == [(p["id"],)]
     elif op in ("ER","ED"):
-        ok = rows == [(((p["t"] - p["s"]) % 40000)//4,)]
+        ok = rows == [(layout().rank(p['s'],p['t']),)]
     else:
         ok = rows == [(p["v"],)]
     if not ok:
@@ -105,6 +109,9 @@ class NeoClient(Checked, Neo4jClient):
 
 def paired_execute(context, queries, workers):
     cfg = context.vendor_args
+    g = layout()
+    if cfg["plan"] != g.plan.fingerprint():
+        raise ValueError("mgbench run plan does not match the prepared graph")
     warm = int(cfg["warm"])
     batch = queries[warm:]
     if len(batch) < workers or warm < workers or len(queries) != int(cfg["count"]):
@@ -119,7 +126,10 @@ def paired_execute(context, queries, workers):
     stats = calculate_latency_statistics(results)
     elapsed = max(spans)
     count = len(batch)
-    return dict(count=count, queries_executed=count, duration=elapsed, throughput=count/elapsed,
+    reads = Counter(p.get("s",p.get("id")) for q,p in batch
+                    if NAMES[q] in ("ER","NR","RC","RL"))
+    return dict(read_samples=sum(reads.values()), unique_sources=len(reads),
+                busiest_source_count=max(reads.values(),default=0), count=count, queries_executed=count, duration=elapsed, throughput=count/elapsed,
                 retries=sum(x['attempts'] for x in results), num_workers=workers, latency_stats=stats,
                 metadata={}, completed_per_worker=done, warmup=warm,
                 total_operations=dict(Counter(operation(q,p) for q,p in queries)),

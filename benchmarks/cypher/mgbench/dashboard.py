@@ -29,7 +29,7 @@ i+i{background:#5079ce}label{display:inline-block;padding:4px 13px;border:1px so
 cursor:pointer;margin:3px;background:white}
 input{position:absolute;opacity:0}input:focus-visible+label{outline:2px solid #5079ce}
 input:checked+label{background:#17364e;color:white;border-color:#17364e}
-#one:checked~section .w4,#four:checked~section .w1{display:none}
+
 footer{font-size:13px}summary{cursor:pointer;font-weight:600}details{margin:18px 0}
 @media print{body{padding:0;background:white}section{overflow:visible}table{font-size:11px}
 th,td{padding:5px}label,input{display:none}tr{break-inside:avoid}}
@@ -42,9 +42,19 @@ def page(summary, detailed, verified):
     title = "冒烟测试 · 仅验证功能" if smoke else "双轮交叉对照"
     operations = sum(d["count"] for d in detailed)
     retries = sum(d["retries"] for d in detailed)
-    parts = [HEAD, f'<p>{title}　·　{operations:,} 次计时请求　·　{retries} 次重试　·　两端终态及双向邻接校验通过</p>']
-    if not smoke:
-        for k, label in [('all', '全部'), ('one', '1 并发'), ('four', '4 并发')]:
+    workers = list(dict.fromkeys(r['workers'] for r in summary))
+    styles = ''.join(f'#w{w}:checked~section tbody tr:not(.w{w}),#w{w}:checked~details tr[data-run]:not(.w{w}){{display:none}}'
+                     for w in workers)
+    parts = [HEAD.replace('</style>',styles+'</style>'),
+             f'<p>{title}　·　{operations:,} 次计时请求　·　{retries} 次重试　·　校验通过</p>']
+    graph = next((r for r in summary if r['scenario'] != 'demo'),None)
+    if graph:
+        parts.append(f"""<p>CRUD 图 · {escape(graph['distribution'])} · 初始 {graph['vertices']:,} 节点 / {graph['edges']:,} 边
+                      · 终态 {verified['nodes']:,} 节点 / {verified['edges']:,} 边 · 双向邻接校验通过</p>""")
+    if any(r['scenario']=='demo' for r in summary):
+        parts.append('<p>Demo 使用独立的固定图，包含 20,000 个节点和 50,000 条边。</p>')
+    if len(workers)>1:
+        for k, label in [('all','全部')] + [(f'w{w}', f'{w} 并发') for w in workers]:
             checked = 'checked' if k == 'all' else ''
             parts.append(f'<input id="{k}" type="radio" name="concurrency" {checked}><label for="{k}">{label}</label>')
     parts.append("""<section><table><thead><tr><th>场景</th><th>并发</th>
@@ -63,11 +73,10 @@ def page(summary, detailed, verified):
         <tr><th>场景</th><th>并发</th><th>轮次</th><th>数据库</th><th>请求数</th><th>TPS</th>
         <th>P50 / ms</th><th>P95 / ms</th><th>P99 / ms</th><th>重试</th></tr>""")
     for r in detailed:
-        parts.append(f"""<tr><td>{LABEL[r['scenario']]}</td><td>{r['workers']}</td><td>{r['repeat']}</td>
+        parts.append(f"""<tr data-run class=w{r['workers']}><td>{LABEL[r['scenario']]}</td><td>{r['workers']}</td><td>{r['repeat']}</td>
           <td>{escape(r['vendor'])}</td><td>{r['count']}</td><td>{r['ops_s']:,.1f}</td>
           <td>{r['p50_ms']:.3f}</td><td>{r['p95_ms']:.3f}</td><td>{r['p99_ms']:.3f}</td><td>{r['retries']}</td></tr>""")
     parts.append(f"""</table></section></details><footer>
-        CRUD 图初始为 100,000 个节点和 1,000,000 条边，核验时为 {verified['nodes']:,} 个节点和 {verified['edges']:,} 条边。Demo 另用 20,000 个节点和 50,000 条边。<br>
         使用 mgbench 的 Python 客户端。每个请求为一次自动提交，TPS 取成功请求总数除以总计时秒数。分位数取各轮分位数的算术平均。<br>
         计时含驱动、传输、结果消费、断言和重试。Demo 使用上游查询，其余为 pgadj 自定义负载。短时本机对比仅适用于当前环境和数据分布。
         </footer></main></html>""")

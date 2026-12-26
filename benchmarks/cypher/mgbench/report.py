@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from statistics import mean
 
-from plan import windows, path_for, entry, VENDORS
+from plan import Plan, windows, path_for, entry, VENDORS
 
 
 def verified_pairs():
@@ -16,7 +16,12 @@ def verified_pairs():
     digest = hashlib.sha256()
     rows = []
     names = Path("scenarios").read_text().split() if Path("scenarios").exists() else ()
-    schedule = windows(mode, names) if names else windows(mode)
+    plan = Plan.load() if Path("plan.json").exists() else None
+    if plan:
+        if mode != plan.mode or tuple(names) != plan.names:
+            raise ValueError('Run plan and scenario manifest disagree')
+        digest.update(plan.dump().encode())
+    schedule = plan.windows() if plan else windows(mode, names)
     for row in schedule:
         pair = {}
         for v in VENDORS:
@@ -25,6 +30,8 @@ def verified_pairs():
             digest.update(data)
             doc = json.loads(data)
             cfg = doc["__run_configuration__"]
+            if plan and cfg["paired"]["plan"] != plan.fingerprint():
+                raise ValueError(f"Run plan mismatch {path}")
             s = entry(doc, row) if names else entry(doc)
             lat = s["latency_stats"]
             n = row["count"]
@@ -43,7 +50,7 @@ def verified_pairs():
             wanted = {"hot":"EC"}.get(row['op'], row['op'])
             # Early runs counted both identical MERGE templates as the same query.
             # Their distinct pools are verified independently during graph replay.
-            if wanted in ('EM0','EM1') and set(s['operations']) <= {'EM0','EM1'}:
+            if not plan and wanted in ('EM0','EM1') and set(s['operations']) <= {'EM0','EM1'}:
                 wanted = next(iter(s['operations']))
             if wanted != 'mix' and s['operations']!={wanted:n}:
                 raise ValueError(f'Unexpected query {path} {s["operations"]}')
@@ -67,6 +74,15 @@ def report():
     check = json.loads(Path("verified.json").read_text())
     if check['status'] != 'PASS' or check['digest'] != digest:
         raise ValueError('Verification missing or data changed')
+    plan = Plan.load() if Path("plan.json").exists() else None
+
+    def fixture(op):
+        if op == "demo":
+            return dict(vertices=20000, edges=50000, distribution="demo", seed=2026)
+        if not plan:
+            return dict(vertices=100000, edges=1000000, distribution="legacy", seed="")
+        return dict(vertices=plan.vertices, edges=plan.edges, distribution=plan.distribution, seed=plan.seed)
+
     detailed,summary=[],[]
     by_case={}
     for row,pair in pairs:
@@ -75,11 +91,14 @@ def report():
         for vendor in row["order"]:
             s=pair[vendor]
             detailed.append(dict(scenario=op,workers=w,repeat=row['rep']+1,vendor=vendor,count=s['count'],
+                                 **fixture(op), warmup=s['warmup'], read_samples=s.get('read_samples',0),
+                                 unique_sources=s.get('unique_sources',0),
+                                 busiest_source_count=s.get('busiest_source_count',0),
                                  seconds=s['duration'],ops_s=s['throughput'],retries=s['retries'],
                                  **{k+'_ms':s['latency_stats'][k]*1000 for k in ('mean','p50','p95','p99','max')},
                                  input_sha256=s['input_sha256']))
     for (op,w),runs in by_case.items():
-        r=dict(scenario=op,workers=w,rounds=len(runs))
+        r=dict(scenario=op,workers=w,rounds=len(runs),**fixture(op))
         qps={}
         for v in VENDORS:
             qps[v]=sum(s[v]['count'] for s in runs)/sum(s[v]['duration'] for s in runs)

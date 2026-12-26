@@ -11,10 +11,10 @@ import neo4j
 import sys
 
 from fixture import prepare
-from plan import windows, path_for, entry, selection
+from plan import Plan, path_for, entry
 
 
-def measure(row, vendor):
+def measure(row, vendor, plan):
     build = Path(os.environ["MGBENCH"])
     port = os.environ["PGPORT" if vendor == 'pgadj' else "NEO_PORT"]
     op = row["op"]
@@ -23,16 +23,16 @@ def measure(row, vendor):
     if op == "demo":
         pattern = 'demo/default/test/get_node_by_id'
     elif op == "mix":
-        pattern = "graphcrud/default/traffic/*"
+        pattern = f"graphcrud/{plan.variant}/traffic/*"
         extra = ["--workload-realistic",str(n),"10","80","10","0"]
     else:
-        pattern = f"graphcrud/default/crud/{op}"
+        pattern = f"graphcrud/{plan.variant}/crud/{op}"
     dest = path_for(row,vendor)
     argv = [str(build/"benchmark.py"),pattern,"--vendor-name",vendor,"--client-language","python",
             "--installation-type","external","--no-authorization","--customer-workloads",str(build/"graph_crud.py"),
             "--num-workers-for-benchmark",str(row['workers']),"--export-results",str(dest),
             "--no-load-query-counts","--no-save-query-counts","--cache-directory",".cache",*extra,
-            "--vendor-specific","preloaded=1",f"port={port}",f"slot={row['slot']}",f"count={n}",f"warm={row['warm']}"]
+            "--vendor-specific","preloaded=1",f"plan={plan.fingerprint()}",f"port={port}",f"slot={row['slot']}",f"count={n}",f"warm={row['warm']}"]
     saved = sys.argv
     try:
         sys.argv = argv
@@ -48,26 +48,26 @@ def measure(row, vendor):
     return stat['input_sha256']
 
 
-def run(mode, names):
+def run(plan):
     Path('raw').mkdir()
-    Path("mode").write_text(mode)
-    Path("scenarios").write_text(" ".join(names)+"\n")
+    Path("mode").write_text(plan.mode)
+    Path("scenarios").write_text(" ".join(plan.names)+"\n")
     metadata = dict(mgbench=Path(os.environ["MGBENCH"],"UPSTREAM").read_text().strip(),
                     python=platform.python_version(), driver_neo4j=neo4j.__version__,
                     driver_psycopg2=psycopg2.__version__, db_cpus=[0,1,2],
                     client_cpus=sorted(os.sched_getaffinity(0)))
     Path("environment.json").write_text(json.dumps(metadata,indent=2)+"\n")
-    for row in windows(mode, names):
-        hashes = [measure(row,v) for v in row["order"]]
+    for row in plan.windows():
+        hashes = [measure(row,v,plan) for v in row["order"]]
         if hashes[0] != hashes[1]:
             raise ValueError(f"Different inputs for {row}")
     print("Paired inputs PASS")
 
 
 if __name__ == "__main__":
-    names = selection(sys.argv[2:])
+    plan = Plan.load()
     prepare()
-    run(sys.argv[1], names)
+    run(plan)
     from verify import verify
     verify()
     from report import report

@@ -10,7 +10,7 @@
 
 [12 项 CRUD、热点写入与读取对照](benchmarks/cypher/crud/README.md)
 
-[mgbench 构建与 pgadj、Neo4j 的 15 项性能对比](benchmarks/cypher/mgbench/README.md)
+[mgbench 对比 pgadj 与 Neo4j 的 15 项测试，支持自定义规模、并发和四种分布](benchmarks/cypher/mgbench/README.md)
 
 ## 默认构建
 

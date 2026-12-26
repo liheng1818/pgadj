@@ -195,7 +195,7 @@
  ):
      # The method uses same set of arguments so it can be called with multiple workers with the same pattern
      # For this reason, in this function we will not use the following argumetns:
-@@ -142,26 +147,30 @@
+@@ -142,26 +147,35 @@
          "durations": [],
      }
 
@@ -207,11 +207,18 @@
 +            client.execute(query, params, max_retries)
 +        barrier.wait(timeout=90)
 +    worker_timer_start = start.value if paired else clock()
++    first = bool(paired)
      while True:
-         with lock:
+-        with lock:
++        if first:
++            pos = worker_id
++            first = False
++        else:
++            with lock:
 -            # Every query needs to be executed only once. For this reason, we're protecting the increment
 -            # of the value with the lock
-             pos = position.value
+-            pos = position.value
++                pos = position.value
 -            if pos >= size:
 -                worker_timer_end = time.time()
 -                durations[worker_id] = worker_timer_end - worker_timer_start
@@ -220,8 +227,8 @@
 -                return
 -
 -            position.value += 1
-+            if pos < size:
-+                position.value += 1
++                if pos < size:
++                    position.value += 1
 +        if pos >= size:
 +            # Do not serialize worker result transfer or teardown under the dispatch lock.
 +            durations[worker_id] = clock() - worker_timer_start
@@ -255,13 +262,14 @@
      durations = Array("d", [0.0] * num_workers)
 
      lock = Lock()
-@@ -228,6 +240,13 @@
+@@ -228,6 +245,14 @@
      elif time_limit > 0:
          task = execute_time_dependent_task
 
 +    extra = ()
 +    if getattr(args, "paired", False):
 +        from multiprocessing import Barrier
++        position.value = num_workers
 +        start = Value("d", 0)
 +        def set_start():
 +            start.value = time.perf_counter()

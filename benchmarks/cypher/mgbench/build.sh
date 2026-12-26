@@ -16,8 +16,7 @@ while read -r sha name; do
     cp "$up/$name" "$name"
 done < "$src/mgbench.sha256"
 patch --batch --fuzz=0 -p1 < "$src/mgbench.patch"
-cp "$src"/{paired.py,graph_crud.py,fixture.py,plan.py,suite.py,report.py,verify.py,dashboard.py,test_suite.py,UPSTREAM} "$src/../crud/cases.tsv" .
-cp "$src/../crud/setup.sql" .
+cp "$src"/{layout.py,paired.py,graph_crud.py,fixture.py,plan.py,suite.py,report.py,verify.py,dashboard.py,test_suite.py,UPSTREAM} "$src/../crud/cases.tsv" .
 "${py[@]}" -m compileall -q .
 "${py[@]}" - <<'PY'
 import helpers, benchmark, paired, graph_crud, python_client
