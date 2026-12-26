@@ -33,6 +33,72 @@ def words(value):
     return list(map(int, value.strip('{}').split(',')))
 
 
+def bucket(eid):
+    mask = (1 << 64)-1
+    z = abs(eid)
+    z = ((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9) & mask
+    z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & mask
+    return (z ^ (z >> 31)) & 63
+
+
+def dense_pairs(blocks, owner, root):
+    """Decode the raw Ustore columns without the extension's C++ reader."""
+    pairs = []
+    groups = set()
+    compact = Counter()
+
+    def fetch(ref):
+        require(ref in blocks, 'aliased or missing Dense block')
+        b = blocks.pop(ref)
+        require(b[1] == owner and len(b) == 128, 'foreign Dense block')
+        return b
+
+    def visit(ref, typ=None):
+        b = fetch(ref)
+        tag, _, t, n = b[:4]
+        if tag == -2:
+            require((typ is None or t == typ) and t not in groups and not compact[t],
+                    'duplicate Dense type')
+            groups.add(t)
+            require(n in (1, 2, 4, 8, 16, 32, 64), 'invalid fanout')
+            require(b[8:72] == b[8:8+n]*(64//n), 'bad virtual buckets')
+            for j, leaf in enumerate(b[8:8+n]):
+                a = fetch(leaf)
+                require(a[0] == -3 and a[2] == t and a[4] == j, 'bad shard')
+                counts = [0, 0, 0]
+                require(0 <= a[3] <= 60 and not any(a[8+2*a[3]:]), 'bad shard size')
+                for k in range(a[3]):
+                    peer, eid = a[8+2*k:10+2*k]
+                    other, actual = unpack(peer)
+                    require(t == actual and bucket(eid) % n == j, 'bad routing')
+                    counts[2 if other == owner else int(eid < 0)] += 1
+                    pairs.extend((peer, eid))
+                require(counts == a[5:8], 'wrong local degrees')
+            return t
+        require(typ is None and tag in (-1, -4) and 0 < n <= 60, 'bad directory')
+        high = -1
+        for i in range(n):
+            a, e = b[8+2*i:10+2*i]
+            if tag == -4:
+                require(a > high and a == visit(e), 'invalid upper bound')
+                high = a
+            else:
+                t = unpack(a)[1]
+                require(t >= high, 'unsorted directory')
+                high = t
+                if e:
+                    compact[t] += 1
+                    require(t not in groups and compact[t] <= 8, 'split type')
+                    pairs.extend((a, e))
+                else:
+                    visit((3 << 48) | (a & ((1 << 48)-1)), t)
+        return high
+
+    if root:
+        visit(root)
+    return pairs, groups | set(compact)
+
+
 def graph(db):
     """Independently match every physical slot against the business tables."""
     people = {int(k): int(r) for k, r in db.query('SELECT kid,x1ref FROM pgadj_p0.person')}
@@ -49,11 +115,13 @@ def graph(db):
     seen = set()
     xd = {int(r): words(payload) for r, payload in
           db.query('SELECT pgadj_p0.ref(2,ctid),payload FROM pgadj_p0.xd')}
-    rows = db.query('SELECT pgadj_p0.ref(1,ctid),xdref,peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
+    blocks = {int(r[0]): list(map(int, r[1:])) for r in
+              db.query('SELECT pgadj_p0.ref(3,ctid),d.* FROM pgadj_p0.dense d')}
+    rows = db.query('SELECT pgadj_p0.ref(1,ctid),xdref,dense_root,peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
                     'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0),'
-                    'pgadj_p0.frame(pgadj_p0.ref(1,ctid)) FROM pgadj_p0.x1')
+                    'pgadj_p0.arcs(pgadj_p0.ref(1,ctid)),pgadj_p0.frame(pgadj_p0.ref(1,ctid)) FROM pgadj_p0.x1')
     for row in rows:
-        r, ref, *pairs, first = map(int, row[:-1])
+        r, ref, root, *pairs, first = map(int, row[:-2])
         frame = words(row[-1])
         if ref:
             require(not any(pairs) and ref in xd, 'nonempty inline or missing XD')
@@ -63,15 +131,20 @@ def graph(db):
         else:
             require(frame[2] == 5 and frame[4:] == pairs, 'wrong X1 image')
         require(frame[:2] == [0, r] and len(pairs) == frame[2]*2, 'owner/capacity mismatch')
-        require(r in live and first == unpack(pairs[0])[0], 'X1 unreachable or wrong first hop')
+        dense, types = dense_pairs(blocks, r, root)
+        end = 2*frame[3]
+        require(not any(pairs[end:]), 'nonempty spare slot')
+        pairs = pairs[:end]
+        require(not any(unpack(v)[1] in types for v in pairs[::2]), 'sparse/Dense overlap')
+        pairs.extend(dense)
+        require((words(row[-2]) if row[-2] != '{}' else []) == pairs, 'wrong native scan')
+        require(r in live and first == (unpack(pairs[0])[0] if pairs else 0), 'wrong first hop')
         seen.add(r)
-        for i, (peer, eid) in enumerate(zip(pairs[::2], pairs[1::2])):
-            if i >= frame[3]:
-                require(not peer and not eid, 'nonempty spare slot')
-            else:
-                peer, rel_type = unpack(peer)
-                require(peer in live and eid, 'broken or noncompact arc')
-                actual[r, peer, eid, rel_type] += 1
+        for peer, eid in zip(pairs[::2], pairs[1::2]):
+            peer, rel_type = unpack(peer)
+            require(peer in live and eid, 'broken or noncompact arc')
+            actual[r, peer, eid, rel_type] += 1
+    require(not blocks, 'orphan Dense rows')
     require(not xd, 'orphan XD rows')
     require(seen == live and edges == actual, 'missing or unexpected directional arc')
     return people, actual

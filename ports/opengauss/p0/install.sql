@@ -285,7 +285,7 @@ BEGIN
 END;
 $update$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- Mutable P0 vertices use only the five inline slots. A reference has no
+-- A mutable vertex reference has no
 -- lifetime outside the graph's versioned rows and their reading snapshot.
 -- The lifecycle API takes business keys. The bigint advisory-lock namespace
 -- is reserved for these keys in this dedicated test database.
@@ -339,24 +339,18 @@ $pair$ LANGUAGE plpgsql VOLATILE STRICT;
 -- A mutable X1 has either its inline pairs or exactly one XDRef.
 -- Within an XD size class only the XD payload changes. On migration insert
 -- the new row, switch the owner, then delete the old row in this transaction.
-CREATE FUNCTION pgadj_p0.edit_sparse(x bigint, other_x bigint, signed_eid bigint,
-                                     edge_type integer, removing boolean)
+CREATE FUNCTION pgadj_p0.write_sparse(x bigint, before_image bigint[], next_image bigint[],
+                                      new_root bigint DEFAULT NULL)
 RETURNS void AS $edit$
 DECLARE
     target tid := pgadj_p0.pos(x);
     actual tid;
     old_ref bigint;
     new_ref bigint := 0;
-    before_image bigint[];
-    next_image bigint[];
 BEGIN
-    SELECT xdref INTO old_ref FROM pgadj_p0.x1
-        WHERE ctid=target AND flags=0 AND dense_root=0;
+    SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
-    before_image := pgadj_p0.frame(x);
-    next_image := pgadj_p0.edit_frame(before_image,x,pgadj_p0.pack_peer(other_x,edge_type),
-                                      signed_eid,removing);
-    IF old_ref<>0 AND next_image[3]=before_image[3] THEN
+    IF new_root IS NULL AND old_ref<>0 AND next_image[3]=before_image[3] THEN
         UPDATE pgadj_p0.xd SET payload=next_image
             WHERE ctid=pgadj_p0.pos(old_ref) AND payload=before_image
             RETURNING ctid INTO actual;
@@ -370,7 +364,7 @@ BEGIN
         new_ref := pgadj_p0.ref(2,actual);
         next_image := array_fill(0::bigint,ARRAY[14]);
     END IF;
-    UPDATE pgadj_p0.x1 SET xdref=new_ref,peer=next_image[5],eid=next_image[6],
+    UPDATE pgadj_p0.x1 SET dense_root=coalesce(new_root,dense_root),xdref=new_ref,peer=next_image[5],eid=next_image[6],
         r2=next_image[7],e2=next_image[8],r3=next_image[9],e3=next_image[10],
         r4=next_image[11],e4=next_image[12],r5=next_image[13],e5=next_image[14]
         WHERE ctid=target AND flags=0 AND xdref=old_ref RETURNING ctid INTO actual;
@@ -380,7 +374,186 @@ BEGIN
         IF NOT FOUND THEN RAISE EXCEPTION 'missing old XD'; END IF;
     END IF;
 END;
-$edit$ LANGUAGE plpgsql VOLATILE STRICT;
+$edit$ LANGUAGE plpgsql VOLATILE;
+
+-- Edit one private copy. A shard's header counts and pairs are always
+-- published together. Self loops use one positive EID and one loop count.
+CREATE FUNCTION pgadj_p0.edit_shard(img bigint[], packed bigint, signed_id bigint, removing boolean)
+RETURNS bigint[] AS $leaf$
+DECLARE
+    n integer := img[4];
+    counter integer;
+    i integer := 0;
+BEGIN
+    IF img[1]<>-3 OR pgadj_p0.arc_type(packed)<>img[3] THEN
+        RAISE EXCEPTION 'unexpected Dense shard';
+    END IF;
+    counter := CASE WHEN pgadj_p0.peer_ref(packed)=img[2] THEN 8
+                    WHEN signed_id>0 THEN 6 ELSE 7 END;
+    IF removing THEN
+        WHILE i<n AND (img[9+2*i]<>packed OR img[10+2*i]<>signed_id) LOOP i := i+1; END LOOP;
+        IF i=n OR img[counter]<=0 THEN RAISE EXCEPTION 'missing Dense adjacency'; END IF;
+        n := n-1;
+        img[9+2*i] := img[9+2*n];
+        img[10+2*i] := img[10+2*n];
+        img[9+2*n] := 0;
+        img[10+2*n] := 0;
+        img[counter] := img[counter]-1;
+    ELSE
+        IF n>=60 THEN RAISE EXCEPTION 'Dense shard capacity exceeded (60)'; END IF;
+        img[9+2*n] := packed;
+        img[10+2*n] := signed_id;
+        n := n+1;
+        img[counter] := img[counter]+1;
+    END IF;
+    img[4] := n;
+    RETURN img;
+END;
+$leaf$ LANGUAGE plpgsql IMMUTABLE STRICT;
+
+-- Represent one complete promoted type. A small type occupies ordinary
+-- directory entries until the ninth arc. The fanout is fixed until P2-4.
+CREATE FUNCTION pgadj_p0.type_entries(x bigint, typ integer, pairs bigint[])
+RETURNS bigint[] AS $group$
+DECLARE
+    n integer := coalesce(array_length(pairs,1),0)/2;
+    fanout integer := 1;
+    grp bigint[] := pgadj_p0.block_image(-2,x,typ);
+    img bigint[];
+    grp_ref bigint;
+BEGIN
+    IF n<=8 THEN RETURN pairs; END IF;
+    WHILE n>fanout*45 AND fanout<64 LOOP fanout := fanout*2; END LOOP;
+    grp[4] := fanout;
+    FOR j IN 0..fanout-1 LOOP
+        img := pgadj_p0.block_image(-3,x,typ);
+        img[5] := j;
+        FOR i IN 1..n LOOP
+            IF pgadj_p0.bucket(abs(pairs[2*i])) % fanout=j THEN
+                img := pgadj_p0.edit_shard(img,pairs[2*i-1],pairs[2*i],false);
+            END IF;
+        END LOOP;
+        grp[9+j] := pgadj_p0.put_block(img);
+    END LOOP;
+    FOR j IN fanout..63 LOOP grp[9+j] := grp[9+(j%fanout)]; END LOOP;
+    grp_ref := pgadj_p0.put_block(grp);
+    RETURN ARRAY[pgadj_p0.pack_peer(grp_ref-(2::bigint<<48),typ),0::bigint];
+END;
+$group$ LANGUAGE plpgsql VOLATILE STRICT;
+
+CREATE FUNCTION pgadj_p0.drop_blocks(x bigint, refs bigint[])
+RETURNS void AS $drop$
+BEGIN
+    FOR i IN 1..coalesce(array_length(refs,1),0) LOOP
+        DELETE FROM pgadj_p0.dense WHERE ctid=pgadj_p0.pos(refs[i]) AND writes=x AND shard<0;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing Dense block during retirement'; END IF;
+    END LOOP;
+END;
+$drop$ LANGUAGE plpgsql VOLATILE STRICT;
+
+-- Only compact types take this path. Keep group pointers intact, and
+-- exchange just the directory pages under the exclusive owner lock.
+CREATE FUNCTION pgadj_p0.edit_compact(x bigint, packed bigint, signed_id bigint, removing boolean)
+RETURNS void AS $compact$
+DECLARE
+    typ integer := pgadj_p0.arc_type(packed);
+    old_pages bigint[] := pgadj_p0.scan_words(x,-1,0,4);
+    entries bigint[] := pgadj_p0.scan_words(x,-1,0,3);
+    kept bigint[] := ARRAY[]::bigint[];
+    pairs bigint[] := ARRAY[]::bigint[];
+    matched boolean := false;
+    root_ref bigint;
+    actual tid;
+BEGIN
+    FOR i IN 1..array_length(entries,1)/2 LOOP
+        IF pgadj_p0.arc_type(entries[2*i-1])<>typ THEN
+            kept := kept || ARRAY[entries[2*i-1],entries[2*i]];
+        ELSIF removing AND entries[2*i-1]=packed AND entries[2*i]=signed_id THEN
+            matched := true;
+        ELSE
+            pairs := pairs || ARRAY[entries[2*i-1],entries[2*i]];
+        END IF;
+    END LOOP;
+    IF removing AND NOT matched THEN RAISE EXCEPTION 'missing compact adjacency'; END IF;
+    IF NOT removing THEN pairs := pairs || ARRAY[packed,signed_id]; END IF;
+    root_ref := pgadj_p0.build_directory(x,kept || pgadj_p0.type_entries(x,typ,pairs));
+    UPDATE pgadj_p0.x1 SET dense_root=root_ref WHERE ctid=pgadj_p0.pos(x) AND flags=0
+        RETURNING ctid INTO actual;
+    IF NOT FOUND OR actual<>pgadj_p0.pos(x) THEN RAISE EXCEPTION 'compact owner moved'; END IF;
+    PERFORM pgadj_p0.drop_blocks(x,old_pages);
+END;
+$compact$ LANGUAGE plpgsql VOLATILE STRICT;
+
+-- Include the new arc in the histogram. Move whole types, largest first,
+-- with deterministic type-id ties, until at most 62 sparse pairs remain.
+CREATE FUNCTION pgadj_p0.promote(x bigint, old_frame bigint[], packed bigint, signed_id bigint)
+RETURNS void AS $promote$
+DECLARE
+    entries bigint[] := pgadj_p0.scan_words(x,-1,0,3);
+    old_pages bigint[] := pgadj_p0.scan_words(x,-1,0,4);
+    source_words bigint[] := old_frame || ARRAY[packed,signed_id];
+    moved integer[] := ARRAY[]::integer[];
+    pairs bigint[];
+    after_frame bigint[];
+    remaining integer := 95;
+    typ integer;
+    cap integer;
+    root_ref bigint;
+    j integer := 0;
+BEGIN
+    FOR typ IN SELECT pgadj_p0.arc_type(source_words[3+2*k]) AS t
+               FROM generate_series(1,95) k GROUP BY t ORDER BY count(*) DESC,t LOOP
+        pairs := ARRAY[]::bigint[];
+        FOR i IN 1..95 LOOP
+            IF pgadj_p0.arc_type(source_words[3+2*i])=typ THEN
+                pairs := pairs || ARRAY[source_words[3+2*i],source_words[4+2*i]];
+                remaining := remaining-1;
+            END IF;
+        END LOOP;
+        entries := entries || pgadj_p0.type_entries(x,typ,pairs);
+        moved := array_append(moved,typ);
+        EXIT WHEN remaining<=62;
+    END LOOP;
+    cap := CASE WHEN remaining<=5 THEN 5 WHEN remaining<=14 THEN 14
+                WHEN remaining<=30 THEN 30 ELSE 62 END;
+    after_frame := ARRAY[0::bigint,x,cap,remaining] || array_fill(0::bigint,ARRAY[2*cap]);
+    FOR i IN 1..95 LOOP
+        IF NOT (pgadj_p0.arc_type(source_words[3+2*i])=ANY(moved)) THEN
+            after_frame[5+2*j] := source_words[3+2*i];
+            after_frame[6+2*j] := source_words[4+2*i];
+            j := j+1;
+        END IF;
+    END LOOP;
+    IF j<>remaining OR j>62 THEN RAISE EXCEPTION 'inconsistent Dense promotion'; END IF;
+    root_ref := pgadj_p0.build_directory(x,entries);
+    PERFORM pgadj_p0.write_sparse(x,old_frame,after_frame,root_ref);
+    PERFORM pgadj_p0.drop_blocks(x,old_pages);
+END;
+$promote$ LANGUAGE plpgsql VOLATILE STRICT;
+
+CREATE FUNCTION pgadj_p0.edit_side(x bigint, other_x bigint, signed_id bigint,
+                                   edge_type integer, removing boolean)
+RETURNS void AS $side$
+DECLARE
+    dest bigint := pgadj_p0.dense_route(x,edge_type,abs(signed_id));
+    packed bigint := pgadj_p0.pack_peer(other_x,edge_type);
+    img bigint[];
+BEGIN
+    IF dest>0 THEN
+        img := pgadj_p0.dense_record(dest,x);
+        PERFORM pgadj_p0.put_block(pgadj_p0.edit_shard(img,packed,signed_id,removing),dest);
+    ELSIF dest<0 THEN
+        PERFORM pgadj_p0.edit_compact(x,packed,signed_id,removing);
+    ELSE
+        img := pgadj_p0.frame(x);
+        IF NOT removing AND img[4]=94 THEN
+            PERFORM pgadj_p0.promote(x,img,packed,signed_id);
+        ELSE
+            PERFORM pgadj_p0.write_sparse(x,img,pgadj_p0.edit_frame(img,x,packed,signed_id,removing));
+        END IF;
+    END IF;
+END;
+$side$ LANGUAGE plpgsql VOLATILE STRICT;
 
 CREATE FUNCTION pgadj_p0.add_edge(src_key bigint, dst_key bigint, edge_key bigint, edge_type integer DEFAULT 1)
 RETURNS boolean AS $add$
@@ -395,9 +568,9 @@ BEGIN
     s := endpoints[1];
     d := endpoints[2];
     INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
-    IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
-    PERFORM pgadj_p0.edit_sparse(s,d,edge_key,edge_type,false);
-    IF d>s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
+    IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false); END IF;
+    PERFORM pgadj_p0.edit_side(s,d,edge_key,edge_type,false);
+    IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false); END IF;
     RETURN true;
 END;
 $add$ LANGUAGE plpgsql VOLATILE STRICT;
@@ -418,9 +591,9 @@ BEGIN
     d := endpoints[2];
     FOR e IN DELETE FROM pgadj_p0.edge
         WHERE eid=edge_key AND src=s AND dst=d RETURNING rel_type LOOP
-        IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,e.rel_type,true); END IF;
-        PERFORM pgadj_p0.edit_sparse(s,d,edge_key,e.rel_type,true);
-        IF d>s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,e.rel_type,true); END IF;
+        IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
+        PERFORM pgadj_p0.edit_side(s,d,edge_key,e.rel_type,true);
+        IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
         RETURN true;
     END LOOP;
     RETURN false;
@@ -433,6 +606,7 @@ DECLARE
     x bigint;
     target tid;
     arcs bigint[];
+    blocks bigint[];
     old_ref bigint;
     incident bigint[];
     owners bigint[];
@@ -448,43 +622,45 @@ BEGIN
     -- The exclusive lifetime lock rules out new edges. Another DETACH can
     -- still remove a shared edge or shrink our XD. Peek only to plan locks,
     -- then discard this adjacency image and re-read the current route.
-    arcs := pgadj_p0.frame(x);
+    arcs := pgadj_p0.arcs(x);
     owners := ARRAY[x];
-    FOR i IN 1..arcs[4] LOOP
-        owners := array_append(owners,pgadj_p0.peer_ref(arcs[3+2*i]));
+    FOR i IN 1..(coalesce(array_length(arcs,1),0)/2) LOOP
+        owners := array_append(owners,pgadj_p0.peer_ref(arcs[2*i-1]));
     END LOOP;
     FOR owner_ref IN SELECT DISTINCT v FROM unnest(owners) v ORDER BY v LOOP
         PERFORM pgadj_p0.lock_sparse(owner_ref);
     END LOOP;
-    SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND dense_root=0;
+    SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
-    arcs := pgadj_p0.frame(x);
-    IF NOT detach AND arcs[4]<>0 THEN
+    arcs := pgadj_p0.arcs(x);
+    blocks := pgadj_p0.dense_refs(x);
+    IF NOT detach AND (coalesce(array_length(arcs,1),0)/2)<>0 THEN
         RAISE EXCEPTION 'person still has relationships';
     END IF;
     -- Only the transaction that removes an edge may edit the opposite X1.
     -- A competing delete of that endpoint has to resolve the same edge.
-    IF detach AND arcs[4]>0 THEN
-        FOR i IN 1..arcs[4] LOOP
-            IF NOT (pgadj_p0.peer_ref(arcs[3+2*i])=ANY(owners)) THEN
+    IF detach AND (coalesce(array_length(arcs,1),0)/2)>0 THEN
+        FOR i IN 1..(coalesce(array_length(arcs,1),0)/2) LOOP
+            IF NOT (pgadj_p0.peer_ref(arcs[2*i-1])=ANY(owners)) THEN
                 RAISE EXCEPTION 'adjacency changed during detach';
             END IF;
-            incident := array_append(incident,abs(arcs[4+2*i]));
+            incident := array_append(incident,abs(arcs[2*i]));
         END LOOP;
         FOR e IN DELETE FROM pgadj_p0.edge
             WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
             removed := removed+1;
-            IF e.src<>x THEN PERFORM pgadj_p0.edit_sparse(e.src,x,e.eid,e.rel_type,true); END IF;
-            IF e.dst<>x THEN PERFORM pgadj_p0.edit_sparse(e.dst,x,-e.eid,e.rel_type,true); END IF;
+            IF e.src<>x THEN PERFORM pgadj_p0.edit_side(e.src,x,e.eid,e.rel_type,true); END IF;
+            IF e.dst<>x THEN PERFORM pgadj_p0.edit_side(e.dst,x,-e.eid,e.rel_type,true); END IF;
         END LOOP;
-        IF removed<>arcs[4] THEN RAISE EXCEPTION 'incomplete detach'; END IF;
+        IF removed<>(coalesce(array_length(arcs,1),0)/2) THEN RAISE EXCEPTION 'incomplete detach'; END IF;
     END IF;
-    DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=old_ref AND dense_root=0;
+    DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=old_ref;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
     IF old_ref<>0 THEN
         DELETE FROM pgadj_p0.xd WHERE ctid=pgadj_p0.pos(old_ref) AND payload[1]=0 AND payload[2]=x;
         IF NOT FOUND THEN RAISE EXCEPTION 'missing detached XD'; END IF;
     END IF;
+    PERFORM pgadj_p0.drop_blocks(x,blocks);
     DELETE FROM pgadj_p0.person WHERE kid=person_key AND x1ref=x;
     IF NOT FOUND THEN RAISE EXCEPTION 'person changed during delete'; END IF;
     RETURN true;

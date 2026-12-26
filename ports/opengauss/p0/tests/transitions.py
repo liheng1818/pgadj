@@ -2,7 +2,7 @@
 """X1/XD integration checks. Run against a private, empty openGauss 7 P0 install."""
 import argparse
 
-from lifecycle import DB, call, create_batch, expect_error, graph, require
+from lifecycle import DB, call, create_batch, graph, require
 
 
 def layout(db, key=1):
@@ -36,15 +36,16 @@ def growth(db):
                 require(people == original and len(arcs) == 2*i, 'lost adjacency')
             cap, prev = current, ref
         db.query('SAVEPOINT at_limit')
-        expect_error(db, 'add_edge(96,1,95)', 'sparse capacity exceeded')
+        require(call(db, 'add_edge(96,1,95)') == 't', 'promotion failed')
+        require(layout(db)[2:] == (62, 62) and len(graph(db)[1]) == 190, 'bad compact split')
         db.query('ROLLBACK TO SAVEPOINT at_limit')
-        require(graph(db) == (people, arcs), 'overflow leaked a partial edge')
+        require(graph(db) == (people, arcs), 'promotion rollback left a partial edge')
         require(call(db, 'delete_person(1,true)') == 't', 'detach failed')
         people, arcs = graph(db)
         require(len(people) == 95 and not arcs, 'orphan after XD detach')
     finally:
         db.query('ROLLBACK')
-    print('growth, capacity rollback, detach PASS', flush=True)
+    print('growth, promotion rollback, detach PASS', flush=True)
 
 
 def remove(db, i):
