@@ -230,12 +230,16 @@ extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
     DenseCursor cursor(r,owner,DenseCursor::Mode(mode),PG_GETARG_INT32(1),PG_GETARG_INT32(2));
-    if (mode==DenseCursor::ARCS || mode==DenseCursor::COUNTS) {
+    // A type lives entirely on one side. A filtered Dense scan (even an
+    // empty group) never needs the owner's sparse XD.
+    bool typed = cursor.filter>=0 && (mode==DenseCursor::ARCS || mode==DenseCursor::COUNTS);
+    if (typed && x[5]) cursor.visit(x[5]);
+    if (!cursor.foundType && (mode==DenseCursor::ARCS || mode==DenseCursor::COUNTS)) {
         Frame f;
         r.sparse(owner,x,f);
         cursor.sparse(f);
     }
-    if (x[5]) cursor.visit(x[5]);
+    if (!typed && x[5]) cursor.visit(x[5]);
     if (mode==DenseCursor::COUNTS)
         for (int i=0; i<3; ++i) cursor.append(cursor.counts[i]);
     r.close();
@@ -354,7 +358,7 @@ extern "C" Datum p0_word(PG_FUNCTION_ARGS)
 }
 
 // Follow one selected adjacency per hop: inline, XD or hot-node dense shard.
-// Only the first hop uses the selected route. Later hops follow X1 inline.
+// Only the first hop uses the selected route. Later mutable hops auto-route.
 extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
 {
     int64 ref = PG_GETARG_INT64(0);

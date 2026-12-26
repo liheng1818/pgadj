@@ -55,6 +55,7 @@ struct DenseCursor {
     int filter, direction;
     enum Mode { ARCS, FIRST, REFS, DIRECTORY, PAGES, COUNTS };
     Mode mode;
+    bool foundType = false;
     Datum* values = nullptr;
     int used = 0, allocated = 0;
     int64 counts[3] = {};
@@ -153,12 +154,18 @@ struct DenseCursor {
                 return;
             }
             if (filter>=0 && b.type()!=filter) return;
+            foundType = true;
             // Only the first fanout entries are physical. Remaining entries alias them.
             for (int j=0; j<b.size() && !done(); ++j) {
                 DenseBlock leaf;
                 leaf.read(reader,b.shard(j),owner);
                 if (leaf.tag()!=SHARD || leaf.type()!=b.type() || leaf.w[4]!=j)
                     elog(ERROR,"pgadj: wrong Dense shard");
+                for (int k=5; k<=7; ++k)
+                    if (leaf.w[k]<0 || leaf.w[k]>leaf.size())
+                        elog(ERROR,"pgadj: invalid Dense count");
+                if (leaf.w[5]+leaf.w[6]+leaf.w[7]!=leaf.size())
+                    elog(ERROR,"pgadj: inconsistent Dense counts");
                 if (mode==REFS) append(b.shard(j));
                 else if (mode==COUNTS) {
                     for (int k=0; k<3; ++k) counts[k]+=leaf.w[5+k];
@@ -179,6 +186,7 @@ struct DenseCursor {
             } else {
                 if (filter>=0 && b.key(i)!=filter) break;
                 if (mode==PAGES) continue;
+                foundType = true;
                 if (mode==DIRECTORY) { append(b.a(i)); append(b.b(i)); }
                 else if (!b.b(i)) visit(b.group(i),depth+1,b.key(i));
                 else if (mode!=REFS) arc(b.a(i),b.b(i));

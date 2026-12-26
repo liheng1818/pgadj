@@ -79,6 +79,10 @@ AS '$libdir/pgadj_p0','p2_scan' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.arcs(bigint,integer DEFAULT -1,integer DEFAULT 0)
 RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,$2,$3,0)' LANGUAGE SQL STABLE STRICT;
+-- [ordinary outgoing, ordinary incoming, loops]. Counts are part of each
+-- physical shard's row image, so no shared owner or group counter is written.
+CREATE FUNCTION pgadj_p0.degree_counts(bigint,integer DEFAULT -1)
+RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,$2,0,5)' LANGUAGE SQL STABLE STRICT;
 CREATE FUNCTION pgadj_p0.dense_refs(bigint)
 RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,-1,0,2)' LANGUAGE SQL STABLE STRICT;
 
@@ -285,44 +289,77 @@ BEGIN
 END;
 $update$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- A mutable vertex reference has no
--- lifetime outside the graph's versioned rows and their reading snapshot.
+CREATE FUNCTION pgadj_p0.check_writer()
+RETURNS void AS $writer_mode$
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'cannot serialize graph mutation under a fixed snapshot, use READ COMMITTED'
+            USING ERRCODE='40001';
+    END IF;
+END;
+$writer_mode$ LANGUAGE plpgsql VOLATILE;
+
+-- A mutable vertex reference has no lifetime outside the graph's versioned rows and their reading snapshot.
 -- The lifecycle API takes business keys. The bigint advisory-lock namespace
 -- is reserved for these keys in this dedicated test database.
-CREATE FUNCTION pgadj_p0.create_person(person_key bigint, person_name text)
+CREATE FUNCTION pgadj_p0.create_person(person_key bigint, person_name text, min_shards integer DEFAULT 1)
 RETURNS boolean AS $create$
 DECLARE
     t tid;
 BEGIN
+    PERFORM pgadj_p0.check_writer();
     PERFORM pg_advisory_xact_lock(person_key);
-    INSERT INTO pgadj_p0.x1(flags) VALUES(0) RETURNING ctid INTO t;
+    IF min_shards NOT IN (1,2,4,8,16,32,64) THEN RAISE EXCEPTION 'invalid shard floor'; END IF;
+    INSERT INTO pgadj_p0.x1(flags,reserved_word) VALUES(0,min_shards) RETURNING ctid INTO t;
     INSERT INTO pgadj_p0.person(kid,name,x1ref)
         VALUES(person_key,person_name,pgadj_p0.ref(1,t));
     RETURN true;
 END;
 $create$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- The two-int lock namespace is disjoint from the bigint business-key
--- locks. Split at bit 24 so both arguments fit in signed int4. In P1 there
--- is exactly one writable sparse row per owner. Serialize its writers *before*
--- choosing X1 or XD, with no lock upgrade and no X1 tuple lock for XD edits.
--- Snapshot readers take neither advisory lock.
-CREATE FUNCTION pgadj_p0.lock_sparse(x bigint)
+-- Two-int keys retain the store bits. X1 owners and Dense shards cannot
+-- collide with each other or the bigint business-key lifetime locks.
+CREATE FUNCTION pgadj_p0.lock_ref(r bigint, share_mode boolean)
 RETURNS void AS $lock$
 BEGIN
-    IF x >> 48 <> 1 THEN RAISE EXCEPTION 'invalid sparse owner'; END IF;
-    PERFORM pg_advisory_xact_lock((x >> 24)::integer,(x & 16777215)::integer);
+    IF (r >> 48) NOT IN (1,3) THEN RAISE EXCEPTION 'invalid lock target'; END IF;
+    IF share_mode THEN
+        PERFORM pg_advisory_xact_lock_shared((r >> 24)::integer,(r & 16777215)::integer);
+    ELSE
+        PERFORM pg_advisory_xact_lock((r >> 24)::integer,(r & 16777215)::integer);
+    END IF;
 END;
 $lock$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- Business-key lifetime locks first, then the complete physical write set.
--- Never wait on a new owner lock while holding an edge row lock.
-CREATE FUNCTION pgadj_p0.lock_pair(src_key bigint, dst_key bigint)
+-- Only a positively identified, already partitioned type takes S. A
+-- pre-lock probe never authorizes an edit. Read the route after waiting.
+CREATE FUNCTION pgadj_p0.guard_route(x bigint, typ integer, edge_key bigint)
+RETURNS bigint AS $guard$
+DECLARE
+    shared_route boolean := pgadj_p0.dense_route(x,typ,edge_key)>0;
+    new_route bigint;
+BEGIN
+    PERFORM pgadj_p0.lock_ref(x,shared_route);
+    new_route := pgadj_p0.dense_route(x,typ,edge_key);
+    IF shared_route AND new_route<=0 THEN
+        RAISE EXCEPTION 'Dense route changed, retry transaction' USING ERRCODE='40001';
+    END IF;
+    RETURN new_route;
+END;
+$guard$ LANGUAGE plpgsql VOLATILE STRICT;
+
+-- The snapshots in these VOLATILE functions must advance after a wait.
+-- No physical lock upgrade. Order all keys within each class before DML:
+-- lifetime, owner, physical shard, then edge row. Null type means delete.
+CREATE FUNCTION pgadj_p0.lock_pair(src_key bigint, dst_key bigint, edge_key bigint, typ integer)
 RETURNS bigint[] AS $pair$
 DECLARE
     s bigint;
     d bigint;
+    left_shard bigint;
+    right_shard bigint := 0;
 BEGIN
+    PERFORM pgadj_p0.check_writer();
     PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
     IF src_key<>dst_key THEN
         PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
@@ -330,11 +367,21 @@ BEGIN
     s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
     d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
     IF s IS NULL OR d IS NULL THEN RETURN NULL; END IF;
-    PERFORM pgadj_p0.lock_sparse(least(s,d));
-    IF s<>d THEN PERFORM pgadj_p0.lock_sparse(greatest(s,d)); END IF;
-    RETURN ARRAY[s,d];
+    IF typ IS NULL THEN
+        typ := (SELECT rel_type FROM pgadj_p0.edge WHERE eid=edge_key AND src=s AND dst=d);
+        IF typ IS NULL THEN RETURN NULL; END IF;
+    END IF;
+    left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key);
+    IF s<>d THEN right_shard := pgadj_p0.guard_route(greatest(s,d),typ,edge_key); END IF;
+    IF least(left_shard,right_shard)>0 AND left_shard<>right_shard THEN
+        PERFORM pgadj_p0.lock_ref(least(left_shard,right_shard),false);
+    END IF;
+    IF greatest(left_shard,right_shard)>0 THEN
+        PERFORM pgadj_p0.lock_ref(greatest(left_shard,right_shard),false);
+    END IF;
+    RETURN ARRAY[s,d,typ::bigint];
 END;
-$pair$ LANGUAGE plpgsql VOLATILE STRICT;
+$pair$ LANGUAGE plpgsql VOLATILE;
 
 -- A mutable X1 has either its inline pairs or exactly one XDRef.
 -- Within an XD size class only the XD payload changes. On migration insert
@@ -423,6 +470,8 @@ DECLARE
     grp_ref bigint;
 BEGIN
     IF n<=8 THEN RETURN pairs; END IF;
+    fanout := greatest(1,pgadj_p0.word(x,1)::integer);
+    IF fanout NOT IN (1,2,4,8,16,32,64) THEN RAISE EXCEPTION 'invalid shard floor'; END IF;
     WHILE n>fanout*45 AND fanout<64 LOOP fanout := fanout*2; END LOOP;
     grp[4] := fanout;
     FOR j IN 0..fanout-1 LOOP
@@ -563,7 +612,7 @@ DECLARE
     d bigint;
 BEGIN
     IF edge_key<=0 THEN RAISE EXCEPTION 'expected positive EID'; END IF;
-    endpoints := pgadj_p0.lock_pair(src_key,dst_key);
+    endpoints := pgadj_p0.lock_pair(src_key,dst_key,edge_key,edge_type);
     IF endpoints IS NULL THEN RETURN false; END IF;
     s := endpoints[1];
     d := endpoints[2];
@@ -585,12 +634,12 @@ DECLARE
     d bigint;
     e record;
 BEGIN
-    endpoints := pgadj_p0.lock_pair(src_key,dst_key);
+    endpoints := pgadj_p0.lock_pair(src_key,dst_key,edge_key,NULL);
     IF endpoints IS NULL THEN RETURN false; END IF;
     s := endpoints[1];
     d := endpoints[2];
     FOR e IN DELETE FROM pgadj_p0.edge
-        WHERE eid=edge_key AND src=s AND dst=d RETURNING rel_type LOOP
+        WHERE eid=edge_key AND src=s AND dst=d AND rel_type=endpoints[3] RETURNING rel_type LOOP
         IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
         PERFORM pgadj_p0.edit_side(s,d,edge_key,e.rel_type,true);
         IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
@@ -615,6 +664,7 @@ DECLARE
     i integer;
     e record;
 BEGIN
+    PERFORM pgadj_p0.check_writer();
     PERFORM pg_advisory_xact_lock(person_key);
     x := (SELECT x1ref FROM pgadj_p0.person WHERE kid=person_key);
     IF x IS NULL THEN RETURN false; END IF;
@@ -628,7 +678,7 @@ BEGIN
         owners := array_append(owners,pgadj_p0.peer_ref(arcs[2*i-1]));
     END LOOP;
     FOR owner_ref IN SELECT DISTINCT v FROM unnest(owners) v ORDER BY v LOOP
-        PERFORM pgadj_p0.lock_sparse(owner_ref);
+        PERFORM pgadj_p0.lock_ref(owner_ref,false);
     END LOOP;
     SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
@@ -637,6 +687,7 @@ BEGIN
     IF NOT detach AND (coalesce(array_length(arcs,1),0)/2)<>0 THEN
         RAISE EXCEPTION 'person still has relationships';
     END IF;
+    -- All owners are locked exclusively here, including their Dense routes.
     -- Only the transaction that removes an edge may edit the opposite X1.
     -- A competing delete of that endpoint has to resolve the same edge.
     IF detach AND (coalesce(array_length(arcs,1),0)/2)>0 THEN
