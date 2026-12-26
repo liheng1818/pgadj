@@ -42,3 +42,33 @@ extern SnapshotData* GetActiveSnapshot();
 extern bool UHeapFetch(RelationData*, SnapshotData*, ItemPointer, UHeapTupleData*,
                        int*, bool, bool, bool*);
 extern void ReleaseBuffer(int);
+
+// Lite omits funcapi.h and nodes/execnodes.h. These layouts match the
+// ValuePerCall ABI in build 2397a86f (funcapi.h:56 and execnodes.h:262).
+#if __has_include("funcapi.h")
+#include "funcapi.h"
+#else
+struct FuncCallContext {
+    uint32 call_cntr, max_calls;
+    void *slot, *user_fctx, *attinmeta;
+    MemoryContext multi_call_memory_ctx;
+    TupleDesc tuple_desc;
+};
+enum ExprDoneCond { ExprSingleResult, ExprMultipleResult, ExprEndResult };
+struct ReturnSetInfo {
+    NodeTag type;
+    void* econtext;
+    TupleDesc expectedDesc;
+    int allowedModes, returnMode;
+    ExprDoneCond isDone;
+    void* setResult;
+    TupleDesc setDesc;
+};
+constexpr int SFRM_ValuePerCall = 1;
+extern FuncCallContext* init_MultiFuncCall(FunctionCallInfo);
+extern FuncCallContext* per_MultiFuncCall(FunctionCallInfo);
+extern void end_MultiFuncCall(FunctionCallInfo, FuncCallContext*);
+#endif
+static_assert(offsetof(FuncCallContext,user_fctx)==16 &&
+              offsetof(FuncCallContext,multi_call_memory_ctx)==32 &&
+              offsetof(ReturnSetInfo,isDone)==32, "unsupported SRF ABI");

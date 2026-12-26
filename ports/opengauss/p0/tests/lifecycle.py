@@ -30,6 +30,8 @@ def unpack(packed):
 
 
 def words(value):
+    if value == "{}":
+        return []
     return list(map(int, value.strip('{}').split(',')))
 
 

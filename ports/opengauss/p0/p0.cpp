@@ -17,6 +17,8 @@ PG_FUNCTION_INFO_V1(p2_bucket);
 PG_FUNCTION_INFO_V1(p2_record);
 PG_FUNCTION_INFO_V1(p2_route);
 PG_FUNCTION_INFO_V1(p2_scan);
+PG_FUNCTION_INFO_V1(p2_neighbors);
+PG_FUNCTION_INFO_V1(p2_profile);
 PG_FUNCTION_INFO_V1(p2_shard_scan);
 }
 
@@ -190,6 +192,7 @@ struct Reader {
 };
 
 #include "dense.h"
+#include "cursor.h"
 }
 
 extern "C" Datum p2_bucket(PG_FUNCTION_ARGS)
@@ -410,4 +413,54 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
     reader.word(ref, X1, 0);
     reader.close();
     PG_RETURN_INT64(ref);
+}
+
+static NeighborCursor* start_neighbors(FunctionCallInfo fcinfo, MemoryContext context)
+{
+    auto cursor=static_cast<NeighborCursor*>(MemoryContextAllocZero(context,sizeof(NeighborCursor)));
+    Reader reader;
+    cursor->start(reader,PG_GETARG_INT64(0),PG_GETARG_INT32(1),PG_GETARG_INT32(2),
+                  PG_GETARG_INT64(3),PG_GETARG_INT64(4));
+    reader.close();
+    return cursor;
+}
+
+extern "C" Datum p2_neighbors(PG_FUNCTION_ARGS)
+{
+    auto* result=reinterpret_cast<ReturnSetInfo*>(fcinfo->resultinfo);
+    if (!result || result->type!=T_ReturnSetInfo || !(result->allowedModes & SFRM_ValuePerCall))
+        elog(ERROR,"pgadj: neighbors requires a set-valued context");
+    if (!fcinfo->flinfo->fn_extra) {
+        FuncCallContext* ctx=init_MultiFuncCall(fcinfo);
+        ctx->user_fctx=start_neighbors(fcinfo,ctx->multi_call_memory_ctx);
+    }
+    FuncCallContext* ctx=per_MultiFuncCall(fcinfo);
+    auto cursor=static_cast<NeighborCursor*>(ctx->user_fctx);
+    Reader reader;
+    int64 row[4];
+    bool more=cursor->next(reader,row);
+    reader.close();
+    if (!more) {
+        end_MultiFuncCall(fcinfo,ctx);
+        result->isDone=ExprEndResult;
+        PG_RETURN_NULL();
+    }
+    ++ctx->call_cntr;
+    result->isDone=ExprMultipleResult;
+    Datum data[4];
+    for (int i=0; i<4; ++i) data[i]=Int64GetDatum(row[i]);
+    PG_RETURN_ARRAYTYPE_P(construct_array(data,4,INT8_TYPE,sizeof(int64),true,'d'));
+}
+
+extern "C" Datum p2_profile(PG_FUNCTION_ARGS)
+{
+    auto cursor=start_neighbors(fcinfo,CurrentMemoryContext);
+    int64 row[4];
+    Reader reader;
+    while (cursor->next(reader,row)) {}
+    reader.close();
+    Datum data[10];
+    for (int i=0; i<10; ++i) data[i]=Int64GetDatum(cursor->stats[i]);
+    pfree(cursor);
+    PG_RETURN_ARRAYTYPE_P(construct_array(data,10,INT8_TYPE,sizeof(int64),true,'d'));
 }
