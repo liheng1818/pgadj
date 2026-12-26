@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include <climits>
 #include "og7.h"
 #include "spi7.h"
@@ -195,6 +196,7 @@ struct Reader {
 #include "dense.h"
 #include "cursor.h"
 #include "read.h"
+#include "write.h"
 }
 
 extern "C" Datum p2_bucket(PG_FUNCTION_ARGS)

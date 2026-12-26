@@ -1,0 +1,168 @@
+// Cypher updates execute in the caller's transaction. Keep P2 lock ordering,
+// snapshot rechecks and tree surgery shared with the storage regression API.
+struct Dml : Query {
+    void exec(const char *sql,std::initializer_list<Scalar> input={})
+    {
+        Oid types[8];
+        Datum values[8];
+        char nulls[9]={};
+        int n=0;
+        for (auto v:input) {
+            if (n==8) elog(ERROR,"pgadj: too many DML parameters");
+            types[n]=INT8_TYPE;
+            values[n]=Int64GetDatum(v.number);
+            nulls[n]=v.missing ? 'n' : ' ';
+            ++n;
+        }
+        run(sql,false,n,types,values,nulls);
+    }
+    void perform(const char *sql,std::initializer_list<Scalar> input={})
+    {
+        exec(sql,input);
+        clear();
+    }
+    void changed()
+    {
+        if (count!=1)
+            ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                           errmsg("pgadj: concurrent modification, retry transaction")));
+        clear();
+    }
+};
+static Scalar val(int64 n) { return {n,false}; }
+
+static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
+{
+    Dml sql;
+    Scalar key=fields[SOURCE_KEY], ts={p.value.literal,!p.value.set};
+    if (p.action==NEW_NODE) {
+        sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+        sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
+                 "RETURNING pgadj_p0.ref(1,ctid)",{key});
+        Scalar x=sql.field(1);
+        sql.clear();
+        sql.exec("INSERT INTO pgadj_p0.person(kid,name,x1ref,ts) "
+                 "SELECT $1,vertex_label,$2,$3 FROM pgadj_p0.graph_mapping",{key,x,ts});
+        sql.changed();
+        fields[SOURCE_TS]=ts;
+    } else if (p.action==CHANGE_NODE) {
+        sql.perform("SELECT pg_advisory_xact_lock_shared($1)",{key});
+        sql.exec("UPDATE pgadj_p0.person SET ts=$2 WHERE kid=$1",{key,ts});
+        if (!sql.count) { sql.clear(); return; }
+        sql.changed();
+        fields[SOURCE_TS]=ts;
+    } else {
+        sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+        Entity old;
+        if (!old.lookup(key.number,false)) return;
+        fields[SOURCE_TS]=old.ts;
+        sql.exec("SELECT pgadj_p0.delete_person($1,$2=1)",{key,val(p.detach)});
+        if (!sql.field(1).number) elog(ERROR,"pgadj: vertex disappeared");
+        sql.clear();
+    }
+    out.emit(fields);
+}
+
+// The source and destination in a left-arrow query are reversed only for
+// storage. Projection variables still mean the original query endpoints.
+static void change_adjacency(Scalar src,Scalar dst,Scalar eid,Scalar type,Scalar ts,bool deleting)
+{
+    Dml sql;
+    sql.exec("SELECT pgadj_p0.lock_pair($1,$2,$3,$4::integer)",
+             {src,dst,eid,{type.number,deleting}});
+    int64 endpoints[5];
+    bool missing=false;
+    Datum d=SPI_getbinval(sql.table->vals[0],sql.table->tupdesc,1,&missing);
+    if (missing)
+        ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                       errmsg("pgadj: relationship changed, retry transaction")));
+    ArrayType *a=DatumGetArrayTypeP(d);
+    if (ARR_NDIM(a)!=1 || ARR_DIMS(a)[0]!=5 || readArray(a,endpoints)!=5 ||
+        endpoints[2]!=type.number) elog(ERROR,"pgadj: invalid locked endpoints");
+    sql.clear();
+    Scalar s=val(endpoints[0]),t=val(endpoints[1]);
+    if (deleting)
+        sql.exec("DELETE FROM pgadj_p0.edge WHERE eid=$1 AND src=$2 AND dst=$3 AND rel_type=$4",
+                 {eid,s,t,type});
+    else
+        sql.exec("INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type,ts) VALUES($1,$2,$3,$4::integer,$5)",
+                 {eid,s,t,type,ts});
+    sql.changed();
+    auto side=[&](bool inbound) {
+        sql.perform("SELECT pgadj_p0.edit_side($1,$2,$3,$4::integer,$5=1,$6=0)",
+                    {inbound?t:s,inbound?s:t,val(inbound ? -eid.number : eid.number),
+                     type,val(deleting),val(endpoints[inbound?4:3])});
+    };
+    if (t.number<s.number) side(true);
+    side(false);
+    if (t.number>s.number) side(true);
+}
+
+static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result &out)
+{
+    Dml sql;
+    Scalar src=fields[p.reverse ? PEER_KEY : SOURCE_KEY];
+    Scalar dst=fields[p.reverse ? SOURCE_KEY : PEER_KEY];
+    Scalar typ=val(type), ts={p.value.literal,!p.value.set};
+    sql.perform("SELECT pg_advisory_xact_lock_shared(least($1,$2))",{src,dst});
+    if (src.number!=dst.number)
+        sql.perform("SELECT pg_advisory_xact_lock_shared(greatest($1,$2))",{src,dst});
+    // Serialize the absent-edge check for MERGE, before resolving the
+    // current snapshot. Negative first keys are disjoint from P2's positive
+    // store references. Colliding pairs can wait but never share results.
+    Scalar first=val(-1-int64(uint64(src.number)&0x3fffffff));
+    Scalar second=val(int64(uint64(dst.number)&0x7fffffff));
+    sql.perform(p.action==NEW_EDGE ?
+        "SELECT pg_advisory_xact_lock_shared($1::integer,$2::integer)" :
+        "SELECT pg_advisory_xact_lock($1::integer,$2::integer)",{first,second});
+    Entity a,b;
+    if (!a.lookup(src.number,false) || !b.lookup(dst.number,false)) return;
+    if (p.action!=NEW_EDGE) {
+        // A fresh SPI snapshot after the pair lock also handles contended
+        // MERGE. Match every existing parallel edge, not only the first.
+        Dml matches;
+        matches.exec("SELECT n.eid,e.ts FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n "
+                     "JOIN pgadj_p0.edge e ON e.eid=n.eid AND e.src=$1 AND e.dst=$3 "
+                     "AND e.rel_type=$2 ORDER BY n.eid",{val(a.ref),typ,val(b.ref)});
+        for (uint32 i=0;i<matches.count;i++) {
+            Scalar id=matches.field(1,i);
+            fields[REL_ID]=id;
+            fields[REL_TS]=matches.field(2,i);
+            if (p.action==DROP_EDGE)
+                change_adjacency(src,dst,id,typ,fields[REL_TS],true);
+            else if (p.value.set) {
+                sql.exec("UPDATE pgadj_p0.edge SET ts=$1 WHERE eid=$2 AND src=$3 AND dst=$4",
+                         {ts,id,val(a.ref),val(b.ref)});
+                sql.changed();
+                fields[REL_TS]=ts;
+            }
+            out.emit(fields);
+        }
+        matches.clear();
+        if (matches.count || p.action!=MERGE_EDGE) return;
+    }
+    Scalar id=val(p.eid.literal);
+    if (!p.eid.set) {
+        do {
+            sql.exec("SELECT nextval('pgadj_p0.cypher_eid')::bigint");
+            id=sql.field(1);
+            sql.clear();
+            sql.exec("SELECT 1 FROM pgadj_p0.edge WHERE eid=$1",{id});
+            sql.clear();
+        } while (sql.count);
+    }
+    change_adjacency(src,dst,id,typ,ts,false);
+    fields[REL_TS]=ts;
+    fields[REL_ID]=id;
+    out.emit(fields);
+}
+static void execute_write(const GraphPlan &p,int type,Result &out)
+{
+    Dml sql;
+    sql.perform("SELECT pgadj_p0.check_writer()");
+    Scalar fields[DEGREE+1]={};
+    fields[SOURCE_KEY]=val(p.key.literal);
+    fields[PEER_KEY]=val(p.peer.literal);
+    if (p.expand) write_relationship(p,type,fields,out);
+    else write_vertex(p,fields,out);
+}
