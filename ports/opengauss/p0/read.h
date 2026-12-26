@@ -165,6 +165,15 @@ static int64 degree(Reader &r,int64 owner,int type,bool reverse)
     return cursor.counts[reverse ? 1 : 0]+cursor.counts[2];
 }
 
+static bool passes(const GraphPlan &p,const Scalar *fields)
+{
+    if (!p.filter.set) return true;
+    Scalar x=fields[p.tested];
+    if (x.missing) return false;
+    int64 v=p.filter.literal;
+    return p.compare & (x.number<v ? 1 : x.number==v ? 2 : 4);
+}
+
 static void execute_read(const GraphPlan &p,int type,Result &out)
 {
     Entity src={},peer={};
@@ -177,19 +186,19 @@ static void execute_read(const GraphPlan &p,int type,Result &out)
     }
     fields[SOURCE_KEY].number=p.key.literal;
     fields[SOURCE_TS]=src.ts;
-    if (!p.expand) { out.emit(fields); return; }
+    if (!p.expand) { if (passes(p,fields)) out.emit(fields); return; }
     Reader r;
-    if (count && !p.peer.set) {
+    if (count && !p.peer.set && !p.filter.set) {
         fields[DEGREE].number=degree(r,src.ref,type,p.reverse);
         out.emit(fields);
     } else {
-        bool props=false, keys=false;
+        bool props=p.filter.set && p.tested==REL_TS, keys=false;
         for (int i=0;i<p.ncols;i++) {
             props |= p.out[i]==REL_TS;
             keys |= p.out[i]==PEER_KEY;
         }
         auto cur=static_cast<NeighborCursor*>(palloc0(sizeof(NeighborCursor)));
-        cur->start(r,src.ref,type,p.reverse ? -1 : 1,peer.ref,p.nsort || count ? -1 : out.limit);
+        cur->start(r,src.ref,type,p.reverse ? -1 : 1,peer.ref,p.nsort || count || p.filter.set ? -1 : out.limit);
         PropertyBatch b={};
         int64 a[4];
         do {
@@ -199,14 +208,17 @@ static void execute_read(const GraphPlan &p,int type,Result &out)
                 if (keys) b.keys[b.count]=p.peer.set ? p.peer.literal : r.word(a[0],X1,2);
                 ++b.count;
             }
-            if (count) fields[DEGREE].number+=b.count;
+            if (count && !p.filter.set) fields[DEGREE].number+=b.count;
             else {
                 if (props && b.count) b.load();
                 for (int i=0;i<b.count;i++) {
                     fields[REL_ID].number=DatumGetInt64(b.ids[i]);
                     fields[REL_TS]=b.values[i];
                     fields[PEER_KEY].number=b.keys[i];
-                    out.emit(fields);
+                    if (passes(p,fields)) {
+                        if (count) ++fields[DEGREE].number;
+                        else out.emit(fields);
+                    }
                 }
             }
         } while (b.count==b.N);

@@ -9,7 +9,7 @@ all: pgadj_p0.so
 check-env:
 	@test -n "$(GAUSSHOME)" && test -f "$(inc)/postgres.h" || { echo "Set GAUSSHOME to the openGauss 7.0.0 installation"; exit 1; }
 	@grep 'DEF_GS_VERSION' "$(inc)/pg_config.h" | grep -qi 'opengauss.*7\.0\.0 ' || { echo "Requires openGauss 7.0.0 headers"; exit 1; }
-pgadj_p0.so: p0.cpp host.cpp og7.h dense.h cursor.h spi7.h read.h plan.h write.h scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
+pgadj_p0.so: p0.cpp host.cpp og7.h dense.h cursor.h spi7.h read.h plan.h write.h gateway.h scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
 install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"

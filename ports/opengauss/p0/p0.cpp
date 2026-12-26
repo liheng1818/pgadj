@@ -468,3 +468,4 @@ extern "C" Datum p2_profile(PG_FUNCTION_ARGS)
     pfree(cursor);
     PG_RETURN_ARRAYTYPE_P(construct_array(data,10,INT8_TYPE,sizeof(int64),true,'d'));
 }
+#include "gateway.h"

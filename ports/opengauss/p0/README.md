@@ -1,6 +1,28 @@
-# pgadj P2 · openGauss 7.0.0 的原生邻接寻址验证
+# pgadj P3 · openGauss 7.0.0 单跳 Cypher 与原生图存储
 
 本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
+
+## P3 应用入口
+
+使用空的专用库，`install.sql` 一并创建 pgadj 和 pgadj_p0 两个 schema。P2 的表和函数不可直接混装。已有的 P2 客户端仅用于存储测试和维护，不应与 Cypher 同时作为业务写入口。SQL 入口与 PostgreSQL 版形式一致，当前结果列仅支持 bigint，写入无 RETURN 时声明一个占位 bigint 列，结果为空集。
+
+```sql
+SELECT * FROM pgadj.cypher('lb','CREATE (v:V {kid:$k,ts:$v}) RETURN v.kid',
+                            '{"k":1,"v":10}') AS t(kid bigint);
+SELECT * FROM pgadj.cypher('lb','CREATE (v:V {kid:2,ts:12}) RETURN v.kid') AS t(kid bigint);
+SELECT * FROM pgadj.cypher('lb',
+  'MATCH (a:V {kid:$s}),(b:V {kid:$t}) MERGE (a)-[e:R]->(b) SET e.ts=$v RETURN e.ts',
+  '{"s":1,"t":2,"v":42}') AS t(ts bigint);
+SELECT * FROM pgadj.cypher('lb',
+  'MATCH (a:V {kid:1})-[r:R]->(b:V) RETURN b.kid AS dst,r.ts AS ts ORDER BY ts DESC,dst LIMIT 20')
+  AS t(dst bigint,ts bigint);
+```
+
+- 单库一张可变图。初始映射为 lb、顶点 V、关系 R（类型号 7）。pgadj_p0.graph_mapping 由管理员在空图配置，已有数据时请勿更改。kid 和 eid 为唯一键，ts 为可空 bigint。X1 的第三个字存放只读业务键副本，可由相邻顶点的 X1Ref 直接取得 kid。没有独立 VID 或反向查找索引。关系属性按 eid 分批查边表。自动 eid 由序列发放，回滚可留空洞。
+- 复用 src/cypher 的词法器、GLR 语法器和 AST。P3 的绑定器与执行器针对单跳属性图。支持按 kid 匹配顶点、左右有向单跳、端点过滤、一个整数属性比较、投影、count(r)、别名排序和 LIMIT。无条件出入度使用分片计数，带属性或目标过滤时遍历计数。带排序的 LIMIT 在检查候选项时维护有界堆，不依赖物理顺序。
+- 支持单点 CREATE、双端已绑定的关系 CREATE/MERGE、SET ts、WITH 保存旧值后 DELETE、DETACH DELETE。MERGE 按有向端点对加锁后重新匹配，已有平行边会全部匹配。事务隔离与 P2 的重试约定相同。当前不支持任意属性类型、实体结果、可变长度路径、完整 WITH、全图扫描、多图、完整 openCypher 或 Bolt。
+- 仅对专用库管理员开放。加载进程内扩展需要与目标实例匹配的 openGauss 7.0.0 SDK。另需 **PostgreSQL 18 服务端头文件**，设置 PG18_INCLUDEDIR 或确保 pg_config 对应 18 版。仅用于语法树的独立 C 编译单元，不需要 PostgreSQL 运行实例或链接 PostgreSQL 库。Lite 的 SPI 与返回集合 ABI 位于 spi7.h 和 og7.h。
+- 在新安装的空库运行 `python3 tests/cypher.py`，验证 8 个会话竞争同一个 MERGE、旧快照、错误回滚、过滤、排序、计数与删除。该脚本保留部分数据。
 
 ## 四项能力
 
@@ -15,7 +37,7 @@
 
 - **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst, rel_type)。两个端点保存物理 X1Ref。对外写接口只收业务键。add_edge 的第四个参数是 0～65535 的关系类型，省略时为 1。每个 X1 内联 5 个邻接项，溢出后由 XD 承载稀疏邻接，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1、XD 和 Dense 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
 - **固定压测图**是 seed(n) 生成的有向环和一个带 32 个叶块的热点目录。仅固定图允许 replace_arc 和跨窗口缓存引用。它测量物理邻接替换，一次调用不代表双端 EC。固定图和可删改图各用一个空测试库。
-- **边界**　可删改图支持 X1、四档 XD 和分片 Dense。稀疏部分上限为 94 个邻接项。每个普通分片直接存 60 项，满后可分裂或使用局部邻接树。Cypher 和 mgbench 尚未接入。读路径由 C++ 实现，写入通过 PL/pgSQL 和 Ustore DML 实现。
+- **边界**　可删改图支持 X1、四档 XD 和分片 Dense。稀疏部分上限为 94 个邻接项。每个普通分片直接存 60 项，满后可分裂或使用局部邻接树。Cypher 入口见下文。读写执行器使用 C++，存储层继续复用 P2 的 PL/pgSQL 锁协议、邻接维护和 Ustore DML。
 
 ## 稀疏邻接
 
@@ -37,6 +59,7 @@ export PATH="$GAUSSHOME/bin:$PATH"
 export LD_LIBRARY_PATH="$GAUSSHOME/lib:${LD_LIBRARY_PATH:-}"
 : "${PGDATABASE:?select a new disposable PG-compatible database}"
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -c 'SELECT version(); SHOW sql_compatibility; SHOW block_size; SHOW enable_ustore; SHOW undo_zone_count; SHOW max_connections;'
+export PG18_INCLUDEDIR="${PG18_INCLUDEDIR:-$(pg_config --includedir-server)}"
 make clean
 make
 make install

@@ -16,7 +16,9 @@ typedef struct {
     int reltype;
 } Mapping;
 typedef struct {
-    Input key, peer, value, eid, limit;
+    Input key, peer, value, eid, limit, filter;
+    Field tested;
+    int compare; /* bit mask: less=1, equal=2, greater=4 */
     Action action;
     int expand, reverse, detach, ncols, nsort;
     Field out[MAX_OUTPUTS];

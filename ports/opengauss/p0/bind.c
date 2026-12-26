@@ -38,11 +38,31 @@ static Field property(Scope *s,Node *n) {
 static Input value(Node *n) {
     Input v={.set=1};
     need(n,"missing value");
+    bool minus=false;
+    if (IsA(n,A_Expr)) {
+        A_Expr *op=(A_Expr *)n;
+        A_Const *zero=(A_Const *)op->lexpr;
+        need(list_length(op->name)==1 && eq(strVal(linitial(op->name)),"-") &&
+             zero && IsA(zero,A_Const) && IsA(&zero->val,Integer) &&
+             intVal(&zero->val)==0 && op->rexpr && IsA(op->rexpr,A_Const),"expected numeric literal");
+        n=op->rexpr;
+        minus=true;
+    }
     if (is_ag_node(n,cypher_param)) v.param=((cypher_param *)n)->name;
     else if (IsA(n,A_Const) && !((A_Const *)n)->isnull && IsA(&((A_Const *)n)->val,Integer))
         v.literal=intVal(&((A_Const *)n)->val);
     else if (is_ag_node(n,cypher_integer_const)) v.literal=((cypher_integer_const *)n)->integer;
-    else og_parse_error("expected an integer literal or a parameter");
+    else if (IsA(n,A_Const) && IsA(&((A_Const *)n)->val,Float)) {
+        const char *digits=((A_Const *)n)->val.fval.fval;
+        char *end;
+        errno=0;
+        unsigned long long magnitude=strtoull(digits,&end,10);
+        need(!errno && end!=digits && !*end && magnitude<=(uint64_t)INT64_MAX+minus,
+             "expected a bigint literal");
+        if (magnitude>(uint64_t)INT64_MAX) { v.literal=INT64_MIN; return v; }
+        v.literal=(int64_t)magnitude;
+    } else og_parse_error("expected an integer literal or a parameter");
+    if (minus) v.literal=-v.literal;
     return v;
 }
 static void props(Scope *s,Node *n,Input *key,bool creating,bool rel) {
@@ -78,11 +98,21 @@ static void predicate(Scope *s,Node *n) {
     }
     need(is_ag_node(n,cypher_comparison_aexpr),"expected a key equality");
     cypher_comparison_aexpr *e=(cypher_comparison_aexpr *)n;
-    need(list_length(e->name)==1 && eq(strVal(linitial(e->name)),"="),"expected equality");
+    need(list_length(e->name)==1,"expected a binary predicate");
+    const char *op=strVal(linitial(e->name));
     Field f=property(s,e->lexpr);
     Input *key=f==SOURCE_KEY ? &s->p->key : f==PEER_KEY ? &s->p->peer : NULL;
-    need(key && !key->set,"invalid or duplicate key filter");
-    *key=value(e->rexpr);
+    if (key) {
+        need(eq(op,"=") && !key->set,"invalid or duplicate key equality");
+        *key=value(e->rexpr);
+        return;
+    }
+    need(!s->p->filter.set,"only one numeric property filter is supported");
+    s->p->tested=f;
+    s->p->filter=value(e->rexpr);
+    s->p->compare=eq(op,"<") ? 1 : eq(op,"=") ? 2 : eq(op,"<=") ? 3 :
+                  eq(op,">") ? 4 : eq(op,"<>") ? 5 : eq(op,">=") ? 6 : 0;
+    need(s->p->compare,"unknown comparison");
 }
 static void pattern(Scope *s,Node *node,bool create,bool merge) {
     GraphPlan *p=s->p;
@@ -219,6 +249,7 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
         }
     }
     need(p->key.set && (!s.pair || (p->expand && p->peer.set)),"missing vertex kid");
+    need(!p->filter.set || p->action==READ_GRAPH,"property comparisons are read-only");
     need(p->action!=READ_GRAPH || p->ncols,"read requires RETURN");
     need(!p->expand || p->action==READ_GRAPH || p->peer.set,"edge write needs both keys");
     need((p->action!=DROP_NODE && p->action!=DROP_EDGE) || s.with || !p->ncols,

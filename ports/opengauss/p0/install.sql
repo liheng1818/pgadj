@@ -735,6 +735,7 @@ $delete$ LANGUAGE plpgsql VOLATILE STRICT;
 
 \ir maintenance.sql
 \ir traversal.sql
+\ir cypher.sql
 
 REVOKE ALL ON ALL TABLES IN SCHEMA pgadj_p0 FROM PUBLIC;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA pgadj_p0 FROM PUBLIC;
