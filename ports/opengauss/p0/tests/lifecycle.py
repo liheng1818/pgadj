@@ -22,33 +22,41 @@ def expect_error(db, expr, reason):
         raise RuntimeError('expected rejection of ' + expr)
 
 
+def unpack(packed):
+    # Independent of the C++ codec, including signed bigint values.
+    if not packed:
+        return 0, None
+    return (1 << 48) | (packed & ((1 << 48)-1)), (packed >> 48) & 65535
+
+
 def graph(db):
     """Independently match every physical slot against the business tables."""
     people = {int(k): int(r) for k, r in db.query('SELECT kid,x1ref FROM pgadj_p0.person')}
     live = set(people.values())
     require(len(live) == len(people), 'aliased X1 in person')
     edges = Counter()
-    for e, s, d in db.query('SELECT eid,src,dst FROM pgadj_p0.edge'):
+    for e, s, d, t in db.query('SELECT eid,src,dst,rel_type FROM pgadj_p0.edge'):
         s, d, e = int(s), int(d), int(e)
         require(s in live and d in live and e > 0, 'dangling endpoint')
-        edges[s, d, e] += 1
+        edges[s, d, e, int(t)] += 1
         if d != s:
-            edges[d, s, -e] += 1
+            edges[d, s, -e, int(t)] += 1
     actual = Counter()
     seen = set()
     rows = db.query('SELECT pgadj_p0.ref(1,ctid),peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
                     'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0) FROM pgadj_p0.x1')
     for row in rows:
         r, *pairs, first = map(int, row)
-        require(r in live and first == pairs[0], 'X1 unreachable or wrong first hop')
+        require(r in live and first == unpack(pairs[0])[0], 'X1 unreachable or wrong first hop')
         seen.add(r)
         empty = False
         for peer, eid in zip(pairs[::2], pairs[1::2]):
             if not peer and not eid:
                 empty = True
             else:
+                peer, rel_type = unpack(peer)
                 require(not empty and peer in live and eid, 'broken or noncompact arc')
-                actual[r, peer, eid] += 1
+                actual[r, peer, eid, rel_type] += 1
     require(seen == live and edges == actual, 'missing or unexpected directional arc')
     return people, actual
 
@@ -58,8 +66,15 @@ def check_edits(db):
     try:
         for i in range(1, 9):
             call(db, f"create_person({i},'v')")
+        for typ in (0, 1, 32767, 32768, 65535):
+            x = db.one('SELECT x1ref FROM pgadj_p0.person WHERE kid=1')
+            raw = call(db, f'pack_peer({x},{typ})')
+            require(unpack(int(raw)) == (int(x), typ) and
+                    call(db, f'peer_ref({raw})') == x and
+                    int(call(db, f'arc_type({raw})')) == typ, 'type codec')
         for eid, (s, d) in enumerate([(1, 2), (2, 1), (1, 2), (1, 1), (3, 1)], 1):
-            require(call(db, f'add_edge({s},{d},{eid})') == 't', 'insert failed')
+            typ = [0, 65535, 1, 32768, 32767][eid-1]
+            require(call(db, f'add_edge({s},{d},{eid},{typ})') == 't', 'insert failed')
         require(sum(graph(db)[1].values()) == 9, 'bad self loop or parallel edges')
         db.query('SAVEPOINT full_row')
         expect_error(db, 'add_edge(4,1,99)', 'inline capacity exceeded')
@@ -196,7 +211,7 @@ def reuse(writer, reader, timeout):
             require(call(writer, f'delete_person({former},true)') == 'f', 'stale deletion')
             require(call(writer, f'add_edge(1,{fresh},992)') == 't', 'new occupant not writable')
             after, arcs = graph(reader)
-            require(after == now and arcs == Counter({(now[1], r, 992): 1, (r, now[1], -992): 1}),
+            require(after == now and arcs == Counter({(now[1], r, 992, 1): 1, (r, now[1], -992, 1): 1}),
                     'replacement edge mismatch')
             return dict(retired=len(retired), reused_while_reading=0, reused=len(matches),
                         same_page_inserts_while_reading=same_pages,

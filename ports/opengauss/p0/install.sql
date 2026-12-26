@@ -4,6 +4,12 @@ CREATE SCHEMA pgadj_p0;
 REVOKE ALL ON SCHEMA pgadj_p0 FROM PUBLIC;
 CREATE FUNCTION pgadj_p0.ref(integer,tid) RETURNS bigint
 AS '$libdir/pgadj_p0','p0_ref' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.pack_peer(bigint,integer) RETURNS bigint
+AS '$libdir/pgadj_p0','p1_pack_peer' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.peer_ref(bigint) RETURNS bigint
+AS '$libdir/pgadj_p0','p1_peer' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.arc_type(bigint) RETURNS integer
+AS '$libdir/pgadj_p0','p1_type' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.pos(bigint) RETURNS tid
 AS '$libdir/pgadj_p0','p0_tid' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.word(bigint,integer) RETURNS bigint
@@ -17,7 +23,8 @@ CREATE TABLE pgadj_p0.person (
     kid bigint PRIMARY KEY, name text NOT NULL, x1ref bigint NOT NULL
 ) WITH (storage_type=ustore);
 CREATE TABLE pgadj_p0.edge (
-    eid bigint PRIMARY KEY CHECK (eid>0), src bigint NOT NULL, dst bigint NOT NULL
+    eid bigint PRIMARY KEY CHECK (eid>0), src bigint NOT NULL, dst bigint NOT NULL,
+    rel_type integer NOT NULL CHECK(rel_type BETWEEN 0 AND 65535)
 ) WITH (storage_type=ustore);
 
 -- Fixed non-null words: flags=0 for mutable vertices, 1 for the isolated
@@ -174,7 +181,7 @@ $create$ LANGUAGE plpgsql VOLATILE STRICT;
 
 -- Private helper. The caller holds the endpoint locks or is removing an
 -- edge it just deleted. Lock before reading the arrays to avoid lost writes.
-CREATE FUNCTION pgadj_p0.edit_inline(x bigint, other_x bigint, signed_eid bigint, removing boolean)
+CREATE FUNCTION pgadj_p0.edit_inline(x bigint, other_x bigint, signed_eid bigint, edge_type integer, removing boolean)
 RETURNS void AS $edit$
 DECLARE
     target tid := pgadj_p0.pos(x);
@@ -184,6 +191,7 @@ DECLARE
     ids bigint[];
     j integer;
     slot_no integer := 0;
+    encoded bigint := pgadj_p0.pack_peer(other_x,edge_type);
 BEGIN
     IF (x >> 48)<>1 OR (other_x >> 48)<>1 OR signed_eid=0 THEN
         RAISE EXCEPTION 'invalid inline arc';
@@ -194,7 +202,7 @@ BEGIN
     peers := ARRAY[row_x.peer,row_x.r2,row_x.r3,row_x.r4,row_x.r5];
     ids := ARRAY[row_x.eid,row_x.e2,row_x.e3,row_x.e4,row_x.e5];
     FOR j IN 1..5 LOOP
-        IF (removing AND ids[j]=signed_eid AND peers[j]=other_x)
+        IF (removing AND ids[j]=signed_eid AND peers[j]=encoded)
             OR (NOT removing AND ids[j]=0) THEN
             slot_no := j;
             EXIT;
@@ -213,7 +221,7 @@ BEGIN
         peers[5] := 0;
         ids[5] := 0;
     ELSE
-        peers[slot_no] := other_x;
+        peers[slot_no] := encoded;
         ids[slot_no] := signed_eid;
     END IF;
     UPDATE pgadj_p0.x1 SET peer=peers[1],eid=ids[1],r2=peers[2],e2=ids[2],
@@ -223,7 +231,7 @@ BEGIN
 END;
 $edit$ LANGUAGE plpgsql VOLATILE STRICT;
 
-CREATE FUNCTION pgadj_p0.add_edge(src_key bigint, dst_key bigint, edge_key bigint)
+CREATE FUNCTION pgadj_p0.add_edge(src_key bigint, dst_key bigint, edge_key bigint, edge_type integer DEFAULT 1)
 RETURNS boolean AS $add$
 DECLARE
     s bigint;
@@ -238,11 +246,11 @@ BEGIN
     s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
     d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
     IF s IS NULL OR d IS NULL THEN RETURN false; END IF;
-    INSERT INTO pgadj_p0.edge(eid,src,dst) VALUES(edge_key,s,d);
+    INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
     -- Take X1 row locks in physical order, including for reciprocal edges.
-    IF d<s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,false); END IF;
-    PERFORM pgadj_p0.edit_inline(s,d,edge_key,false);
-    IF d>s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,false); END IF;
+    IF d<s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,edge_type,false); END IF;
+    PERFORM pgadj_p0.edit_inline(s,d,edge_key,edge_type,false);
+    IF d>s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,edge_type,false); END IF;
     RETURN true;
 END;
 $add$ LANGUAGE plpgsql VOLATILE STRICT;
@@ -271,9 +279,9 @@ BEGIN
     IF detach AND arcs.eid<>0 THEN
         FOR e IN DELETE FROM pgadj_p0.edge
             WHERE eid IN (abs(arcs.eid),abs(arcs.e2),abs(arcs.e3),abs(arcs.e4),abs(arcs.e5))
-              AND (src=x OR dst=x) RETURNING eid,src,dst LOOP
-            IF e.src<>x THEN PERFORM pgadj_p0.edit_inline(e.src,x,e.eid,true); END IF;
-            IF e.dst<>x THEN PERFORM pgadj_p0.edit_inline(e.dst,x,-e.eid,true); END IF;
+              AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
+            IF e.src<>x THEN PERFORM pgadj_p0.edit_inline(e.src,x,e.eid,e.rel_type,true); END IF;
+            IF e.dst<>x THEN PERFORM pgadj_p0.edit_inline(e.dst,x,-e.eid,e.rel_type,true); END IF;
         END LOOP;
     END IF;
     DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=0 AND dense_root=0;

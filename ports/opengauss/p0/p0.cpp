@@ -3,6 +3,9 @@
 extern "C" {
 PG_MODULE_MAGIC;
 PG_FUNCTION_INFO_V1(p0_ref);
+PG_FUNCTION_INFO_V1(p1_pack_peer);
+PG_FUNCTION_INFO_V1(p1_peer);
+PG_FUNCTION_INFO_V1(p1_type);
 PG_FUNCTION_INFO_V1(p0_tid);
 PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
@@ -28,6 +31,18 @@ ItemPointerData position(int64 ref)
     ItemPointerData tid;
     ItemPointerSet(&tid, BlockNumber(uint64(ref) >> BLOCK_SHIFT), ref & 0xffff);
     return tid;
+}
+
+// An adjacency always targets X1, so its high 16 bits hold the type
+// instead of the store tag. Type 1 preserves the benchmark's X1Ref bits.
+constexpr uint64 TID_MASK = (1ULL << STORE_SHIFT) - 1;
+int64 peerRef(int64 packed)
+{
+    if (!packed)
+        return 0;
+    int64 ref = (int64(X1) << STORE_SHIFT) | (uint64(packed) & TID_MASK);
+    position(ref);
+    return ref;
 }
 
 // Open each store at most once per traversal. The active statement snapshot
@@ -78,6 +93,30 @@ struct Reader {
 };
 }
 
+extern "C" Datum p1_pack_peer(PG_FUNCTION_ARGS)
+{
+    int64 ref = PG_GETARG_INT64(0);
+    int type = PG_GETARG_INT32(1);
+    position(ref);
+    if (kind(ref) != X1 || type < 0 || type > 65535)
+        elog(ERROR, "pgadj_p0: invalid endpoint or relationship type");
+    PG_RETURN_INT64(int64((uint64(type) << STORE_SHIFT) | (uint64(ref) & TID_MASK)));
+}
+
+extern "C" Datum p1_peer(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT64(peerRef(PG_GETARG_INT64(0)));
+}
+
+extern "C" Datum p1_type(PG_FUNCTION_ARGS)
+{
+    int64 packed = PG_GETARG_INT64(0);
+    if (!packed)
+        PG_RETURN_NULL();
+    peerRef(packed);
+    PG_RETURN_INT32(uint64(packed) >> STORE_SHIFT);
+}
+
 extern "C" Datum p0_ref(PG_FUNCTION_ARGS)
 {
     int k = PG_GETARG_INT32(0);
@@ -116,7 +155,7 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
     Reader reader;
     for (int i = 0; i < hops; ++i) {
         if (i || route == -1) {
-            ref = reader.word(ref, X1, 6);
+            ref = peerRef(reader.word(ref, X1, 6));
         } else if (route == 0) {
             int64 xd = reader.word(ref, X1, 4);
             if (!xd) { reader.close(); PG_RETURN_NULL(); }
