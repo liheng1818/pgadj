@@ -432,6 +432,45 @@ static void gbpath(GQuery *q,GPath *p,cypher_path *a)
         p->slot=gdeclare(q,a->var_name);
     }
 }
+/* A search can be reused across endpoint pairs only for deterministic,
+ * node-local tests. Keep the original WHERE to recheck the final witness.
+ * Never move tests across OR, NOT, another MATCH or a WITH boundary. */
+static bool
+g_node_local(GExpr *e,int slot)
+{
+    if(!e || e->sub) return false;
+    check_stack_depth();
+    switch(e->op){
+        case X_VAR: return e->slot==slot;
+        case X_CONST: return true;
+        case X_PROP: case X_NULL: case X_AND: case X_OR: case X_NOT: case X_OP:
+            for(int i=0;i<e->n;i++)
+                if(!g_node_local(e->a[i],slot)) return false;
+            return true;
+        default: return false;
+    }
+}
+
+static void
+g_shortest_filters(GQuery *q,GPath *p,GExpr *where)
+{
+    int n=where->op==X_AND?where->n:1;
+    for(int i=0;i<n;i++){
+        GExpr *e=where->op==X_AND?where->a[i]:where;
+        GExpr *nodes;
+        if(e->op!=X_QUANT || e->elem!=CPFK_ALL) continue;
+        nodes=e->a[0];
+        if(nodes->op!=X_CALL || !gxstr(nodes->name,"nodes") || nodes->n!=1 ||
+           nodes->a[0]->op!=X_VAR || nodes->a[0]->slot!=p->slot ||
+           !g_node_local(e->a[1],e->slot)) continue;
+        if(!p->node_filters){
+            p->node_filters=gxnew(GExpr *,n);
+            gop(q,"ShortestNodeFilter");
+        }
+        p->node_filters[p->nfilters++]=e;
+    }
+}
+
 static GMatch *gbmatch(GQuery *q,List *patterns,Node *where,bool optional)
 {
     GMatch *m=gxnew(GMatch,1);
@@ -458,6 +497,10 @@ static GMatch *gbmatch(GQuery *q,List *patterns,Node *where,bool optional)
         }
     }
     gn_pattern(q,m);
+    if(m->where) for(int i=0;i<m->n;i++){
+        GPath *p=&m->p[i];
+        if(p->shortest && p->slot>=0) g_shortest_filters(q,p,m->where);
+    }
     /* Push only independent conjuncts across an inner pattern boundary.
      * Keeping the original predicate preserves three-valued semantics. */
     if(m->n>1 && m->where && m->where->op==X_AND){

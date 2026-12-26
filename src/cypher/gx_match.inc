@@ -207,6 +207,23 @@ typedef struct GSearch {
     GBNode *head,*tail;
 } GSearch;
 
+/* Test a candidate before marking it visited or adding predecessors.
+ * NULL cannot satisfy ALL in a WHERE clause. Restore the quantifier slot
+ * even on rejection, since it is shared with final predicate evaluation. */
+static inline bool
+g_shortest_accept(GQuery *q,GPath *p,int64 id)
+{
+    for(int i=0;i<p->nfilters;i++){
+        GExpr *e=p->node_filters[i];
+        GV saved=q->env[e->slot],result;
+        q->env[e->slot]=gnode(id);
+        result=geval(q,e->a[1]);
+        q->env[e->slot]=saved;
+        if(!gx_true(result)) return false;
+    }
+    return true;
+}
+
 #include "gx_bidirectional.inc"
 
 /* One lazy BFS per source and path descriptor. Finish the predecessor
@@ -221,6 +238,7 @@ static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
     MemoryContext old;
     bool reuse=!base && w->out;
     gxneed(r->lo<=1,"shortest path lower bound must be zero or one");
+    if(p->nfilters && (!g_shortest_accept(q,p,start) || !g_shortest_accept(q,p,target))) return;
     if(pgadj_bidirectional && reuse && start!=target && !w->out->multi &&
        (!p->v[0].fresh || p->v[0].seek[0]) && (!p->v[1].fresh || p->v[1].seek[0])){
         gb_pair(w,pi,start,target);
@@ -260,6 +278,7 @@ static void gshortest(GWalk *w,int pi,int64 start,int64 target,GUsed *base)
                 GUsed *prior;
                 for(prior=base;prior && prior->edge->id!=edges[i].id;prior=prior->prev);
                 if(prior) continue;
+                if(p->nfilters && !g_shortest_accept(q,p,id)) continue;
                 v=hash_search(cache->seen,&id,HASH_ENTER,&found);
                 if(!found){
                     gxneed(u->depth<GX_DEPTH,"shortest path exceeds depth guard");

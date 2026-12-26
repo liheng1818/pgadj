@@ -64,7 +64,9 @@ gb_pair(GWalk *w,int pi,int64 start,int64 target)
                 for(int i=0;i<n;i++){
                     int64 id=other_end(edges+i,u->id);
                     bool found;
-                    GBNode *v=hash_search(a->seen,&id,HASH_ENTER,&found);
+                    GBNode *v;
+                    if(p->nfilters && !g_shortest_accept(q,p,id)) continue;
+                    v=hash_search(a->seen,&id,HASH_ENTER,&found);
                     if(!found){
                         GBNode *opp=hash_search(b->seen,&id,HASH_FIND,NULL);
                         *v=(GBNode){.id=id,.depth=a->depth,.next=a->first};

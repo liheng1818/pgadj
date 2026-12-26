@@ -92,6 +92,8 @@ typedef struct GRel {
 } GRel;
 struct GPath {
     GExpr *early;
+    int nfilters;
+    GExpr **node_filters; /* ALL(v IN nodes(path) WHERE ...) conjuncts */
     int bound;
     struct GSearch *cache;
     GVertex *v;
