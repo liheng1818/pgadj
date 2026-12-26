@@ -1,0 +1,29 @@
+#pragma once
+#include <stdint.h>
+
+/* No server headers here. Parser-owned strings live in the query context. */
+typedef struct {
+    const char *param;
+    int64_t literal;
+    int set;
+} Input;
+typedef enum { READ_GRAPH, NEW_NODE, CHANGE_NODE, DROP_NODE,
+               NEW_EDGE, CHANGE_EDGE, DROP_EDGE, MERGE_EDGE } Action;
+typedef enum { SOURCE_KEY, SOURCE_TS, PEER_KEY, REL_TS, REL_ID, DEGREE } Field;
+enum { MAX_OUTPUTS=6 };
+typedef struct {
+    const char *vertex, *relation;
+    int reltype;
+} Mapping;
+typedef struct {
+    Input key, peer, value, eid, limit;
+    Action action;
+    int expand, reverse, detach, ncols, nsort;
+    Field out[MAX_OUTPUTS];
+    int order[MAX_OUTPUTS]; /* signed one-based column ordinal */
+} GraphPlan;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+void og_bind(const char *query, const Mapping *catalog, GraphPlan *plan);

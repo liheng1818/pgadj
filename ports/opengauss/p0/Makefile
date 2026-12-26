@@ -9,7 +9,7 @@ all: pgadj_p0.so
 check-env:
 	@test -n "$(GAUSSHOME)" && test -f "$(inc)/postgres.h" || { echo "Set GAUSSHOME to the openGauss 7.0.0 installation"; exit 1; }
 	@grep 'DEF_GS_VERSION' "$(inc)/pg_config.h" | grep -qi 'opengauss.*7\.0\.0 ' || { echo "Requires openGauss 7.0.0 headers"; exit 1; }
-pgadj_p0.so: p0.cpp host.cpp og7.h dense.h cursor.h scanner.o grammar.o keywords.o parser.o runtime.o | check-env
+pgadj_p0.so: p0.cpp host.cpp og7.h dense.h cursor.h scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
 install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
@@ -22,12 +22,13 @@ clean:
 pgsrc := ../../../src/cypher
 PG18_INCLUDEDIR ?= $(shell pg_config --includedir-server 2>/dev/null)
 pgflags := -I$(pgsrc)/include -I$(pgsrc)/generated -I$(pgsrc)/generated/parser -I$(pgsrc) -I$(PG18_INCLUDEDIR)
-grammar := scanner.o grammar.o keywords.o parser.o runtime.o
+grammar := scanner.o grammar.o keywords.o parser.o runtime.o bind.o
 scanner.o: $(pgsrc)/generated/ag_scanner.c
 grammar.o: $(pgsrc)/generated/cypher_gram.c
 keywords.o: $(pgsrc)/cypher_keywords.c
 parser.o: $(pgsrc)/cypher_parser.c
 runtime.o: runtime.c
+bind.o: bind.c plan.h
 $(grammar): $(wildcard $(pgsrc)/include/*/*.h $(pgsrc)/generated/parser/*.h) $(pgsrc)/names.inc
 	@grep -q '^#define PG_VERSION_NUM 18' "$(PG18_INCLUDEDIR)/pg_config.h" || { echo "Set PG18_INCLUDEDIR to PostgreSQL 18 server headers"; exit 1; }
 	$(CC) $(pgflags) -std=gnu11 -DYYREALLOC=repalloc -O2 -fPIC -fvisibility=hidden -c $(filter %.c,$^) -o $@

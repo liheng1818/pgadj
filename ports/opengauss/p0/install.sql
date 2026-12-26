@@ -24,19 +24,30 @@ AS '$libdir/pgadj_p0','p0_walk' LANGUAGE C STABLE STRICT NOT FENCED;
 -- User keys are only for entering the graph. Neither adjacency nor an
 -- edge stores a user key. No separate identity directory on top of Ustore.
 CREATE TABLE pgadj_p0.person (
-    kid bigint PRIMARY KEY, name text NOT NULL, x1ref bigint NOT NULL
+    kid bigint PRIMARY KEY, name text NOT NULL, x1ref bigint NOT NULL, ts bigint
 ) WITH (storage_type=ustore);
 CREATE TABLE pgadj_p0.edge (
     eid bigint PRIMARY KEY CHECK (eid>0), src bigint NOT NULL, dst bigint NOT NULL,
+    rel_type integer NOT NULL CHECK(rel_type BETWEEN 0 AND 65535), ts bigint
+) WITH (storage_type=ustore);
+
+-- One mutable graph per database. Map its labels to the existing Ustore
+-- projection and use the person(kid) and edge(eid) UBTrees for property seeks.
+CREATE TABLE pgadj_p0.graph_mapping (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+    graph_name text NOT NULL, vertex_label text NOT NULL, edge_label text NOT NULL,
     rel_type integer NOT NULL CHECK(rel_type BETWEEN 0 AND 65535)
 ) WITH (storage_type=ustore);
+INSERT INTO pgadj_p0.graph_mapping(graph_name,vertex_label,edge_label,rel_type)
+VALUES ('lb','V','R',7);
+CREATE SEQUENCE pgadj_p0.cypher_eid;
 
 -- Fixed non-null words: flags=0 for mutable vertices, 1 for the isolated
 -- benchmark ring. Five inline arcs. Positive EID = outgoing, negative =
 -- incoming. Self-loops take one positive slot.
 CREATE TABLE pgadj_p0.x1 (
     flags bigint NOT NULL DEFAULT 0, reserved_word bigint NOT NULL DEFAULT 0,
-    label_id bigint NOT NULL DEFAULT 1, writes bigint NOT NULL DEFAULT 0,
+    kid bigint NOT NULL DEFAULT 0, writes bigint NOT NULL DEFAULT 0,
     xdref bigint NOT NULL DEFAULT 0, dense_root bigint NOT NULL DEFAULT 0,
     peer bigint NOT NULL DEFAULT 0, eid bigint NOT NULL DEFAULT 0,
     r2 bigint NOT NULL DEFAULT 0, e2 bigint NOT NULL DEFAULT 0,
@@ -311,7 +322,7 @@ BEGIN
     PERFORM pgadj_p0.check_writer();
     PERFORM pg_advisory_xact_lock(person_key);
     IF min_shards NOT IN (1,2,4,8,16,32,64) THEN RAISE EXCEPTION 'invalid shard floor'; END IF;
-    INSERT INTO pgadj_p0.x1(flags,reserved_word) VALUES(0,min_shards) RETURNING ctid INTO t;
+    INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,min_shards,person_key) RETURNING ctid INTO t;
     INSERT INTO pgadj_p0.person(kid,name,x1ref)
         VALUES(person_key,person_name,pgadj_p0.ref(1,t));
     RETURN true;
