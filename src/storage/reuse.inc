@@ -20,31 +20,13 @@ queue_aux(Pool *p,int kind,unsigned width,BlockNumber block,unsigned cell)
         GUARD_ERROR("auxiliary retirement");
 }
 
-/* Backend-local hints, never reservations. A physical TID can disappear or
- * be recycled by VACUUM. Only the row locked and deleted by the current
- * transaction supplies a block/cell, after checking its class and horizon.
- * There is nothing to undo or transfer if this backend exits or aborts. */
-#define RXD_BATCH 64
-#define RXD_PROBE 8
-#define RXD_REVISIT 32
-typedef struct RxdHints {
-    Oid relation;
-    int64 generation;
-    uint64 retired;
-    int64 block;
-    int32 cell;
-    unsigned n,batches;
-    ItemPointerData tids[RXD_BATCH];
-} RxdHints;
-
+/* The shared queue distributes each hint once per refill. The transactional
+ * DELETE below remains authoritative even across VACUUM or backend exit. */
 static void
-rxd_refill(RxdHints *h,Datum *args)
+rxd_refill(RxdBatch *h,Datum *args)
 {
     static SPIPlanPtr plan;
     Oid types[]={INT8OID,INT4OID,INT4OID,XID8OID,INT8OID,INT4OID};
-    /* Vary the stride so backends starting together on a large queue
-     * will not all resume their next scan at the same index key. */
-    unsigned limit=RXD_BATCH-(unsigned)MyProcPid % (RXD_BATCH/4+1);
     if(!plan){
         SPIPlanPtr q=SPI_prepare(
             "SELECT ctid,retired,block,cell FROM pgadj.retired_aux "
@@ -56,50 +38,100 @@ rxd_refill(RxdHints *h,Datum *args)
     }
     /* Seek past the previous batch using retired_class. Periodically wrap
      * even under sustained growth so skipped rows cannot starve forever. */
-    if(h->batches>=RXD_REVISIT) h->batches=0;
+    if(h->cursor.batches>=RXD_REVISIT) h->cursor.batches=0;
     for(;;){
-        args[3]=UInt64GetDatum(h->batches?h->retired:0);
-        args[4]=Int64GetDatum(h->batches?h->block:0);
-        args[5]=Int32GetDatum(h->batches?h->cell:0);
-        if(SPI_execute_plan(plan,args,NULL,true,limit)!=SPI_OK_SELECT || SPI_processed>limit)
+        args[3]=UInt64GetDatum(h->cursor.batches?h->cursor.retired:0);
+        args[4]=Int64GetDatum(h->cursor.batches?h->cursor.block:0);
+        args[5]=Int32GetDatum(h->cursor.batches?h->cursor.cell:0);
+        if(SPI_execute_plan(plan,args,NULL,true,0)!=SPI_OK_SELECT || SPI_processed>RXD_BATCH)
             GUARD_ERROR("RXD refill");
-        if(SPI_processed || !h->batches) break;
+        if(SPI_processed || !h->cursor.batches) break;
         SPI_freetuptable(SPI_tuptable);
-        h->batches=0;
+        h->cursor.batches=0;
     }
     if(SPI_processed){
         unsigned n=SPI_processed;
         TupleDesc d=SPI_tuptable->tupdesc;
         HeapTuple last=SPI_tuptable->vals[n-1];
         bool nil;
-        /* Spread concurrent consumers over different parts of a batch. */
-        unsigned offset=(unsigned)MyProcPid % n;
         for(unsigned i=0;i<n;i++){
             Datum tid=SPI_getbinval(SPI_tuptable->vals[i],d,1,&nil);
             if(nil) GUARD_ERROR("missing RXD candidate");
-            h->tids[(i+offset)%n]=*DatumGetItemPointer(tid);
+            h->tids[n-1-i]=*DatumGetItemPointer(tid);
         }
-        h->retired=DatumGetUInt64(SPI_getbinval(last,d,2,&nil));
-        h->block=DatumGetInt64(SPI_getbinval(last,d,3,&nil));
-        h->cell=DatumGetInt32(SPI_getbinval(last,d,4,&nil));
+        h->cursor.retired=DatumGetUInt64(SPI_getbinval(last,d,2,&nil));
+        h->cursor.block=DatumGetInt64(SPI_getbinval(last,d,3,&nil));
+        h->cursor.cell=DatumGetInt32(SPI_getbinval(last,d,4,&nil));
         h->n=n;
-        h->batches++;
+        h->cursor.batches++;
     }
     SPI_freetuptable(SPI_tuptable);
 }
 
-/* A miss in a private cache says nothing about the rest of the queue.
+/* Only the refill owner advances a lane cursor. Busy consumers use the
+ * direct path. PG_CATCH clears ownership on cancellation or SPI error. */
+static bool
+rxd_pop(Pool *p,unsigned k,Datum *args,ItemPointerData *tid,RxdCursor *cursor)
+{
+    RxdLane *l=rxd_lock(p,k);
+    RxdBatch batch;
+    uint64 incarnation;
+    bool got;
+    *cursor=l->batch.cursor;
+    if(l->batch.n){
+        *tid=l->batch.tids[--l->batch.n];
+        SpinLockRelease(&l->mutex);
+        return true;
+    }
+    if(l->filling){
+        SpinLockRelease(&l->mutex);
+        return false;
+    }
+    l->filling=true;
+    incarnation=l->incarnation;
+    l->events[RX_REFILL]++;
+    SpinLockRelease(&l->mutex);
+
+    batch.cursor=*cursor;
+    batch.n=0;
+    PG_TRY();
+    {
+        rxd_refill(&batch,args);
+    }
+    PG_CATCH();
+    {
+        SpinLockAcquire(&l->mutex);
+        if(l->incarnation==incarnation) l->filling=false;
+        SpinLockRelease(&l->mutex);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    *cursor=batch.cursor;
+    got=batch.n>0;
+    if(got) *tid=batch.tids[--batch.n];
+    SpinLockAcquire(&l->mutex);
+    if(l->incarnation==incarnation){
+        l->batch.cursor=batch.cursor;
+        l->batch.n=batch.n;
+        memcpy(l->batch.tids,batch.tids,batch.n*sizeof(ItemPointerData));
+        l->filling=false;
+    }
+    SpinLockRelease(&l->mutex);
+    return got;
+}
+
+/* A miss in a shared cache says nothing about the rest of the queue.
  * Probe another bounded slice of retired_class and lock just the winning
  * row. LIMIT applies before the horizon check, so an old snapshot cannot
  * turn one request into a scan of an entire size class. No pool lock here. */
 static bool
-rxd_direct(Pool *p,unsigned k,const RxdHints *h)
+rxd_direct(Pool *p,unsigned k,const RxdCursor *cursor)
 {
     static SPIPlanPtr plan;
     Oid types[]={INT8OID,INT4OID,INT4OID,XID8OID,INT8OID,INT4OID};
     Datum args[]={Int64GetDatum(p->meta.generation),Int32GetDatum(RXD_PAGE),
-                  Int32GetDatum(classes[k]),UInt64GetDatum(h->retired),
-                  Int64GetDatum(h->block),Int32GetDatum(h->cell)};
+                  Int32GetDatum(classes[k]),UInt64GetDatum(cursor->retired),
+                  Int64GetDatum(cursor->block),Int32GetDatum(cursor->cell)};
     if(!plan){
         SPIPlanPtr q=SPI_prepare(
             "DELETE FROM pgadj.retired_aux r WHERE r.ctid=("
@@ -134,13 +166,13 @@ static void
 rxd_inspect(Pool *p,unsigned k,Datum *args,unsigned n)
 {
     static SPIPlanPtr plan;
-    Oid types[]={INT8OID,INT4OID,INT4OID,TIDARRAYOID};
+    Oid types[]={INT8OID,INT4OID,INT4OID,TIDOID};
     bool nil;
     if(!plan){
         SPIPlanPtr q=SPI_prepare(
             "SELECT count(*),count(*) FILTER (WHERE NOT pgadj._past_horizon(retired)) "
             "FROM pgadj.retired_aux WHERE generation=$1 AND kind=$2 AND width=$3 "
-            "AND ctid=ANY($4)",4,types);
+            "AND ctid=$4",4,types);
         if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD inspect plan");
         plan=q;
     }
@@ -157,20 +189,16 @@ rxd_inspect(Pool *p,unsigned k,Datum *args,unsigned n)
 static bool
 claim_rxd(Pool *p,unsigned k)
 {
-    static RxdHints cache[XD_CLASSES];
     static SPIPlanPtr plan;
-    Oid types[]={INT8OID,INT4OID,INT4OID,TIDARRAYOID};
+    Oid types[]={INT8OID,INT4OID,INT4OID,TIDOID};
     Datum args[6]={Int64GetDatum(p->meta.generation),Int32GetDatum(RXD_PAGE),
                    Int32GetDatum(classes[k])};
-    RxdHints *h=&cache[k];
-    if(h->relation!=RelationGetRelid(p->r) || h->generation!=p->meta.generation){
-        *h=(RxdHints){.relation=RelationGetRelid(p->r),.generation=p->meta.generation};
-    }
+    RxdCursor cursor;
     if(!plan){
         SPIPlanPtr q=SPI_prepare(
             "DELETE FROM pgadj.retired_aux r WHERE r.ctid=("
             "SELECT ctid FROM pgadj.retired_aux "
-            "WHERE ctid=ANY($4) AND generation=$1 AND kind=$2 AND width=$3 "
+            "WHERE ctid=$4 AND generation=$1 AND kind=$2 AND width=$3 "
             "AND pgadj._past_horizon(retired) LIMIT 1 FOR UPDATE SKIP LOCKED) "
             "RETURNING r.block,r.cell,r.ctid",4,types);
         if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD claim plan");
@@ -179,40 +207,20 @@ claim_rxd(Pool *p,unsigned k)
     /* A previous transaction may have left only stale hints. Bound retries
      * and fall back to free bitmap slots or extension when necessary. */
     for(int pass=0;pass<2;pass++){
-        Datum tids[RXD_PROBE];
-        ArrayType *probe;
-        unsigned n;
-        if(!h->n){rxd_count(p,k,RX_REFILL,1);rxd_refill(h,args);}
-        if(!h->n) return false;
-        n=Min(h->n,RXD_PROBE);
-        for(unsigned i=0;i<n;i++) tids[i]=ItemPointerGetDatum(&h->tids[h->n-1-i]);
-        probe=construct_array(tids,n,TIDOID,sizeof(ItemPointerData),false,TYPALIGN_SHORT);
-        args[3]=PointerGetDatum(probe);
+        ItemPointerData tid;
+        if(!rxd_pop(p,k,args,&tid,&cursor)) break;
+        args[3]=ItemPointerGetDatum(&tid);
         if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
             GUARD_ERROR("RXD claim");
         if(SPI_processed){
-            bool nil;
-            Datum claimed=SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,3,&nil);
-            pfree(probe);
-            if(nil) GUARD_ERROR("missing RXD claim");
             rxd_count(p,k,RX_CACHED,1);
-            for(unsigned i=h->n-n;i<h->n;i++){
-                if(ItemPointerEquals(&h->tids[i],DatumGetItemPointer(claimed))){
-                    h->tids[i]=h->tids[h->n-1];
-                    h->n--;
-                    return true;
-                }
-            }
-            GUARD_ERROR("unexpected RXD claim");
+            return true;
         }
         SPI_freetuptable(SPI_tuptable);
         rxd_count(p,k,RX_MISS,1);
-        if(pgadj_rxd_diagnostics) rxd_inspect(p,k,args,n);
-        pfree(probe);
-        h->n-=n;
+        if(pgadj_rxd_diagnostics) rxd_inspect(p,k,args,1);
     }
-    h->n=0;
-    return rxd_direct(p,k,h);
+    return rxd_direct(p,k,&cursor);
 }
 
 static BlockNumber
