@@ -50,6 +50,7 @@ static const char *method;
 static bool spilled;
 static int64 space_used;
 static bool enable_vm;
+extern bool pgadj_rxd_diagnostics;
 static uint64 vertex_hits,vertex_fetches,edge_hits,vertex_fetch_inits,vertex_inline;
 static const char *visibility;
 
@@ -67,6 +68,9 @@ _PG_init(void)
     pgadj_program_init();
     DefineCustomEnumVariable("pgadj.dense_layout","Dense storage for newly built graphs.",
                              NULL,&dense_layout,0,options,PGC_USERSET,0,NULL,NULL,NULL);
+    DefineCustomBoolVariable("pgadj.rxd_diagnostics",
+        "Sample unavailable RXD hints with an additional query on probe failure.",
+        NULL,&pgadj_rxd_diagnostics,false,PGC_SUSET,0,NULL,NULL,NULL);
     DefineCustomBoolVariable("pgadj.enable_vm",
         "Use per-heap visibility maps for topology on a frozen graph.",
         NULL,&enable_vm,false,PGC_USERSET,0,NULL,NULL,NULL);

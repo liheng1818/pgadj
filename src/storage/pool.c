@@ -207,6 +207,7 @@ place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,
     return false;
 }
 
+#include "rxd_stats.inc"
 #include "reuse.inc"
 
 /* Dense also reserves consecutive ranges. RXD takes this lock only after
@@ -235,6 +236,7 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
         GUARD_ERROR("invalid pool write");
     for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
     if(k==XD_CLASSES) GUARD_ERROR("unknown slot class");
+    if(pool->live && pool->meta.role==RXD) rxd_count(pool,k,RX_REQUEST,1);
     /* A failed RXD probe is local to this request. In particular the
      * other endpoint of an edge may already find a claimable row. */
     if(pool->live && (pool->meta.role==RXD || !pool->missed[k])){
@@ -250,6 +252,7 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
         for(;blk<=pool->meta.count;blk++){
             CHECK_FOR_INTERRUPTS();
             if(place(pool,blk,width,bytes,used,&ref)){
+                if(pool->live && pool->meta.role==RXD) rxd_count(pool,k,RX_BITMAP,1);
                 pool->hints[k]=blk;
                 return ref;
             }
@@ -266,6 +269,7 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
         }
         blk=append_page(pool,RXD_PAGE,width,NSLOTS(width),1,bytes,used);
         pool_reserve_end(pool);
+        rxd_count(pool,k,RX_EXTEND,1);
         pool->hints[k]=blk;
         return (GraphRef){blk,0,1};
     }

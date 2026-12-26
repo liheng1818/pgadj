@@ -117,7 +117,7 @@ rxd_direct(Pool *p,unsigned k,const RxdHints *h)
     for(;;){
         if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
             GUARD_ERROR("RXD direct claim");
-        if(SPI_processed) return true;
+        if(SPI_processed){rxd_count(p,k,RX_DIRECT,1);return true;}
         SPI_freetuptable(SPI_tuptable);
         if(!DatumGetInt64(args[4])) return false;
         /* Wrap once for earlier rows skipped by other consumers. */
@@ -125,6 +125,31 @@ rxd_direct(Pool *p,unsigned k,const RxdHints *h)
         args[4]=Int64GetDatum(0);
         args[5]=Int32GetDatum(0);
     }
+}
+
+/* Diagnostic sampling is opt-in. A probe miss can mean contention, not
+ * staleness. Recheck the matching class in a separate snapshot and report
+ * only missing hints and rows still protected by the visibility horizon. */
+static void
+rxd_inspect(Pool *p,unsigned k,Datum *args,unsigned n)
+{
+    static SPIPlanPtr plan;
+    Oid types[]={INT8OID,INT4OID,INT4OID,TIDARRAYOID};
+    bool nil;
+    if(!plan){
+        SPIPlanPtr q=SPI_prepare(
+            "SELECT count(*),count(*) FILTER (WHERE NOT pgadj._past_horizon(retired)) "
+            "FROM pgadj.retired_aux WHERE generation=$1 AND kind=$2 AND width=$3 "
+            "AND ctid=ANY($4)",4,types);
+        if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD inspect plan");
+        plan=q;
+    }
+    if(SPI_execute_plan(plan,args,NULL,true,1)!=SPI_OK_SELECT || SPI_processed!=1)
+        GUARD_ERROR("RXD inspect");
+    rxd_count(p,k,RX_INSPECTED,n);
+    rxd_count(p,k,RX_STALE,n-DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&nil)));
+    rxd_count(p,k,RX_UNSAFE,DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&nil)));
+    SPI_freetuptable(SPI_tuptable);
 }
 
 /* One bounded TID probe claims at most one slot. Do not lock unused hints
@@ -157,7 +182,7 @@ claim_rxd(Pool *p,unsigned k)
         Datum tids[RXD_PROBE];
         ArrayType *probe;
         unsigned n;
-        if(!h->n) rxd_refill(h,args);
+        if(!h->n){rxd_count(p,k,RX_REFILL,1);rxd_refill(h,args);}
         if(!h->n) return false;
         n=Min(h->n,RXD_PROBE);
         for(unsigned i=0;i<n;i++) tids[i]=ItemPointerGetDatum(&h->tids[h->n-1-i]);
@@ -165,11 +190,12 @@ claim_rxd(Pool *p,unsigned k)
         args[3]=PointerGetDatum(probe);
         if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
             GUARD_ERROR("RXD claim");
-        pfree(probe);
         if(SPI_processed){
             bool nil;
             Datum claimed=SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,3,&nil);
+            pfree(probe);
             if(nil) GUARD_ERROR("missing RXD claim");
+            rxd_count(p,k,RX_CACHED,1);
             for(unsigned i=h->n-n;i<h->n;i++){
                 if(ItemPointerEquals(&h->tids[i],DatumGetItemPointer(claimed))){
                     h->tids[i]=h->tids[h->n-1];
@@ -180,6 +206,9 @@ claim_rxd(Pool *p,unsigned k)
             GUARD_ERROR("unexpected RXD claim");
         }
         SPI_freetuptable(SPI_tuptable);
+        rxd_count(p,k,RX_MISS,1);
+        if(pgadj_rxd_diagnostics) rxd_inspect(p,k,args,n);
+        pfree(probe);
         h->n-=n;
     }
     h->n=0;
@@ -256,7 +285,15 @@ pool_unlink(Pool *p,GraphRef prev,GraphRef next,uint64 vid)
        !(h->nentries&BIT64(prev.slot)) || g64(CELL(BufferGetPage(b),width,prev.slot))!=vid ||
        g16(CELL(BufferGetPage(b),width,prev.slot)+8)!=prev.gen) GUARD_ERROR("invalid superseded slot");
     UnlockReleaseBuffer(b);
-    if(prev.gen<PG_UINT16_MAX) queue_aux(p,kind,width,prev.block,prev.slot);
+    if(prev.gen<PG_UINT16_MAX){
+        queue_aux(p,kind,width,prev.block,prev.slot);
+        if(kind==RXD_PAGE){
+            unsigned k;
+            for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
+            if(k==XD_CLASSES) GUARD_ERROR("unknown retired class");
+            rxd_count(p,k,RX_RETIRED,1);
+        }
+    }
 }
 
 /* Never clear a live bitmap. Replace exactly one unlinked slot, keeping
@@ -285,7 +322,11 @@ reuse_cell(Pool *p,unsigned k,const char *bytes,unsigned used,GraphRef *ref)
         if(h->kind!=kind || h->count!=width || i>=h->owner || !(h->nentries&BIT64(i)))
             GUARD_ERROR("bad retired slot");
         gen=g16(CELL(page,width,i)+8);
-        if(gen==PG_UINT16_MAX){UnlockReleaseBuffer(b);continue;}
+        if(gen==PG_UINT16_MAX){
+            UnlockReleaseBuffer(b);
+            if(kind==RXD_PAGE) rxd_count(p,k,RX_EXHAUSTED,1);
+            continue;
+        }
         wal=GenericXLogStart(p->r);
         page=GenericXLogRegisterBuffer(wal,b,0);
         dest=CELL(page,width,i);
@@ -295,6 +336,7 @@ reuse_cell(Pool *p,unsigned k,const char *bytes,unsigned used,GraphRef *ref)
         *ref=(GraphRef){blk,i,gen+1};
         GenericXLogFinish(wal);
         UnlockReleaseBuffer(b);
+        if(kind==RXD_PAGE) rxd_count(p,k,RX_REUSED,1);
         return true;
     }
 }
