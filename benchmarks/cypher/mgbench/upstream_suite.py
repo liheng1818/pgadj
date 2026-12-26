@@ -1,14 +1,17 @@
 """Paired execution of the pinned upstream workloads on disposable databases."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor,wait
-from contextlib import ExitStack,closing
+from contextlib import ExitStack,closing,nullcontext
 import csv
 import hashlib
 import itertools
 import json
 import math
 import os
+from host_config import cpu_list
 from pathlib import Path
+import platform
+import shutil
 import random
 import statistics
 import sys
@@ -22,6 +25,8 @@ from datasets import stage,directory
 from engines import Engine,verify_graph,translate,temporal
 from fixture import connect_neo
 from telemetry import Meter
+from calibration import calibrate
+from isolation import reset,restart,after_write,drop_graph
 from native_export import export
 
 VENDORS=('pgadj','neo4j')
@@ -37,10 +42,10 @@ def stats(times):
             **{f'p{p}':values[math.ceil(len(values)*p/100)-1] for p in (50,75,90,95,99,99.9)}}
 
 
-def run_window(clients,batch,cfg,round_info):
+def run_window(clients,batch,cfg,round_info,validate=False):
     """Fixed requests are partitioned dynamically. A timed run cycles the same tape."""
     workers=len(clients)
-    duration=cfg['duration']
+    duration=None if validate else cfg['duration']
     abort=threading.Event()
     next_index=itertools.count(workers)
     take=threading.Lock()
@@ -57,7 +62,7 @@ def run_window(clients,batch,cfg,round_info):
             barrier.wait()
             while not abort.is_set():
                 tick=time.perf_counter()
-                result,retries=clients[i].execute(batch[pos%len(batch)])
+                result,retries=clients[i].execute(batch[pos%len(batch)],validate=validate)
                 results.append((pos,result,1000*(time.perf_counter()-tick),retries))
                 completed[i]+=1
                 with take:
@@ -70,12 +75,12 @@ def run_window(clients,batch,cfg,round_info):
         except Exception:
             abort.set()
             raise
-    with closing(Meter(clients[0].vendor)) as meter, ThreadPoolExecutor(max_workers=workers) as pool:
+    with (nullcontext() if validate else closing(Meter(clients[0].vendor))) as meter, ThreadPoolExecutor(max_workers=workers) as pool:
         jobs=[pool.submit(run,i) for i in range(workers)]
         last_count=0
         last_time=0
         while wait(jobs,timeout=cfg['report_interval']).not_done:
-            if start is None:
+            if start is None or validate:
                 continue
             now=time.perf_counter()-start
             count=sum(completed)
@@ -84,15 +89,16 @@ def run_window(clients,batch,cfg,round_info):
             last_time,last_count=now,count
         rows=sorted(itertools.chain.from_iterable(j.result()[0] for j in jobs))
         elapsed=max(j.result()[1] for j in jobs)-start
-        resources=meter.finish(len(rows))
+        resources=None if validate else meter.finish(len(rows))
     if not rows or any(r[0]!=i for i,r in enumerate(rows)):
         raise ValueError('Request sequence has gaps')
-    results=[r[1] for r in rows]
-    round_info.update(completed=len(rows),seconds=elapsed,qps=len(rows)/elapsed,
-                      latency_ms=stats([r[2] for r in rows]),retries=sum(r[3] for r in rows),
-                      result_sha256=sha(results),rows=sum(r[0] for r in results),
-                      per_client=completed,resources=resources)
-    return results
+    round_info.update(completed=len(rows),retries=sum(r[3] for r in rows),per_client=completed)
+    if validate:
+        results=[r[1] for r in rows]
+        round_info.update(result_sha256=sha(results),rows=sum(r[0] for r in results))
+        return results
+    round_info.update(seconds=elapsed,qps=len(rows)/elapsed,
+                      latency_ms=stats([r[2] for r in rows]),resources=resources)
 
 
 def prepared(c,obj):
@@ -114,8 +120,6 @@ def describe(item,cfg):
             mode='vector-index' if cfg['vector_index'] else 'exact-vector-scan'
     elif c.suite=='load_parquet':
         mode='duckdb-unwind'
-    elif c.query=='shortest_path_with_filter' and not cfg['native_filtered_path']:
-        mode='pgadj-filtered-expand'
     elif c.query=='bfs_expand_from_source':
         mode='bounded-bfs-64'
     elif c.suite=='pokec_parallel_runtime':
@@ -124,63 +128,80 @@ def describe(item,cfg):
         'translated','cypher','portable-runtime','requested-parallel') else None)
 
 
-def pair(selected,focus,obj,cfg,graph,driver,record,seed):
+def pair(selected,focus,cfg,meta,driver,record,seed,validate):
+    """A verification pass never contributes samples to the performance report."""
     wc=record['workers']
     vendors=record['order']
-    random.seed(seed)
+    graph=meta['graph']
     n=cfg['count']
+    if validate and cfg['phase']=='both' and not (cfg['workload_realistic'] or cfg['workload_mixed']):
+        n=min(n,max(cfg['threads']))
+    if not validate and cfg['calibrate']:
+        details={}
+        for vendor in vendors:
+            with closing(Engine(vendor,graph,cfg,driver)) as client:
+                details[vendor]=calibrate(client,generator(focus,cfg),focus,cfg,cfg['namespace'])
+            if focus.kind in ('write','update') and not details[vendor]['cache_hit']:
+                after_write(meta,cfg,driver,focus,False)
+        record['calibration']=details
+        n=min(entry['count'] for entry in details.values())
+    obj=generator(focus,cfg)
+    random.seed(seed)
+    chosen=schedule(selected,focus,cfg,n,seed)
+    batch=[prepared(c,obj) for c in chosen]
+    writes=any(c.kind in ('write','update') for c in chosen)
+    record.update(queries=dict(Counter(c.path for c in chosen)),writes=writes,
+                  input_sha256=sha([(c.path,q,p) for c,q,p in batch]))
+    if cfg['isolation']=='restart':
+        restart(driver)
+    warm=cfg['warmup']
+    if warm is None:
+        warm={'cold':0,'hot':wc,'vulcanic':n}[cfg['warm_up']]
+    record['warmup']=0 if validate else warm
     with ExitStack() as stack:
         clients={v:[stack.enter_context(closing(Engine(v,graph,cfg,driver))) for _ in range(wc)] for v in vendors}
-        # Exclude lazy Bolt initialization and server round trips to connect.
         for client in clients['neo4j']:
             client.conn.run('RETURN 1').consume()
-        if cfg['calibrate']:
-            probe=prepared(focus,obj)
-            times=[]
+        if not validate and warm:
             for v in vendors:
-                t=time.perf_counter()
-                clients[v][0].execute(probe)
-                times.append(time.perf_counter()-t)
-            n=max(wc,math.ceil(cfg['calibrate']/max(times)))
-            record['calibration_seconds']=dict(zip(vendors,times))
-        chosen=schedule(selected,focus,cfg,n,seed)
-        batch=[prepared(c,obj) for c in chosen]
-        record.update(queries=dict(Counter(c.path for c in chosen)),
-                      input_sha256=sha([(c.path,q,p) for c,q,p in batch]))
-        warm=cfg['warmup']
-        if warm is None:
-            warm={'cold':0,'hot':wc,'vulcanic':n}[cfg['warm_up']]
-        record['warmup']=warm
-        for v in vendors:
-            for i in range(warm):
-                clients[v][i%wc].execute(batch[i%n])
+                for i in range(warm):
+                    clients[v][i%wc].execute(batch[i%n],validate=False)
+            if writes:
+                after_write(meta,cfg,driver,focus,False)
         results={}
         for v in vendors:
             record[v]={}
-            results[v]=run_window(clients[v],batch,cfg,record[v])
-        # Timed windows can stop at different positions. Replay only the
-        # missing suffix outside the measured window to synchronize writes.
-        writes=any(c.kind in ('write','update') for c in chosen)
-        overlap=min(map(len,results.values()))
-        if writes and cfg['duration']:
-            target=max(map(len,results.values()))
-            for v in vendors:
-                record[v]['untimed_catchup']=target-len(results[v])
-                for pos in range(len(results[v]),target):
-                    results[v].append(clients[v][0].execute(batch[pos%n])[0])
-            overlap=target
-        record['compared']=overlap
+            results[v]=run_window(clients[v],batch,cfg,record[v],validate)
+    if validate:
         a,b=(results[v] for v in VENDORS)
-        # Interleaved reads of concurrently changing data need not observe
-        # identical snapshots. Validate final graph rather than ordering them.
         if writes and len(set(chosen))>1 and wc>1:
             record['check']='final-state'
-        elif a[:overlap]!=b[:overlap]:
-            i=next(i for i in range(overlap) if a[i]!=b[i])
-            raise ValueError(f'Result mismatch request {i} {batch[i%n][0].path}: {a[i]} != {b[i]}')
+            record['compared']=0
         else:
+            if a!=b:
+                i=next(i for i in range(n) if a[i]!=b[i])
+                raise ValueError(f'Result mismatch request {i} {batch[i][0].path}: {a[i]} != {b[i]}')
+            record['compared']=n
             record['check']='results+final-state'
+    else:
         record['pgadj_over_neo4j']=record['pgadj']['qps']/record['neo4j']['qps']
+    if writes:
+        record['write_check']=after_write(meta,cfg,driver,focus,validate)
+        check=record['write_check']
+        if validate and check.get('scope')=='pokec-changes' and len(set(chosen))==1:
+            # Two empty results can agree even when both databases skipped a write.
+            c=chosen[0]
+            if c.kind=='update':
+                expected=(len({params['id'] for _,_,params in batch}),0)
+            elif c.query=='pattern':
+                expected=(2*n,n)
+            elif c.query=='edge' or 'edge_write' in c.query:
+                expected=(0,n)
+            else:
+                expected=(n*100 if c.query=='unwind_range_vertex_write' else n,0)
+            actual=check['nodes'][0],check['edges'][0]
+            if actual!=expected:
+                raise ValueError(f'Pokec write effects {actual}, expected {expected}')
 
 
 def parquet(case,cfg):
@@ -227,17 +248,33 @@ def prepare(driver):
     return dict(postgres=pg,pgadj=pgadj,neo4j=version,upstream=Path(__file__).with_name('UPSTREAM').read_text().strip())
 
 
-def reset(driver):
-    with driver.session(database='neo4j') as s:
-        s.run('DROP CONSTRAINT mg_import IF EXISTS').consume()
-        s.run('MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 5000 ROWS').consume()
-        for name, in list(s.run("SHOW INDEXES YIELD name, type WHERE type <> 'LOOKUP' RETURN name")):
-            s.run('DROP INDEX `'+name.replace('`','``')+'`').consume()
+def machine():
+    def read(path):
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return None
+    return dict(platform=platform.platform(),python=platform.python_version(),
+                pgadj_sha256=Path('builds.sha256').read_text().split()[0],
+                server_cpus=cpu_list(os.environ["DB_CPUS"]),client_cpus=sorted(os.sched_getaffinity(0)),
+                cpu_max=read('/sys/fs/cgroup/cpu.max'),memory_max=read('/sys/fs/cgroup/memory.max'),
+                memory_mib={k:int(os.environ[k]) for k in ('PG_SHARED_MB','NEO_HEAP_MB','NEO_PAGECACHE_MB')},
+                free_disk_bytes=shutil.disk_usage('.').free)
 
 
 def save(report):
     Path('report.tmp').write_text(json.dumps(report,indent=2)+'\n')
     Path('report.tmp').replace('report.json')
+    if report['validation']:
+        with open('validation.csv','w',newline='') as f:
+            out=csv.writer(f)
+            out.writerow(['path','workers','repeat','status','check','compared','pgadj_rows','neo4j_rows',
+                          'pgadj_retries','neo4j_retries','input_sha256'])
+            for row in report['validation']:
+                out.writerow([row.get(k) for k in ('path','workers','repeat','status','check','compared')]+
+                             [row.get(v,{}).get(k) for k in ('rows','retries') for v in VENDORS]+[row.get('input_sha256')])
+    if not report['runs']:
+        return
     with open('comparison.csv','w',newline='') as f:
         out=csv.writer(f)
         out.writerow(['path','fixture','workers','repeat','status','vendor','completed','qps','p50_ms','p95_ms',
@@ -261,11 +298,12 @@ def failure(report,where,exc):
 
 
 def main(cfg):
-    selected=cases(cfg['patterns'])
     groups={}
-    for c in selected:
+    for c in cases(cfg['patterns']):
         groups.setdefault((c.suite,c.variant),[]).append(c)
-    report=dict(plan=cfg.copy(),datasets={},runs=[],templates={},errors=[],status='running')
+    report=dict(plan=cfg.copy(),datasets={},validation=[],runs=[],templates={},errors=[],status='running',
+                sources=json.loads(Path('sources.json').read_text()),machine=machine())
+    phases={'both':(True,False),'validate':(True,),'measure':(False,)}[cfg['phase']]
     with connect_neo() as driver:
         report['versions']=prepare(driver)
         for i,((suite,variant),group) in enumerate(groups.items()):
@@ -282,28 +320,43 @@ def main(cfg):
                 random.seed(cfg['seed'])
                 data=stage(group[0],obj,cfg,graph,driver)
                 report['datasets'][name]=data
+                print('LOADED',name,data['vertices'],data['edges'],data['sha256'])
                 if suite=='load_parquet':
                     data['parquet_rows']=cfg['parquet_rows']
+                cfg['namespace']=sha([report['versions'],data['sha256'],cfg['fixture'],cfg['database_workers'],
+                    cfg['neo_parallel'],cfg['vector_index'],cfg['isolation'],os.uname().nodename,
+                    {k:v for k,v in report['machine'].items() if k!='free_disk_bytes'}])
                 preview=generator(group[0],cfg)
                 for c in group:
                     report['templates'][c.path]=describe(prepared(c,preview),cfg)
                 targets=group[:1] if cfg['workload_realistic'] else sorted(group,key=lambda c:c.kind in ('write','update'))
-                for focus,workers,rep in itertools.product(targets,cfg['threads'],range(cfg['repeat'])):
-                    path=name+'/realistic' if cfg['workload_realistic'] else focus.path
-                    record=dict(path=path,workers=workers,repeat=rep+1,status='running',
-                                order=VENDORS[::-1] if len(report['runs'])%2 else VENDORS)
-                    report['runs'].append(record)
-                    try:
-                        pair(group,focus,obj,cfg,graph,driver,record,cfg['seed']+rep)
-                        record['status']='checked'
-                        print('CHECK',path,workers,rep+1,record['compared'])
-                    except Exception as exc:
-                        record['status']='failed'
-                        failure(report,path,exc)
-                        if cfg['fail_fast']:
-                            raise
-                data['verified']=verify_graph(data,driver,group[0])
-                print('VERIFIED',name,data['verified']['nodes'][0],data['verified']['edges'][0])
+                for validate in phases:
+                    output=report['validation' if validate else 'runs']
+                    if not validate and report['errors']:
+                        break
+                    for focus,workers,rep in itertools.product(targets,cfg['threads'],range(cfg['repeat'])):
+                        path=name+'/realistic' if cfg['workload_realistic'] else focus.path
+                        record=dict(path=path,workers=workers,repeat=rep+1,status='running',
+                                    order=VENDORS[::-1] if len(output)%2 else VENDORS)
+                        output.append(record)
+                        try:
+                            pair(group,focus,cfg,data,driver,record,cfg['seed']+rep,validate)
+                            record['status']='checked' if validate else 'measured'
+                            print('CHECK' if validate else 'MEASURE',path,workers,rep+1,
+                                  record['pgadj']['completed'],record['neo4j']['completed'])
+                        except Exception as exc:
+                            record['status']='failed'
+                            failure(report,path,exc)
+                            # Never continue on a potentially dirty graph.
+                            if cfg['fail_fast'] or record.get('writes',True):
+                                raise
+                    if validate:
+                        data['verified']=verify_graph(data,driver,group[0])
+                        if (data['verified']['nodes'][0],data['verified']['edges'][0])!=(data['vertices'],data['edges']):
+                            raise ValueError('Graph not restored to initial size after validation')
+                        print('VERIFIED',name,data['verified']['nodes'][0],data['verified']['edges'][0])
+                    save(report)
+                drop_graph(data)
             except Exception as exc:
                 failure(report,name,exc)
                 if cfg['fail_fast']:
@@ -311,10 +364,11 @@ def main(cfg):
             save(report)
     report['status']='failed' if report['errors'] else 'passed'
     save(report)
-    if not report['errors']:
+    if not report['errors'] and report['runs']:
         export(report)
     summary=dict(status=report['status'],suites=len(groups),templates=len(report['templates']),
-                 runs=len(report['runs']),errors=len(report['errors']),fixture=cfg['fixture'])
+                 validation_windows=len(report['validation']),runs=len(report['runs']),
+                 errors=len(report['errors']),fixture=cfg['fixture'],phase=cfg['phase'])
     Path('verified.json').write_text(json.dumps(summary,indent=2)+'\n')
     print(summary)
     return int(bool(report['errors']))

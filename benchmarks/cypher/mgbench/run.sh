@@ -26,6 +26,9 @@ runpy.run_path(sys.argv[1],run_name="__main__")' "$2.py"
         *) echo 'Unknown upstream tool' >&2; exit 2 ;;
     esac
 fi
+if [[ ${1:-} == --prepare-data ]]; then
+    exec "${py[@]}" "${MGBENCH:?Set MGBENCH}/data_cache.py" "${@:2}" --fixture upstream
+fi
 if [[ ${1:-} == --catalog ]]; then
     exec "${py[@]}" "${MGBENCH:?Set MGBENCH}/catalog.py" "${@:2}"
 fi
@@ -33,8 +36,9 @@ if [[ ${1:-} == --plan-only && ${2:-} == upstream ]]; then
     exec "${py[@]}" "${MGBENCH:?Set MGBENCH}/upstream_suite.py" --plan-only "${@:3}"
 fi
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    echo "Usage: run.sh OUTPUT_DIRECTORY|--plan-only smoke|compare [SCENARIOS...] [OPTIONS]"
+    echo "Usage: run.sh OUTPUT_DIRECTORY|--plan-only smoke|compare|crud [SCENARIOS...] [OPTIONS]"
     echo "       run.sh OUTPUT_DIRECTORY|--plan-only upstream PATTERN... [OPTIONS]"
+    echo "       run.sh --prepare-data PATTERN... [--cache-directory DIR] [--offline]"
     echo "       run.sh --catalog [PATTERN...] | --native TOOL [ARGS...]"
     exec python3 "$here/plan.py" --help
 fi
@@ -52,7 +56,7 @@ export PATH="$PG_BIN:$PATH" OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$MGBENCH${PYTHONPATH:+:$PYTHONPATH}"
 py=(python3)
 if [[ ${MG_PY_NO_SITE:-0} == 1 ]]; then py+=(-S); fi
-[[ $# -ge 2 && "$2" =~ ^(smoke|compare|upstream)$ ]] || { echo 'Usage: run.sh new-output-dir smoke|compare|upstream [NR ER ...] [--scale S | --vertices N | --size tiny] [--edges M] [--threads 1,4,16] [--distribution uniform|powerlaw|zipfian|supernode]'; exit 2; }
+[[ $# -ge 2 && "$2" =~ ^(smoke|compare|crud|upstream)$ ]] || { echo 'Usage: run.sh new-output-dir smoke|compare|crud|upstream [NR ER ...] [--scale S | --vertices N | --size tiny] [--edges M] [--threads 1,4,16] [--distribution uniform|powerlaw|zipfian|supernode]'; exit 2; }
 plan=$("${py[@]}" - "${@:2}" <<'PY'
 import os, socket, psycopg2, neo4j
 import multiprocessing as mp, sys
@@ -75,8 +79,6 @@ for name in ("UPSTREAM", "benchmark.py", "suite.py", "layout.py", "cases.tsv", "
         raise SystemExit(f"Missing {name}. Run build.sh first")
 if sys.version_info < (3,10) or mp.get_start_method() != "fork":
     raise SystemExit("Use Python 3.10-3.13 on Linux with fork")
-if not set(range(4)) <= os.sched_getaffinity(0):
-    raise SystemExit("Need logical CPUs 0..3")
 ports = [int(os.environ[n]) for n in ('PGPORT','NEO_PORT')]
 if ports[0]==ports[1]: raise ValueError("Use different ports")
 for port in ports:
@@ -88,13 +90,26 @@ for port in ports:
 PY
 )
 connections=$("${py[@]}" -c 'import json,sys; print(json.loads(sys.argv[1])["connections"])' "$plan")
-taskset -c "${CLIENT_CPUS:-3}" "${py[@]}" -c 'import os
-if set(range(3)) & os.sched_getaffinity(0): raise SystemExit("Client CPUs overlap database CPUs")'
+export DB_CPUS=${DB_CPUS:-0-2} CLIENT_CPUS=${CLIENT_CPUS:-3}
+db_ncpu=$("${py[@]}" "$MGBENCH/host_config.py")
+export PG_SHARED_MB=${PG_SHARED_MB:-768} NEO_PAGECACHE_MB=${NEO_PAGECACHE_MB:-768} NEO_HEAP_MB=${NEO_HEAP_MB:-1750}
+for size in "$PG_SHARED_MB" "$NEO_PAGECACHE_MB" "$NEO_HEAP_MB"; do
+    [[ "$size" =~ ^[1-9][0-9]{0,8}$ ]] || { echo 'Memory sizes must be positive integer MiB values' >&2; exit 2; }
+done
+neo_initial=$((NEO_HEAP_MB < 1024 ? NEO_HEAP_MB : 1024))
 mkdir -m 700 -- "$1"
 export Q=$(cd "$1" && pwd)
 cd "$Q"
 exec > >(tee run.log) 2>&1
 echo "$plan" | tee plan.json
+if [[ $2 == upstream ]]; then
+    "${py[@]}" -c 'from data_cache import prepare_data
+from pathlib import Path
+import json
+sources=prepare_data(json.loads(Path("plan.json").read_text()))
+Path("sources.json").write_text(json.dumps(sources,indent=2)+"\n")
+print("Data sources",sources)'
+fi
 export NEO4J_HOME=$Q/neo NEO4J_CONF=$Q/neo/conf NEO4J_SHUTDOWN_TIMEOUT=20
 D=$NEO4J_HOME
 cleanup(){
@@ -112,7 +127,7 @@ cleanup(){
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 date -u
-echo "DB logical CPUs 0-2, client logical CPUs ${CLIENT_CPUS:-3}"
+echo "DB logical CPUs $DB_CPUS, client logical CPUs $CLIENT_CPUS"
 postgres --version
 sha256sum "$(pg_config --pkglibdir)/pgadj.so" | tee builds.sha256
 mkdir -p "$D"/{plugins,data,run,logs,import}
@@ -126,12 +141,12 @@ server.http.enabled=false
 server.https.enabled=false
 server.default_listen_address=127.0.0.1
 server.bolt.listen_address=127.0.0.1:$NEO_PORT
-server.memory.heap.initial_size=1g
-server.memory.heap.max_size=1750m
-server.memory.pagecache.size=768m
+server.memory.heap.initial_size=${neo_initial}m
+server.memory.heap.max_size=${NEO_HEAP_MB}m
+server.memory.pagecache.size=${NEO_PAGECACHE_MB}m
 dbms.security.auth_enabled=false
 dbms.usage_report.enabled=false
-server.jvm.additional=-XX:ActiveProcessorCount=3
+server.jvm.additional=-XX:ActiveProcessorCount=$db_ncpu
 CONF
 initdb -D "$Q/pg" -U bench -A trust -E UTF8 --locale=C > init.log
 cat >>pg/postgresql.conf <<CONF
@@ -140,7 +155,7 @@ port=$PGPORT
 max_connections=$connections
 superuser_reserved_connections=3
 unix_socket_directories=''
-shared_buffers='768MB'
+shared_buffers='${PG_SHARED_MB}MB'
 work_mem='32MB'
 jit=off
 fsync=on
@@ -148,11 +163,11 @@ synchronous_commit=on
 full_page_writes=on
 max_parallel_workers_per_gather=0
 CONF
-taskset -c 0-2 pg_ctl -D "$Q/pg" -l "$Q/pg.log" -w start
+taskset -c "$DB_CPUS" pg_ctl -D "$Q/pg" -l "$Q/pg.log" -w start
 createdb lb
-taskset -c 0-2 "$D/bin/neo4j" start > neo.log 2>&1 &
+taskset -c "$DB_CPUS" "$D/bin/neo4j" start > neo.log 2>&1 &
 neo_start=$!
 wait "$neo_start"
 suite=suite.py
 if [[ $2 == upstream ]]; then suite=upstream_suite.py; fi
-taskset -c "${CLIENT_CPUS:-3}" "${py[@]}" -u "$MGBENCH/$suite" "${@:2}"
+taskset -c "$CLIENT_CPUS" "${py[@]}" -u "$MGBENCH/$suite" "${@:2}"

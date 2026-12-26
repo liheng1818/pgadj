@@ -16,7 +16,8 @@ from workloads.demo import Demo
 
 
 def connect_neo():
-    return GraphDatabase.driver(f"bolt://127.0.0.1:{os.environ['NEO_PORT']}", auth=None)
+    return GraphDatabase.driver(f"bolt://127.0.0.1:{os.environ['NEO_PORT']}", auth=None,
+                                max_connection_pool_size=max(100,int(os.getenv('PG_MAX_CONNECTIONS','100'))))
 
 
 def load_demo():

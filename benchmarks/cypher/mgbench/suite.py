@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+from host_config import cpu_list
 from pathlib import Path
 import runpy
 import shlex
@@ -54,7 +55,7 @@ def run(plan):
     Path("scenarios").write_text(" ".join(plan.names)+"\n")
     metadata = dict(mgbench=Path(os.environ["MGBENCH"],"UPSTREAM").read_text().strip(),
                     python=platform.python_version(), driver_neo4j=neo4j.__version__,
-                    driver_psycopg2=psycopg2.__version__, db_cpus=[0,1,2],
+                    driver_psycopg2=psycopg2.__version__, db_cpus=cpu_list(os.environ["DB_CPUS"]),
                     client_cpus=sorted(os.sched_getaffinity(0)))
     Path("environment.json").write_text(json.dumps(metadata,indent=2)+"\n")
     for row in plan.windows():

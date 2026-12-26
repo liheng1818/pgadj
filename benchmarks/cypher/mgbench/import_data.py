@@ -3,6 +3,8 @@ import ast
 import csv
 from datetime import datetime,timezone
 import gzip
+import json
+from contextlib import closing
 import re
 import sqlite3
 
@@ -133,10 +135,18 @@ def pokec_graph(file):
             props=ast.literal_eval(literal)
             yield ['User'],{k:v for k,v in props.items() if v is not None}
     def vertices():
-        for vid,(labels,props) in enumerate(nodes(),1):
-            if props.get('id')!=vid:
-                raise ValueError(f'Expected dense ordered Pokec IDs, got {props.get("id")} at {vid}')
-            yield labels,props
+        # The official dump is shuffled. Keep physical VID equal to User.id,
+        # including for BFS, without retaining large graphs in Python memory.
+        with closing(sqlite3.connect('')) as db:
+            db.execute('CREATE TABLE users(id INTEGER PRIMARY KEY,attrs TEXT)')
+            for _,props in nodes():
+                if type(props.get('id')) is not int:
+                    raise ValueError('Pokec requires an integer id')
+                db.execute('INSERT INTO users VALUES (?,?)',(props['id'],json.dumps(props)))
+            for vid,(key,attrs) in enumerate(db.execute('SELECT id,attrs FROM users ORDER BY id'),1):
+                if key!=vid:
+                    raise ValueError(f'Expected dense Pokec IDs, got {key} at {vid}')
+                yield ['User'],json.loads(attrs)
     def edges():
         for i,line in statements():
             if not line.upper().startswith('MATCH'):

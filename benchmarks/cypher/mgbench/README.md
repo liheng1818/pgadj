@@ -6,6 +6,17 @@
 
 下文的 smoke 和 compare 是原有的 15 项双库测试。Demo 的生成器、查询文本和参数来自上游，补丁允许两个数据库使用它。其余 14 项属于本项目的自定义负载。结果是这组客户端和服务器的端到端测量，不能作为未经修改的上游全套结果或 LDBC 审计分数。构建目标是 mgbench Python 客户端，不需要 Memgraph 服务器或 C++ Bolt 客户端。
 
+## 一条命令比较点边增删改查
+
+完成下方准备后，使用以下命令。首次运行只需指定一个全新的结果目录。
+
+```bash
+bash "$D/run.sh" "$WORK/crud" crud
+bash "$D/run.sh" "$WORK/read" crud NR ER --threads 1,4,16 --warmup 200 --count 2000
+```
+
+`crud` 是 `compare NC NR NU ND EC ER EU ED` 的简写。默认 10 万点、100 万边、1 和 4 并发。终端显示两库 TPS、P95、P99 和吞吐比，详细结果见 comparison.csv 和 comparison.html。大机器分阶段执行见 [远端 CRUD 任务书](HOST_VALIDATION.md) 和 [差距评估方法](CRUD_METHOD.md)。
+
 ## 准备
 
 使用 Linux、普通用户、Python 3.10–3.13（fork）、JDK 21、GNU patch、Git、taskset。先按仓库根目录说明编译安装 pgadj 到 PostgreSQL 18。准备 Neo4j Community 5.26.12 解压目录和可用的回环端口。原 small 规模每次约需 1.5 GiB 空间，实际用量随规模、写入量和日志配置变化。实例目录会保留，以便复核。两个数据库的认证仅适合单用户隔离测试环境。
@@ -89,7 +100,7 @@ bash "$D/run.sh" "$WORK/all" compare
 bash "$D/run.sh" "$WORK/subset" compare ER RL hot
 ```
 
-每次使用全新的输出目录，拒绝覆盖。两个服务器分别绑定逻辑 CPU 0–2，客户端默认绑定 3。若机器开放至少 7 个逻辑 CPU，可先设 `export CLIENT_CPUS=3-6` 让四个客户端进程分开调度。绑定不保证独占 CPU。两个数据库同时驻留、依次承压。PG 共享缓冲区与 Neo4j 页缓存各 768 MiB，Neo4j 堆上限 1750 MiB，PG 开启 fsync、同步提交和 full_page_writes，关闭 JIT。服务器只监听回环地址。结束时关闭本次启动的实例。
+每次使用全新的输出目录，拒绝覆盖。两个服务器默认绑定逻辑 CPU 0–2，客户端默认绑定 3。用 `DB_CPUS` 和 `CLIENT_CPUS` 指定不重叠的 CPU 列表或区间，Neo4j 的 ActiveProcessorCount 跟随服务端 CPU 数。若机器开放至少 7 个逻辑 CPU，可先设 `export CLIENT_CPUS=3-6` 让四个客户端进程分开调度。绑定不保证独占 CPU。两个数据库同时驻留、依次承压。PG 共享缓冲区与 Neo4j 页缓存各 768 MiB，Neo4j 堆上限 1750 MiB，可通过 `PG_SHARED_MB`、`NEO_PAGECACHE_MB`、`NEO_HEAP_MB` 分别设置这三项的 MiB 数值。PG 开启 fsync、同步提交和 full_page_writes，关闭 JIT。服务器只监听回环地址。结束时关闭本次启动的实例。
 
 |场景名|操作|
 |---|---|
@@ -110,7 +121,9 @@ Demo 使用固定种子 2026 生成独立的 2 万节点、5 万条边。其余 
 |smoke|4|1|每项 12 + 64，仅验证功能|
 |compare|1、4|2|读与 Demo 500 + 3200，写 120 + 500，混合 400 + 2000|
 
-每个客户端至少预热和计时各 1 次。较高并发会增加请求数，小图可能缩短单项写入批次。如果无法分配足够的互异键，预检会拒绝执行。实际请求数以 `windows.csv` 的 `warmup` 和 `count` 为准。
+在 smoke 或 compare 中可同时指定 `--warmup W --count N`，设置每库、每场景、每档并发、每轮的预热和计时总数。两者都需覆盖全部客户端。显式请求数超出键池会报错。
+
+使用默认批次时，每个客户端至少预热和计时各 1 次。较高并发会增加请求数，小图可能缩短单项写入批次。如果无法分配足够的互异键，预检会拒绝执行。实际请求数以 `windows.csv` 的 `warmup` 和 `count` 为准。
 
 ## 计时与验证
 

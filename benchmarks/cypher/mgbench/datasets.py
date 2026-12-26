@@ -217,6 +217,7 @@ def stage(case,obj,config,graph,neo):
     def type_id(kind):
         return rels.setdefault(safe(kind),len(rels)+1)
     nv=ne=0
+    pokec_undo=case.suite=="pokec"
     with (closing(psycopg2.connect()) as db,db,db.cursor() as cur,neo.session(database='neo4j') as s,
           ThreadPoolExecutor(max_workers=config['import_workers']) as pool):
         loader=Loader(pool,neo,config['import_workers'])
@@ -234,6 +235,8 @@ def stage(case,obj,config,graph,neo):
             for names,props in batch:
                 if case.suite=='ldbc_interactive':
                     props=epoch(props)
+                if pokec_undo and (list(names)!=['User'] or 'property' in props):
+                    pokec_undo=False
                 if 'mg_seq' in props or 'MGImport' in names:
                     raise ValueError('Reserved import name')
                 nv+=1
@@ -253,6 +256,8 @@ def stage(case,obj,config,graph,neo):
             for a,b,kind,props in batch:
                 if case.suite=='ldbc_interactive':
                     props=epoch(props)
+                if pokec_undo and kind!='Friend':
+                    pokec_undo=False
                 if not (1<=a<=nv and 1<=b<=nv):
                     raise ValueError(f'Unknown endpoint {a} {b}')
                 ne+=1
@@ -299,6 +304,8 @@ def stage(case,obj,config,graph,neo):
         s.run('CALL db.awaitIndexes(120)').consume()
         cur.execute(f'CREATE INDEX ON {v}(id); ANALYZE {v}; ANALYZE {e}')
         limit=nv+min(65536+3*nv, max(4096, 120*config['count']*config['repeat']*len(config['threads'])))
+        if case.suite.startswith('pokec') and (config['duration'] or config['calibrate']):
+            limit=65536+4*nv
         if case.suite=='load_parquet':
             limit=max(limit,config.get('parquet_rows',12)*config['count']*config['repeat']*len(config['threads'])+1)
             # Empty C32 graphs cannot reserve capacity directly. Bootstrap with
@@ -313,13 +320,11 @@ def stage(case,obj,config,graph,neo):
         for name,i in rels.items():
             cur.execute("""INSERT INTO pgadj.edge_model(graph_name,label,type_id,source_label,target_label)
                            VALUES (%s,%s,%s,'Entity','Entity')""",(graph,name,i))
-        if case.suite.startswith('pokec') and not config['native_filtered_path']:
-            cur.execute(Path(__file__).with_name('filtered_path.sql').read_text().format(graph=graph))
         if case.suite=='load_parquet':
             cur.execute("SELECT * FROM pgadj.cypher(%s,'MATCH (r:Reserve) DELETE r','{}') AS t(z jsonb)",(graph,))
         cur.execute(f'SELECT (SELECT count(*) FROM {v}), (SELECT count(*) FROM {e})')
         if cur.fetchone()!=(nv,ne) or s.run('MATCH (n) RETURN count(n)').single()[0]!=nv or s.run(
                 'MATCH ()-[r]->() RETURN count(r)').single()[0]!=ne:
             raise ValueError('Incorrect import counts')
-    return dict(graph=graph,vertices=nv,edges=ne,sha256=digest.hexdigest(),seconds=time.monotonic()-tick,
+    return dict(graph=graph,pokec_undo=pokec_undo,vertices=nv,edges=ne,sha256=digest.hexdigest(),seconds=time.monotonic()-tick,
                 labels={str(value):key for key,value in labels.items()},types={str(v):k for k,v in rels.items()})

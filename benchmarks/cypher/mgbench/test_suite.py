@@ -68,6 +68,22 @@ class TestBench(unittest.TestCase):
                     patch('sys.stderr',new=StringIO()), self.assertRaises(SystemExit):
                 parse(['smoke', *flags.split()])
 
+    def test_crud_shortcut(self):
+        self.assertEqual(parse(['crud']),parse('compare NC NR NU ND EC ER EU ED'.split()))
+        self.assertEqual(parse(['crud','ER']),parse(['compare','ER']))
+        with patch('sys.stderr',new=StringIO()),self.assertRaises(SystemExit):
+            parse(['crud','hot'])
+
+    def test_explicit_windows(self):
+        self.assertNotIn('"warmup"',parse(['compare']).dump())
+        plan=parse('compare NR ER --threads 1,16 --count 10000 --warmup 500'.split())
+        self.assertEqual(len(list(plan.windows())),8)
+        self.assertEqual({(r['warm'],r['count']) for r in plan.windows()},{(500,10000)})
+        for flags in ('NR --count 32','ER --threads 16 --warmup 8 --count 64',
+                      'ND --size tiny --warmup 100 --count 10000'):
+            with patch('sys.stderr',new=StringIO()),self.assertRaises(SystemExit):
+                parse(['compare',*flags.split()])
+
     def test_write_budget(self):
         plan = parse('compare --vertices 1000 --threads 1,4,16'.split())
         self.assertEqual(plan.write_budget,50)

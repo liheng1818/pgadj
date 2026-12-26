@@ -101,6 +101,8 @@ def parse(argv):
     parser.add_argument('patterns',nargs='+',metavar='suite[/variant[/group[/query]]')
     parser.add_argument('--fixture',choices=['sample','upstream'],default='sample')
     parser.add_argument('--data-dir',type=Path,help='Local dataset root for upstream imports')
+    parser.add_argument('--cache-directory',type=Path,default=Path.home()/'.cache'/'pgadj-mgbench')
+    parser.add_argument('--offline',action='store_true',help='Do not download missing inputs')
     parser.add_argument('--threads','--num-workers-for-benchmark',default='1')
     parser.add_argument('--num-workers-for-import',dest='import_workers',type=int,default=1)
     parser.add_argument('--repeat',type=int,default=1)
@@ -112,7 +114,12 @@ def parse(argv):
     parser.add_argument('--report-interval',type=float,default=1.0)
     parser.add_argument('--database-workers',type=int,default=0,help='PostgreSQL max_parallel_workers_per_gather')
     parser.add_argument('--neo-parallel',action='store_true',help='request runtime=parallel on parallel suite')
-    parser.add_argument('--native-filtered-path',action='store_true',help='Run the literal WHERE all(...) Cypher on pgadj')
+    parser.add_argument('--native-filtered-path',action='store_true',help=argparse.SUPPRESS)
+    parser.add_argument('--phase',choices=('both','validate','measure'),default='both')
+    parser.add_argument('--isolation',choices=('graph','reload','restart'),default='graph')
+    parser.add_argument('--query-count-lower-bound',type=int,default=30)
+    parser.add_argument('--no-load-query-counts',action='store_true')
+    parser.add_argument('--no-save-query-counts',action='store_true')
     parser.add_argument('--vector-index',action='store_true',help='Require pgvector HNSW and Neo4j vector indexes')
     parser.add_argument('--fail-fast',action='store_true')
     count=parser.add_mutually_exclusive_group()
@@ -130,11 +137,13 @@ def parse(argv):
             raise ValueError('Distinct positive concurrency levels up to PG_MAX_CONNECTIONS - 3 are required')
         if not 1<=a.import_workers<=a.connections-4:
             raise ValueError('Import workers must fit the connection budget')
-        if min(a.repeat,a.timeout)<1 or a.max_retries<0 or a.database_workers<0 or (a.warmup is not None and a.warmup<0):
+        if min(a.repeat,a.timeout,a.query_count_lower_bound)<1 or a.max_retries<0 or a.database_workers<0 or (a.warmup is not None and a.warmup<0):
             raise ValueError('Invalid repeat, timeout, warmup or database worker count')
         for val in (a.duration,a.calibrate,a.report_interval,a.count):
             if val is not None and (not math.isfinite(val) or val<=0):
                 raise ValueError('Timing and count arguments must be positive and finite')
+        if a.phase=='validate' and (a.duration or a.calibrate or a.warmup or a.warm_up!='cold'):
+            raise ValueError('Validation uses fixed counts without performance warmup or calibration')
         if a.warmup is not None and a.warm_up!='cold':
             raise ValueError('Use either --warmup or --warm-up')
         mix=a.workload_realistic or a.workload_mixed
@@ -147,10 +156,11 @@ def parse(argv):
             a.count=max(256 if a.duration else 1,max(a.threads))
         if a.count<max(a.threads):
             raise ValueError('At least one query per client is required')
-        if a.data_dir:
-            a.data_dir=str(a.data_dir.resolve(strict=True))
-            if a.fixture!='upstream':
-                raise ValueError('--data-dir requires --fixture upstream')
+        a.cache_directory=str(a.cache_directory.expanduser().resolve())
+        if a.data_dir and a.fixture!='upstream':
+            raise ValueError('--data-dir requires --fixture upstream')
+        if a.fixture=='upstream':
+            a.data_dir=str((a.data_dir or Path(a.cache_directory)/'datasets').expanduser().resolve())
         chosen=cases(a.patterns)
         if mix:
             if len({(c.suite,c.variant) for c in chosen})!=1:
@@ -158,9 +168,6 @@ def parse(argv):
             for kind,ratio in zip(('write','read','update','analytical'),mix[1:]):
                 if ratio and not any(c.kind==kind for c in chosen):
                     raise ValueError(f'No {kind} queries selected')
-        if a.fixture=='upstream' and not a.data_dir and any(
-                c.suite.startswith(('pokec','ldbc')) for c in chosen):
-            raise ValueError('Provide --data-dir for real Pokec/LDBC data, or use --fixture sample')
         return vars(a)
     except (OSError,ValueError) as exc:
         parser.error(str(exc))

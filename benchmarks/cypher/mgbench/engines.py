@@ -1,4 +1,5 @@
 """Execute typed pgadj.cypher projections and normalize graph values across drivers."""
+from collections import deque
 import hashlib
 import json
 import re
@@ -198,13 +199,6 @@ class Engine:
             q,p=temporal(q,p)
         if case.suite=='pokec_parallel_runtime' and self.vendor=='neo4j' and self.cfg['neo_parallel']:
             q='CYPHER runtime=parallel\n'+q
-        if (case.query=='shortest_path_with_filter' and self.vendor=='pgadj'
-                and not self.cfg['native_filtered_path']):
-            if not hasattr(self,'seen'):
-                self.cur.execute('CREATE TEMP TABLE mg_seen(vid bigint PRIMARY KEY,parent bigint) ON COMMIT DELETE ROWS')
-                self.seen=True
-            self.cur.execute(f"SELECT * FROM mg_filtered_{self.graph}(%s,%s)",(p['from'],p['to']))
-            return self.cur
         if case.query=='bfs_expand_from_source':
             if self.vendor=='pgadj':
                 self.cur.execute("SELECT count(*) FROM pgadj.bfs(%s,1,64,'BOTH')",(self.graph,))
@@ -213,13 +207,19 @@ class Engine:
                'RETURN count(DISTINCT m)')
         return self.cypher(q,p)
 
-    def execute(self,item):
+    def execute(self,item,validate=True):
         case,q,p=item
         # Parquet commits per batch. Never replay a partially committed file.
         retries=0 if case.suite=='load_parquet' else self.cfg['max_retries']
         for tries in range(retries+1):
             try:
-                return signature(self.fetch(case,q,p),case),tries
+                rows=self.fetch(case,q,p)
+                if validate:
+                    return signature(rows,case),tries
+                # Drain both drivers. Do not normalize graph objects, encode
+                # JSON results or compute a digest during a measured request.
+                deque(rows,maxlen=0)
+                return None,tries
             except Exception as error:
                 code=getattr(error,'pgcode',None) or getattr(error,'code',None)
                 if code not in ('40001','40P01','Neo.TransientError.Transaction.DeadlockDetected') or tries==retries:
@@ -262,22 +262,24 @@ class Engine:
         return [(n,)]
 
 
-def verify_graph(meta,driver,case):
+def verify_graph(meta,driver,case,delta=False):
     """Compare the final property graph as two multisets, outside the timer."""
     graph=safe(meta['graph'])
     v,e='v_'+graph,'e_'+graph
     def node(row):
         label,key,age,gender,props=row
         return [meta['labels'][str(label)],dict(props or {},id=key,age=age,gender=gender)]
+    vertex_filter=" WHERE label_id<>1 OR pgadj_props->>'property' IS NOT NULL" if delta else ''
+    edge_filter=' WHERE r.type_id<>1' if delta else ''
     def pg_rows(cur,edges):
         if edges:
             cur.execute(f"""SELECT a.label_id,a.id,a.age,a.gender,a.pgadj_props,
                             r.type_id,r.pgadj_props,b.label_id,b.id,b.age,b.gender,b.pgadj_props
-                            FROM {e} r JOIN {v} a ON r.src=a.vid JOIN {v} b ON r.dst=b.vid""")
+                            FROM {e} r JOIN {v} a ON r.src=a.vid JOIN {v} b ON r.dst=b.vid{edge_filter}""")
             for row in cur:
                 yield node(row[:5]),[meta['types'][str(row[5])],row[6] or {}],node(row[7:])
         else:
-            cur.execute(f'SELECT label_id,id,age,gender,pgadj_props FROM {v}')
+            cur.execute(f'SELECT label_id,id,age,gender,pgadj_props FROM {v}{vertex_filter}')
             for row in cur:
                 yield node(row),
     summary={}
@@ -286,10 +288,16 @@ def verify_graph(meta,driver,case):
         for kind,query in [('nodes','MATCH (n) RETURN n'),('edges','MATCH (a)-[r]->(b) RETURN a,r,b')]:
             with db.cursor(name=kind) as stream:
                 pg=signature(pg_rows(stream,kind=='edges'),case,unordered=True)
+            if delta:
+                query=('MATCH (n) WHERE NOT n:User OR n.property IS NOT NULL RETURN n' if kind=='nodes'
+                       else 'MATCH (a)-[r:Temp|TempEdge]->(b) RETURN a,r,b')
             neo=signature(s.run(query),case,unordered=True)
             if pg!=neo:
                 raise ValueError(f'Final {kind} mismatch pgadj={pg}, neo4j={neo}')
             summary[kind]=pg
+        if delta:
+            summary['scope']='pokec-changes'
+            return summary
         for direction,owner,other in [('OUT','src','dst'),('IN','dst','src')]:
             cur.execute(f"""SELECT count(*), count(*) FILTER (WHERE a.eid IS NULL OR e.eid IS NULL OR
                      a.owner IS DISTINCT FROM e.{owner} OR a.neighbor IS DISTINCT FROM e.{other} OR

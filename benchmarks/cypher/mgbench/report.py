@@ -112,6 +112,12 @@ def report():
     write_csv('comparison.csv',summary)
     from dashboard import page
     page(summary,detailed,check)
+    print("Latency in ms. Ratio = pgadj TPS / Neo4j TPS")
+    print("case   jobs |  pgadj TPS     p95     p99 |  Neo4j TPS     p95     p99 |  ratio")
+    for row in summary:
+        metrics = " | ".join(f"{row[v+'_ops_s']:10.1f} {row[v+'_p95_ms']:7.2f} {row[v+'_p99_ms']:7.2f}"
+                             for v in VENDORS)
+        print(f"{row['scenario']:<6} {row['workers']:4} | {metrics} | {row['pgadj_vs_neo4j']:6.2f}")
     print(f"PASS {len(detailed)} measurements, {sum(r['count'] for r in detailed)} measured operations")
 
 

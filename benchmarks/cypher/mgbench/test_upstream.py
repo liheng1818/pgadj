@@ -4,13 +4,18 @@ import io
 import unittest
 import gzip
 import itertools
+import hashlib
+from unittest.mock import Mock,patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from collections import Counter
 
 from catalog import cases,generate,generator,parse,schedule
-from engines import columns,signature,temporal
-from upstream_suite import stats
+from host_config import validate_cpus
+from data_cache import download,prepare_data
+from calibration import calibrate
+from engines import Engine,columns,signature,temporal
+from upstream_suite import stats,run_window
 from import_data import ldbc_graph,pokec_graph
 
 
@@ -68,7 +73,7 @@ class UpstreamTests(unittest.TestCase):
     def test_pokec_input(self):
         with TemporaryDirectory() as temp:
             path=Path(temp)/'small_import.cypher'
-            path.write_text("CREATE (:User {id:1,age:22});\nCREATE (:User {id:2,age:30});\n"
+            path.write_text("CREATE (:User {id:2,age:30});\nCREATE (:User {id:1,age:22});\n"
                             "MATCH (a:User {id:1}), (b:User {id:2}) CREATE (a)-[:Friend]->(b);\n")
             v,e=pokec_graph(path)
             self.assertEqual([p['age'] for _,p in v],[22,30])
@@ -76,6 +81,83 @@ class UpstreamTests(unittest.TestCase):
             path.write_text('DROP TABLE v;\n')
             with self.assertRaises(ValueError):
                 list(pokec_graph(path)[0])
+
+    def test_cpu_placement(self):
+        allowed=set(range(128))
+        self.assertEqual(validate_cpus('0-47,64-111','48-63,112-127',allowed),96)
+        for db,load in [('2-3','3-4'),('1-128','0'),('2-0','5'),('0','')]:
+            with self.assertRaises(ValueError):
+                validate_cpus(db,load,allowed)
+
+    def test_dataset_cache(self):
+        with TemporaryDirectory() as temp:
+            url='https://example.invalid/small'
+            path=Path(temp)/'small'
+            content=b'complete'
+            expected=hashlib.sha256(content).hexdigest()
+            data=io.BytesIO(content)
+            data.headers={'Content-Length':str(len(content))}
+            data.geturl=lambda:url
+            with patch('data_cache.urllib.request.urlopen',return_value=data) as fetch:
+                self.assertFalse(download(url,path,False,expected)['cache_hit'])
+                self.assertTrue(download(url,path,True,expected)['cache_hit'])
+                path.write_bytes(b'corrupt')
+                with self.assertRaises(ValueError):
+                    download(url,path,True,expected)
+                fetch.assert_called_once()
+            with self.assertRaises(FileNotFoundError):
+                prepare_data(parse(['pokec/small','--fixture','upstream','--offline','--cache-directory',temp]))
+
+    def test_pokec_registry(self):
+        for variant in ('small','medium','large'):
+            with TemporaryDirectory() as temp,patch('data_cache.download',return_value={}) as fetch:
+                cfg=parse(['pokec/'+variant,'pokec_traversals/'+variant,'--fixture','upstream',
+                           '--cache-directory',temp])
+                self.assertEqual(prepare_data(cfg),[{}])
+                url,path,offline,pin=fetch.call_args.args
+                name='pokec_large.setup.cypher.gz' if variant=='large' else 'pokec_'+variant+'_import.cypher'
+                self.assertTrue(url.endswith('/'+name))
+                self.assertEqual(path.name,name)
+                self.assertEqual(path.parent,Path(temp).resolve()/'datasets/pokec'/variant)
+                self.assertEqual(bool(pin),variant=='small')
+                self.assertFalse(offline)
+
+    def test_measure_drains_without_signature(self):
+        c=cases(['demo'])[0]
+        client=Mock(cfg={'max_retries':0})
+        values=iter([(1,),(2,)])
+        client.fetch.return_value=values
+        with patch('engines.signature',side_effect=AssertionError):
+            self.assertEqual(Engine.execute(client,(c,'query',{}),validate=False),(None,0))
+        self.assertEqual(list(values),[])
+
+    def test_validate_excludes_meter_and_latency(self):
+        client=Mock()
+        client.execute.return_value=((1,'digest'),0)
+        record={}
+        with patch('upstream_suite.Meter',side_effect=AssertionError):
+            result=run_window([client],['request']*3,parse(['demo']),record,validate=True)
+        self.assertEqual(result,[(1,'digest')]*3)
+        self.assertEqual(record['rows'],3)
+        self.assertNotIn('qps',record)
+        self.assertNotIn('latency_ms',record)
+
+    def test_upstream_calibration_and_cache(self):
+        with TemporaryDirectory() as temp:
+            cfg=parse(['demo','--cache-directory',temp,'--single-threaded-runtime-sec','1'])
+            c=cases(['demo/default/test/get_node_by_id'])[0]
+            client=Mock(vendor='pgadj')
+            def probe():
+                return calibrate(client,generator(c,cfg),c,cfg,'test')
+            with patch('calibration.time.perf_counter',side_effect=[0,.001,0,.002,0,.02]):
+                first=probe()
+            self.assertEqual([r['count'] for r in first['rounds']],[1,1,10])
+            self.assertEqual(first['count'],500)
+            client.execute.reset_mock()
+            second=probe()
+            self.assertTrue(second['cache_hit'])
+            self.assertEqual(second['count'],first['count'])
+            client.execute.assert_not_called()
 
     def test_date_and_number_comparison(self):
         q,p=temporal('DateTime($date) + duration({days: 100})',{'date':'2020-01-01'})
@@ -101,7 +183,7 @@ class UpstreamTests(unittest.TestCase):
         self.assertEqual(schedule(all_cases,all_cases[0],cfg,2,7),[all_cases[0]]*2)
 
     def test_invalid(self):
-        for args in ('demo --threads 1,1','demo --count 1 --threads 4','pokec --fixture upstream',
+        for args in ('demo --threads 1,1','demo --count 1 --threads 4','pokec --phase validate --duration 2',
                      'demo --workload-realistic 1 90 0 0 10','demo --duration nan','demo --workload-mixed 2 1 1 1 1 1'):
             with self.assertRaises(SystemExit),contextlib.redirect_stderr(io.StringIO()):
                 parse(args.split())

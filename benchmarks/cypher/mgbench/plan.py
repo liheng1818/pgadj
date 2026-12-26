@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 SCENARIOS = "demo NR ER RC RL NU EU EM1 NC EC EM0 ED ND hot mix".split()
+CRUD = ("NC","NR","NU","ND","EC","ER","EU","ED")
 VENDORS = ("pgadj", "neo4j")
 SCALES = dict(tiny=10_000, small=100_000, medium=1_000_000, large=10_000_000, xlarge=100_000_000)
 DISTRIBUTIONS = ("uniform", "powerlaw", "zipfian", "supernode")
@@ -33,6 +34,8 @@ class Plan:
     seed: int
     variant: str
     connections: int
+    warmup: int | None = None
+    count: int | None = None
 
     @property
     def active(self):
@@ -73,6 +76,10 @@ class Plan:
                             raise ValueError("Too few independent write keys. Increase --vertices or reduce --threads.")
                         warm = min(warm, max(workers, self.write_budget//5))
                         count = min(count, self.write_budget-warm)
+                    if self.count is not None:
+                        warm, count = self.warmup, self.count
+                        if op not in ("demo","NR","ER","RC","RL","mix") and warm+count>self.write_budget:
+                            raise ValueError("Explicit window exceeds the write key budget. Split the run or enlarge the graph.")
                     order = VENDORS if (i+w+rep)%2 == 0 else VENDORS[::-1]
                     yield dict(op=op, rep=rep, workers=workers, slot=rep*len(self.threads)+w,
                                warm=warm, count=count, order=order, variant=self.variant)
@@ -90,7 +97,8 @@ class Plan:
         return self.edges + sum(self.requests(op) for op in ("EC", "EM0", "hot", "mix"))
 
     def dump(self):
-        return json.dumps(asdict(self), sort_keys=True)
+        # Keep existing plan fingerprints valid when using the default windows.
+        return json.dumps({k:v for k,v in asdict(self).items() if v is not None}, sort_keys=True)
 
     def fingerprint(self):
         return hashlib.sha256(self.dump().encode()).hexdigest()
@@ -105,18 +113,25 @@ class Plan:
 
 def parse(argv):
     parser = argparse.ArgumentParser(description="Paired mgbench workloads for pgadj and Neo4j")
-    parser.add_argument("mode", choices=("smoke", "compare"))
-    parser.add_argument("scenarios", nargs="*", help="default: all 15 scenarios")
+    parser.add_argument("mode", choices=("smoke", "compare", "crud"), help="crud selects the eight basic vertex and edge operations")
+    parser.add_argument("scenarios", nargs="*", help="default: all 15 scenarios for smoke/compare, eight for crud")
     size = parser.add_mutually_exclusive_group()
     size.add_argument("--size", choices=SCALES)
     size.add_argument("--scale", help="positive multiple of 100000 vertices, e.g. 0.1")
     size.add_argument("--vertices", type=int)
     parser.add_argument("--edges", type=int, help="default: 10 per vertex on average")
     parser.add_argument("--threads", help="comma-separated client counts, e.g. 1,4,16")
+    parser.add_argument("--warmup", type=int, help="untimed requests per window, use with --count")
+    parser.add_argument("--count", type=int, help="measured requests per window, use with --warmup")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--distribution", choices=DISTRIBUTIONS, type=str.lower, default="uniform")
     a = parser.parse_intermixed_args(argv)
     try:
+        if a.mode == "crud":
+            if set(a.scenarios)-set(CRUD):
+                raise ValueError("crud accepts only " + ", ".join(CRUD))
+            a.mode = "compare"
+            a.scenarios = a.scenarios or CRUD
         if a.scale is not None:
             scale = Decimal(a.scale)
             if not scale.is_finite() or not 0 < scale <= C32_MAX:
@@ -139,9 +154,13 @@ def parse(argv):
             raise ValueError("--threads needs distinct positive integers")
         if max(threads) > connections-3:
             raise ValueError("Raise PG_MAX_CONNECTIONS to at least max(--threads)+3")
+        if (a.warmup is None) != (a.count is None):
+            raise ValueError("Specify both --warmup and --count")
+        if a.count is not None and min(a.warmup,a.count)<max(threads):
+            raise ValueError("Warmup and measured batch must cover every client")
         variant = next((k for k,v in SCALES.items() if n==v and edges==10*v), "custom")
         plan = Plan(a.mode, tuple(selection(a.scenarios)), threads, n, edges,
-                    a.distribution, a.seed, variant, connections)
+                    a.distribution, a.seed, variant, connections, a.warmup, a.count)
         if plan.max_vid > min(C32_MAX,65536+4*n):
             raise ValueError("C32 VID budget exhausted including creates")
         if plan.eid_budget > C32_MAX:

@@ -57,7 +57,7 @@ for licenses in "$up/../../licenses" "$up/../licenses"; do
     fi
 done
 patch --batch --fuzz=0 -p1 < "$src/mgbench.patch"
-cp "$src"/{catalog.py,filtered_path.sql,import_data.py,native_export.py,search_indexes.py,datasets.py,engines.py,telemetry.py,upstream_suite.py,test_upstream.py,layout.py,paired.py,graph_crud.py,fixture.py,plan.py,suite.py,report.py,verify.py,dashboard.py,test_suite.py,UPSTREAM} "$src/../crud/cases.tsv" "$src/run.sh" .
+cp "$src"/{catalog.py,host_config.py,calibration.py,data_cache.py,isolation.py,import_data.py,native_export.py,search_indexes.py,datasets.py,engines.py,telemetry.py,upstream_suite.py,test_upstream.py,layout.py,paired.py,graph_crud.py,fixture.py,plan.py,suite.py,report.py,verify.py,dashboard.py,test_suite.py,UPSTREAM} "$src/../crud/cases.tsv" "$src/run.sh" .
 "${py[@]}" -m compileall -q .
 "${py[@]}" - <<'PY'
 import helpers, benchmark, paired, graph_crud, python_client
