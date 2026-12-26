@@ -1,3 +1,4 @@
+#include <climits>
 #include "og7.h"
 #include "utils/array.h"
 
@@ -16,6 +17,7 @@ PG_FUNCTION_INFO_V1(p2_bucket);
 PG_FUNCTION_INFO_V1(p2_record);
 PG_FUNCTION_INFO_V1(p2_route);
 PG_FUNCTION_INFO_V1(p2_scan);
+PG_FUNCTION_INFO_V1(p2_shard_scan);
 }
 
 namespace {
@@ -215,9 +217,18 @@ extern "C" Datum p2_route(PG_FUNCTION_ARGS)
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
     DenseCursor cursor(r,owner,DenseCursor::ARCS,t);
-    int64 result=cursor.route(x[5],t,PG_GETARG_INT64(2));
+    int64 result=cursor.route(x[5],t,PG_GETARG_INT64(2),PG_NARGS()>3 ? PG_GETARG_INT32(3) : 0);
     r.close();
     PG_RETURN_INT64(result);
+}
+
+extern "C" Datum p2_shard_scan(PG_FUNCTION_ARGS)
+{
+    Reader r;
+    DenseCursor cursor(r,PG_GETARG_INT64(0),PG_GETARG_BOOL(2) ? DenseCursor::REFS : DenseCursor::ARCS);
+    cursor.scanShard(PG_GETARG_INT64(1));
+    r.close();
+    PG_RETURN_ARRAYTYPE_P(cursor.array());
 }
 
 extern "C" Datum p2_scan(PG_FUNCTION_ARGS)

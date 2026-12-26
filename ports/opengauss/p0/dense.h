@@ -1,6 +1,7 @@
 // Included inside p0.cpp's private namespace. Store tag 3 covers both the
 // old fixed benchmark (nonnegative word 0) and mutable Dense (negative).
 constexpr int DIR = -1, GROUP = -2, SHARD = -3, BRANCH = -4;
+constexpr int TREE = -5, LEAF = -6, INTERNAL = -7, FANOUT = 40;
 constexpr int DHEAD = 8, PAIRS = 60, BUCKETS = 64;
 
 int bucket(int64 eid)
@@ -21,16 +22,24 @@ struct DenseBlock {
     int64 a(int i) const { return w[DHEAD + 2*i]; }
     int64 b(int i) const { return w[DHEAD + 2*i + 1]; }
     int64 shard(int i) const { return w[DHEAD+i]; }
+    bool first(int index) const
+    {
+        for (int j=0; j<index; ++j)
+            if (shard(j)==shard(index)) return false;
+        return true;
+    }
+    int64 child(int i) const { return w[DHEAD+3*i+2]; }
     int key(int i) const { return tag()==BRANCH ? int(a(i)) : int(uint64(a(i)) >> STORE_SHIFT); }
     int64 group(int i) const { return (int64(Dense) << STORE_SHIFT) | (uint64(a(i)) & TID_MASK); }
 
     void read(Reader& reader, int64 ref, int64 owner)
     {
         reader.load(ref, Dense, w);
-        if (w[1] != owner || w[0] < BRANCH || w[0] > DIR || w[3] < 0 ||
-            w[3] > (tag()==GROUP ? BUCKETS : PAIRS) ||
-            ((tag()==GROUP || tag()==SHARD) && (w[2] < 0 || w[2] > 65535)) ||
-            (tag()==GROUP && (!size() || (size() & (size()-1)))) ||
+        if (w[1] != owner || w[0] < INTERNAL || w[0] > DIR || w[3] < 0 ||
+            w[3] > (tag()==GROUP ? BUCKETS : tag()==TREE ? INT_MAX :
+                    tag()==INTERNAL ? FANOUT : PAIRS) ||
+            ((tag()==GROUP || tag()==SHARD || tag()<=TREE) && (w[2] < 0 || w[2] > 65535)) ||
+            ((tag()==GROUP || tag()==LEAF || tag()==INTERNAL || tag()==TREE) && !size()) ||
             ((tag()==DIR || tag()==BRANCH) && !size()))
             elog(ERROR, "pgadj: corrupt Dense block or owner");
     }
@@ -103,7 +112,7 @@ struct DenseCursor {
 
     // Returns zero for a sparse type, -1 for a compact directory entry,
     // or a stable physical shard reference. No scan of the other shards.
-    int64 route(int64 root, int t, int64 eid)
+    int64 route(int64 root, int t, int64 eid, int purpose=0)
     {
         int index = bucket(eid);
         bool requireGroup = false;
@@ -116,9 +125,22 @@ struct DenseCursor {
                     return 0;
                 }
                 int64 ref=block.shard(index);
-                if (kind(ref)!=Dense || ref!=block.shard(index%block.size()))
+                if (kind(ref)!=Dense)
                     elog(ERROR,"pgadj: invalid shard routing");
                 position(ref);
+                if (purpose==1) return root;
+                // A full shard with aliased buckets requires a layout lock
+                // to split. Probe under one snapshot; never upgrade in place.
+                if (purpose==2 && block.size()<BUCKETS) {
+                    for (int k=0; k<BUCKETS; ++k) {
+                        if (k!=index && block.shard(k)==ref) {
+                            DenseBlock head;
+                            head.read(reader,ref,owner);
+                            if (head.size()>=PAIRS) return 0;
+                            break;
+                        }
+                    }
+                }
                 return ref;
             }
             if (requireGroup || (block.tag()!=BRANCH && block.tag()!=DIR))
@@ -138,6 +160,45 @@ struct DenseCursor {
         return 0;
     }
 
+    // Internal records store (inclusive high packed peer, signed EID,
+    // child reference) triples. Only leaves hold live adjacency.
+    void tree(int64 ref, int t, int ordinal, int depth=0)
+    {
+        if (depth>=12) elog(ERROR,"pgadj: excessive Dense tree depth");
+        DenseBlock node;
+        node.read(reader,ref,owner);
+        if (node.type()!=t || node.w[4]!=ordinal ||
+            (node.tag()!=LEAF && node.tag()!=INTERNAL))
+            elog(ERROR,"pgadj: wrong Dense subtree");
+        if (mode==REFS) append(ref);
+        for (int i=0;i<node.size() && !done();++i) {
+            if (node.tag()==INTERNAL) tree(node.child(i),t,ordinal,depth+1);
+            else if (mode!=REFS) arc(node.a(i),node.b(i));
+        }
+    }
+
+    void scanShard(int64 ref, int t=-1, int ordinal=-1)
+    {
+        DenseBlock head;
+        head.read(reader,ref,owner);
+        if ((head.tag()!=SHARD && head.tag()!=TREE) || (t>=0 && head.type()!=t)
+            || (ordinal>=0 && head.w[4]!=ordinal) || head.w[4]<0 || head.w[4]>=BUCKETS)
+            elog(ERROR,"pgadj: wrong Dense shard");
+        for (int k=5; k<=7; ++k)
+            if (head.w[k]<0 || head.w[k]>head.size())
+                elog(ERROR,"pgadj: invalid Dense count");
+        if (head.w[5]+head.w[6]+head.w[7]!=head.size())
+            elog(ERROR,"pgadj: inconsistent Dense counts");
+        if (mode==REFS) append(ref);
+        if (mode==COUNTS) {
+            for (int k=0; k<3; ++k) counts[k]+=head.w[5+k];
+        } else if (head.tag()==TREE) {
+            tree(head.w[DHEAD],head.type(),int(head.w[4]));
+        } else if (mode!=REFS) {
+            for (int i=0;i<head.size() && !done();++i) arc(head.a(i),head.b(i));
+        }
+    }
+
     void visit(int64 ref, int depth=0, int expectedType=-1)
     {
         if (depth>=8) elog(ERROR,"pgadj: excessive directory depth");
@@ -155,25 +216,15 @@ struct DenseCursor {
             }
             if (filter>=0 && b.type()!=filter) return;
             foundType = true;
-            // Only the first fanout entries are physical. Remaining entries alias them.
-            for (int j=0; j<b.size() && !done(); ++j) {
-                DenseBlock leaf;
-                leaf.read(reader,b.shard(j),owner);
-                if (leaf.tag()!=SHARD || leaf.type()!=b.type() || leaf.w[4]!=j)
-                    elog(ERROR,"pgadj: wrong Dense shard");
-                for (int k=5; k<=7; ++k)
-                    if (leaf.w[k]<0 || leaf.w[k]>leaf.size())
-                        elog(ERROR,"pgadj: invalid Dense count");
-                if (leaf.w[5]+leaf.w[6]+leaf.w[7]!=leaf.size())
-                    elog(ERROR,"pgadj: inconsistent Dense counts");
-                if (mode==REFS) append(b.shard(j));
-                else if (mode==COUNTS) {
-                    for (int k=0; k<3; ++k) counts[k]+=leaf.w[5+k];
-                } else {
-                    for (int i=0; i<leaf.size() && !done(); ++i)
-                        arc(leaf.a(i),leaf.b(i));
-                }
+            // Each physical shard is named by its lowest bucket. Aliases
+            // no longer follow a common modulus after a partial split.
+            int seen=0;
+            for (int j=0; j<BUCKETS && !done(); ++j) {
+                if (!b.first(j)) continue;
+                ++seen;
+                scanShard(b.shard(j),b.type(),j);
             }
+            if (!done() && seen!=b.size()) elog(ERROR,"pgadj: bad shard fanout");
             return;
         }
         if (expectedType>=0 || (b.tag()!=BRANCH && b.tag()!=DIR))

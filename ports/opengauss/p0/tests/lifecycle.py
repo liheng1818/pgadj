@@ -53,6 +53,24 @@ def dense_pairs(blocks, owner, root):
         require(b[1] == owner and len(b) == 128, 'foreign Dense block')
         return b
 
+    def tree(addr, t, slot, depth=0):
+        page = fetch(addr)
+        tag, _, typ, n, ordinal = page[:5]
+        require(depth < 12 and (typ, ordinal) == (t, slot), 'invalid tree path')
+        if tag == -6:
+            require(0 < n <= 60 and not any(page[8+2*n:]), 'bad leaf')
+            return page[8:8+2*n], depth
+        require(tag == -7 and 0 < n <= 40 and not any(page[8+3*n:]), 'bad internal')
+        data, height = [], None
+        for k in range(n):
+            p, e, child = page[8+3*k:11+3*k]
+            branch, child_height = tree(child, t, slot, depth+1)
+            require(height in (None, child_height), 'unequal leaf depths')
+            height = child_height
+            require(branch[-2:] == [p, e], 'stale upper bound')
+            data.extend(branch)
+        return data, height
+
     def visit(ref, typ=None):
         b = fetch(ref)
         tag, _, t, n = b[:4]
@@ -60,17 +78,30 @@ def dense_pairs(blocks, owner, root):
             require((typ is None or t == typ) and t not in groups and not compact[t],
                     'duplicate Dense type')
             groups.add(t)
-            require(n in (1, 2, 4, 8, 16, 32, 64), 'invalid fanout')
-            require(b[8:72] == b[8:8+n]*(64//n), 'bad virtual buckets')
-            for j, leaf in enumerate(b[8:8+n]):
+            heads = b[8:72]
+            require(1 <= n <= 64 and len(set(heads)) == n, 'invalid fanout')
+            for leaf in dict.fromkeys(heads):
+                j = heads.index(leaf)
+                step = 64 // heads.count(leaf)
+                require(step & (step-1) == 0 and j < step and
+                        heads[j::step] == [leaf]*(64//step), 'bad virtual buckets')
                 a = fetch(leaf)
-                require(a[0] == -3 and a[2] == t and a[4] == j, 'bad shard')
+                require(a[0] in (-3, -5) and a[2] == t and a[4] == j, 'bad shard')
                 counts = [0, 0, 0]
-                require(0 <= a[3] <= 60 and not any(a[8+2*a[3]:]), 'bad shard size')
-                for k in range(a[3]):
-                    peer, eid = a[8+2*k:10+2*k]
+                if a[0] == -5:
+                    data, _ = tree(a[8], t, j)
+                    require(len(data) == a[3]*2 and not any(a[9:]), 'bad tree size')
+                else:
+                    require(0 <= a[3] <= 60 and not any(a[8+2*a[3]:]), 'bad shard size')
+                    data = a[8:8+2*a[3]]
+                last = None
+                for peer, eid in zip(data[::2], data[1::2]):
                     other, actual = unpack(peer)
-                    require(t == actual and bucket(eid) % n == j, 'bad routing')
+                    require(t == actual and heads[bucket(eid)] == leaf, 'bad routing')
+                    if a[0] == -5:
+                        key = (1 if other == owner else (2 if eid < 0 else 0), other, abs(eid))
+                        require(last is None or last < key, 'unsorted leaf')
+                        last = key
                     counts[2 if other == owner else int(eid < 0)] += 1
                     pairs.extend((peer, eid))
                 require(counts == a[5:8], 'wrong local degrees')

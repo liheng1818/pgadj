@@ -114,14 +114,15 @@ BEGIN
     DECLARE
         actual tid;
     BEGIN
-        IF array_dims(img) IS DISTINCT FROM '[1:128]' OR img[1] NOT BETWEEN -4 AND -1
+        IF array_dims(img) IS DISTINCT FROM '[1:128]' OR img[1] NOT BETWEEN -7 AND -1
            OR img[2] >> 48 <> 1 THEN RAISE EXCEPTION 'invalid Dense image'; END IF;
         IF r=0 THEN
             INSERT INTO pgadj_p0.dense VALUES($ddl$||vals||$ddl$) RETURNING ctid INTO actual;
         ELSE
-            IF r >> 48 <> 3 OR img[1]<>-3 THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
+            IF r >> 48 <> 3 OR img[1] IN (-1,-4) THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
             UPDATE pgadj_p0.dense SET $ddl$||assignments||$ddl$
-                WHERE ctid=pgadj_p0.pos(r) AND shard=-3 AND writes=img[2]
+                WHERE ctid=pgadj_p0.pos(r) AND writes=img[2]
+                  AND (shard=img[1] OR (shard IN (-3,-5) AND img[1] IN (-3,-5)))
                   AND peer=img[3] AND w4=img[5] RETURNING ctid INTO actual;
             IF NOT FOUND OR actual<>pgadj_p0.pos(r) THEN RAISE EXCEPTION 'Dense shard moved'; END IF;
         END IF;
@@ -331,12 +332,59 @@ BEGIN
 END;
 $lock$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- Edit one private copy. A shard's header counts and pairs are always
+-- published together. Self loops use one positive EID and one loop count.
+CREATE FUNCTION pgadj_p0.edit_shard(img bigint[], packed bigint, signed_id bigint, removing boolean)
+RETURNS bigint[] AS $leaf$
+DECLARE
+    n integer := img[4];
+    counter integer;
+    i integer := 0;
+BEGIN
+    IF img[1]<>-3 OR pgadj_p0.arc_type(packed)<>img[3] THEN
+        RAISE EXCEPTION 'unexpected Dense shard';
+    END IF;
+    counter := CASE WHEN pgadj_p0.peer_ref(packed)=img[2] THEN 8
+                    WHEN signed_id>0 THEN 6 ELSE 7 END;
+    IF removing THEN
+        WHILE i<n AND (img[9+2*i]<>packed OR img[10+2*i]<>signed_id) LOOP i := i+1; END LOOP;
+        IF i=n OR img[counter]<=0 THEN RAISE EXCEPTION 'missing Dense adjacency'; END IF;
+        n := n-1;
+        img[9+2*i] := img[9+2*n];
+        img[10+2*i] := img[10+2*n];
+        img[9+2*n] := 0;
+        img[10+2*n] := 0;
+        img[counter] := img[counter]-1;
+    ELSE
+        IF n>=60 THEN RAISE EXCEPTION 'Dense shard capacity exceeded (60)'; END IF;
+        img[9+2*n] := packed;
+        img[10+2*n] := signed_id;
+        n := n+1;
+        img[counter] := img[counter]+1;
+    END IF;
+    img[4] := n;
+    RETURN img;
+END;
+$leaf$ LANGUAGE plpgsql IMMUTABLE STRICT;
+
+CREATE FUNCTION pgadj_p0.drop_blocks(x bigint, refs bigint[])
+RETURNS void AS $drop$
+BEGIN
+    FOR i IN 1..coalesce(array_length(refs,1),0) LOOP
+        DELETE FROM pgadj_p0.dense WHERE ctid=pgadj_p0.pos(refs[i]) AND writes=x AND shard<0;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing Dense block during retirement'; END IF;
+    END LOOP;
+END;
+$drop$ LANGUAGE plpgsql VOLATILE STRICT;
+
+\ir tree.sql
+
 -- Only a positively identified, already partitioned type takes S. A
 -- pre-lock probe never authorizes an edit. Read the route after waiting.
-CREATE FUNCTION pgadj_p0.guard_route(x bigint, typ integer, edge_key bigint)
+CREATE FUNCTION pgadj_p0.guard_route(x bigint, typ integer, edge_key bigint, deleting boolean)
 RETURNS bigint AS $guard$
 DECLARE
-    shared_route boolean := pgadj_p0.dense_route(x,typ,edge_key)>0;
+    shared_route boolean := pgadj_p0.route_probe(x,typ,edge_key,CASE WHEN deleting THEN 0 ELSE 2 END)>0;
     new_route bigint;
 BEGIN
     PERFORM pgadj_p0.lock_ref(x,shared_route);
@@ -344,7 +392,8 @@ BEGIN
     IF shared_route AND new_route<=0 THEN
         RAISE EXCEPTION 'Dense route changed, retry transaction' USING ERRCODE='40001';
     END IF;
-    RETURN new_route;
+    -- Zero means this transaction has the whole owner exclusively.
+    RETURN CASE WHEN shared_route THEN new_route ELSE 0 END;
 END;
 $guard$ LANGUAGE plpgsql VOLATILE STRICT;
 
@@ -356,6 +405,7 @@ RETURNS bigint[] AS $pair$
 DECLARE
     s bigint;
     d bigint;
+    deleting boolean := typ IS NULL;
     left_shard bigint;
     right_shard bigint := 0;
 BEGIN
@@ -371,15 +421,16 @@ BEGIN
         typ := (SELECT rel_type FROM pgadj_p0.edge WHERE eid=edge_key AND src=s AND dst=d);
         IF typ IS NULL THEN RETURN NULL; END IF;
     END IF;
-    left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key);
-    IF s<>d THEN right_shard := pgadj_p0.guard_route(greatest(s,d),typ,edge_key); END IF;
+    left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key,deleting);
+    IF s<>d THEN right_shard := pgadj_p0.guard_route(greatest(s,d),typ,edge_key,deleting); END IF;
     IF least(left_shard,right_shard)>0 AND left_shard<>right_shard THEN
         PERFORM pgadj_p0.lock_ref(least(left_shard,right_shard),false);
     END IF;
     IF greatest(left_shard,right_shard)>0 THEN
         PERFORM pgadj_p0.lock_ref(greatest(left_shard,right_shard),false);
     END IF;
-    RETURN ARRAY[s,d,typ::bigint];
+    RETURN ARRAY[s,d,typ::bigint,CASE WHEN s<=d THEN left_shard ELSE right_shard END,
+                 CASE WHEN s<=d THEN right_shard ELSE left_shard END];
 END;
 $pair$ LANGUAGE plpgsql VOLATILE;
 
@@ -423,50 +474,15 @@ BEGIN
 END;
 $edit$ LANGUAGE plpgsql VOLATILE;
 
--- Edit one private copy. A shard's header counts and pairs are always
--- published together. Self loops use one positive EID and one loop count.
-CREATE FUNCTION pgadj_p0.edit_shard(img bigint[], packed bigint, signed_id bigint, removing boolean)
-RETURNS bigint[] AS $leaf$
-DECLARE
-    n integer := img[4];
-    counter integer;
-    i integer := 0;
-BEGIN
-    IF img[1]<>-3 OR pgadj_p0.arc_type(packed)<>img[3] THEN
-        RAISE EXCEPTION 'unexpected Dense shard';
-    END IF;
-    counter := CASE WHEN pgadj_p0.peer_ref(packed)=img[2] THEN 8
-                    WHEN signed_id>0 THEN 6 ELSE 7 END;
-    IF removing THEN
-        WHILE i<n AND (img[9+2*i]<>packed OR img[10+2*i]<>signed_id) LOOP i := i+1; END LOOP;
-        IF i=n OR img[counter]<=0 THEN RAISE EXCEPTION 'missing Dense adjacency'; END IF;
-        n := n-1;
-        img[9+2*i] := img[9+2*n];
-        img[10+2*i] := img[10+2*n];
-        img[9+2*n] := 0;
-        img[10+2*n] := 0;
-        img[counter] := img[counter]-1;
-    ELSE
-        IF n>=60 THEN RAISE EXCEPTION 'Dense shard capacity exceeded (60)'; END IF;
-        img[9+2*n] := packed;
-        img[10+2*n] := signed_id;
-        n := n+1;
-        img[counter] := img[counter]+1;
-    END IF;
-    img[4] := n;
-    RETURN img;
-END;
-$leaf$ LANGUAGE plpgsql IMMUTABLE STRICT;
-
 -- Represent one complete promoted type. A small type occupies ordinary
--- directory entries until the ninth arc. The fanout is fixed until P2-4.
+-- directory entries until the ninth arc. Later splits only change one prefix.
 CREATE FUNCTION pgadj_p0.type_entries(x bigint, typ integer, pairs bigint[])
 RETURNS bigint[] AS $group$
 DECLARE
     n integer := coalesce(array_length(pairs,1),0)/2;
     fanout integer := 1;
     grp bigint[] := pgadj_p0.block_image(-2,x,typ);
-    img bigint[];
+    batch_words bigint[];
     grp_ref bigint;
 BEGIN
     IF n<=8 THEN RETURN pairs; END IF;
@@ -475,30 +491,19 @@ BEGIN
     WHILE n>fanout*45 AND fanout<64 LOOP fanout := fanout*2; END LOOP;
     grp[4] := fanout;
     FOR j IN 0..fanout-1 LOOP
-        img := pgadj_p0.block_image(-3,x,typ);
-        img[5] := j;
+        batch_words := ARRAY[]::bigint[];
         FOR i IN 1..n LOOP
             IF pgadj_p0.bucket(abs(pairs[2*i])) % fanout=j THEN
-                img := pgadj_p0.edit_shard(img,pairs[2*i-1],pairs[2*i],false);
+                batch_words := batch_words || ARRAY[pairs[2*i-1],pairs[2*i]];
             END IF;
         END LOOP;
-        grp[9+j] := pgadj_p0.put_block(img);
+        grp[9+j] := pgadj_p0.make_shard(x,typ,j,batch_words);
     END LOOP;
     FOR j IN fanout..63 LOOP grp[9+j] := grp[9+(j%fanout)]; END LOOP;
     grp_ref := pgadj_p0.put_block(grp);
     RETURN ARRAY[pgadj_p0.pack_peer(grp_ref-(2::bigint<<48),typ),0::bigint];
 END;
 $group$ LANGUAGE plpgsql VOLATILE STRICT;
-
-CREATE FUNCTION pgadj_p0.drop_blocks(x bigint, refs bigint[])
-RETURNS void AS $drop$
-BEGIN
-    FOR i IN 1..coalesce(array_length(refs,1),0) LOOP
-        DELETE FROM pgadj_p0.dense WHERE ctid=pgadj_p0.pos(refs[i]) AND writes=x AND shard<0;
-        IF NOT FOUND THEN RAISE EXCEPTION 'missing Dense block during retirement'; END IF;
-    END LOOP;
-END;
-$drop$ LANGUAGE plpgsql VOLATILE STRICT;
 
 -- Only compact types take this path. Keep group pointers intact, and
 -- exchange just the directory pages under the exclusive owner lock.
@@ -581,7 +586,7 @@ END;
 $promote$ LANGUAGE plpgsql VOLATILE STRICT;
 
 CREATE FUNCTION pgadj_p0.edit_side(x bigint, other_x bigint, signed_id bigint,
-                                   edge_type integer, removing boolean)
+                                   edge_type integer, removing boolean, structural boolean DEFAULT false)
 RETURNS void AS $side$
 DECLARE
     dest bigint := pgadj_p0.dense_route(x,edge_type,abs(signed_id));
@@ -589,8 +594,7 @@ DECLARE
     img bigint[];
 BEGIN
     IF dest>0 THEN
-        img := pgadj_p0.dense_record(dest,x);
-        PERFORM pgadj_p0.put_block(pgadj_p0.edit_shard(img,packed,signed_id,removing),dest);
+        PERFORM pgadj_p0.write_shard(x,edge_type,dest,packed,signed_id,removing,structural);
     ELSIF dest<0 THEN
         PERFORM pgadj_p0.edit_compact(x,packed,signed_id,removing);
     ELSE
@@ -617,9 +621,9 @@ BEGIN
     s := endpoints[1];
     d := endpoints[2];
     INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
-    IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false); END IF;
-    PERFORM pgadj_p0.edit_side(s,d,edge_key,edge_type,false);
-    IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false); END IF;
+    IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false,endpoints[5]=0); END IF;
+    PERFORM pgadj_p0.edit_side(s,d,edge_key,edge_type,false,endpoints[4]=0);
+    IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false,endpoints[5]=0); END IF;
     RETURN true;
 END;
 $add$ LANGUAGE plpgsql VOLATILE STRICT;

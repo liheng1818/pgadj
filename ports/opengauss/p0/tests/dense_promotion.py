@@ -1,5 +1,5 @@
 """Dynamic Dense promotion, cross-session visibility and atomic overflow."""
-from lifecycle import DB, bucket, call, create_batch, expect_error, graph, require, words
+from lifecycle import DB, bucket, call, create_batch, graph, require, words
 from transitions import layout
 
 
@@ -96,12 +96,15 @@ def overflow(db):
             add(db, last, last, next(collisions), 0)
         before = graph(db)
         db.query('SAVEPOINT at_limit')
-        expect_error(db, f'add_edge({first},{last},{next(collisions)},0)', 'Dense shard capacity')
+        refs = set(words(call(db, f'dense_refs({x})')))
+        add(db, first, last, next(collisions), 0)
+        require(refs < set(words(call(db, f'dense_refs({x})'))), 'local split replaced other heads')
+        require(len(graph(db)[1]) == len(before[1])+2, 'split lost an arc')
         db.query('ROLLBACK TO SAVEPOINT at_limit')
-        require(graph(db) == before, 'first endpoint or edge survived shard overflow')
+        require(graph(db) == before, 'split rollback leaked data')
     finally:
         db.query('ROLLBACK')
-    print('single type to four shards and atomic overflow on second endpoint PASS')
+    print('single type to four shards and atomic split rollback on second endpoint PASS')
 
 
 if __name__ == '__main__':
