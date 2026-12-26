@@ -1,4 +1,5 @@
 #include "og7.h"
+#include "utils/array.h"
 
 extern "C" {
 PG_MODULE_MAGIC;
@@ -9,6 +10,8 @@ PG_FUNCTION_INFO_V1(p1_type);
 PG_FUNCTION_INFO_V1(p0_tid);
 PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
+PG_FUNCTION_INFO_V1(p1_frame);
+PG_FUNCTION_INFO_V1(p1_edit);
 }
 
 namespace {
@@ -20,7 +23,13 @@ constexpr int READ_LOCK = 1;  // AccessShareLock
 constexpr unsigned STORE_SHIFT = 48;
 constexpr unsigned BLOCK_SHIFT = 16;
 const char* const names[] = {nullptr, "x1", "xd", "dense"};
-const unsigned widths[] = {0, 16, 192, 128};
+constexpr int INLINE = 5;
+constexpr int MAX_ARCS = 94;
+constexpr int HEADER = 4;
+constexpr int MAX_WORDS = HEADER + 2 * MAX_ARCS;
+constexpr Oid INT8_TYPE = 20;
+const unsigned widths[] = {0, 16, MAX_WORDS, 128};
+static_assert(sizeof(Datum) == sizeof(int64), "64-bit server required");
 
 int kind(int64 ref) { return int(uint64(ref) >> STORE_SHIFT); }
 ItemPointerData position(int64 ref)
@@ -45,6 +54,49 @@ int64 peerRef(int64 packed)
     return ref;
 }
 
+// Mutable frame: [0, owner X1Ref, capacity, size, (packed peer, signed EID)...].
+// A five-slot frame exists only in memory. Larger frames are stored in one
+// uncompressed, one-dimensional Ustore array. Array offsets here are zero based.
+bool validCapacity(int64 cap)
+{
+    return cap == INLINE || cap == 14 || cap == 30 || cap == 62 || cap == MAX_ARCS;
+}
+
+struct Frame {
+    int64 w[MAX_WORDS];
+
+    int capacity() const { return int(w[2]); }
+    int count() const { return int(w[3]); }
+    int64* pairAt(int i) { return w + HEADER + i*2; }
+
+    void check(int words, int64 owner) const
+    {
+        if (w[0] || w[1] != owner || !validCapacity(w[2]) ||
+            words != HEADER + 2*capacity() || w[3] < 0 || w[3] > w[2])
+            elog(ERROR, "pgadj_p0: wrong owner or malformed sparse frame");
+    }
+
+    ArrayType* array() const
+    {
+        Datum elements[MAX_WORDS];
+        int n = HEADER + 2*capacity();
+        for (int i=0; i<n; ++i)
+            elements[i] = Int64GetDatum(w[i]);
+        return construct_array(elements, n, INT8_TYPE, sizeof(int64), true, 'd');
+    }
+};
+
+int readArray(ArrayType* a, int64* out)
+{
+    if (ARR_NDIM(a) != 1 || ARR_HASNULL(a) || ARR_ELEMTYPE(a) != INT8_TYPE ||
+        ARR_LBOUND(a)[0] != 1 || ARR_DIMS(a)[0] < HEADER || ARR_DIMS(a)[0] > MAX_WORDS ||
+        VARSIZE(a) != ARR_OVERHEAD_NONULLS(1) + sizeof(int64)*ARR_DIMS(a)[0])
+        elog(ERROR, "pgadj_p0: malformed adjacency array");
+    int n = ARR_DIMS(a)[0];
+    memcpy(out, ARR_DATA_PTR(a), sizeof(int64)*n);
+    return n;
+}
+
 // Open each store at most once per traversal. The active statement snapshot
 // covers all hops. UHeapFetch supplies a private copy, including UNDO versions.
 struct Reader {
@@ -57,11 +109,11 @@ struct Reader {
         for (int i = 1; i <= Dense; i++)
             if (rel[i]) table_close(rel[i], READ_LOCK);
     }
-    int64 word(int64 ref, int expected, unsigned index)
+    int load(int64 ref, int expected, int64* words)
     {
         ItemPointerData tid = position(ref);
         int k = kind(ref);
-        if (k != expected || index >= widths[k])
+        if (k != expected)
             elog(ERROR, "pgadj_p0: invalid store or word");
         if (!rel[k]) {
             Oid oid = get_relname_relid(names[k], get_namespace_oid("pgadj_p0", false));
@@ -80,17 +132,109 @@ struct Reader {
             elog(ERROR, "pgadj_p0: reference not visible in snapshot");
         ReleaseBuffer(buf);
         const unsigned off = tuple.disk_tuple->t_hoff;
-        if (off < offsetof(UHeapDiskTupleData, data) ||
-            tuple.disk_tuple_size != off + sizeof(int64) * widths[k] ||
-            (tuple.disk_tuple->flag & 7) != 0)
-            elog(ERROR, "pgadj_p0: unexpected payload (size %u, header %u)",
-                 tuple.disk_tuple_size, off);
-        // Ustore data is not necessarily aligned.
-        int64 value;
-        memcpy(&value, data + off + index * sizeof(value), sizeof(value));
-        return value;
+        if (off < offsetof(UHeapDiskTupleData, data) || off > tuple.disk_tuple_size)
+            elog(ERROR, "pgadj_p0: unexpected tuple header");
+        unsigned size = tuple.disk_tuple_size - off;
+        if (k == XD) {
+            // knl_utuple aligns the sole bigint[] datum from t_hoff.
+            // The fixed bigints in X1 and Dense have no such padding.
+            unsigned start = MAXALIGN(off);
+            if ((tuple.disk_tuple->flag & 7) != 2 ||
+                start + ARR_OVERHEAD_NONULLS(1) > tuple.disk_tuple_size)
+                elog(ERROR, "pgadj_p0: expected inline XD array");
+            auto a = reinterpret_cast<ArrayType*>(data + start);
+            if (!VARATT_IS_4B_U(a) || VARSIZE(a) != tuple.disk_tuple_size - start)
+                elog(ERROR, "pgadj_p0: compressed or invalid XD array");
+            int n = readArray(a, words);
+            if (n != 32 && n != 64 && n != 128 && n != MAX_WORDS)
+                elog(ERROR, "pgadj_p0: invalid XD size");
+            return n;
+        }
+        if (size != sizeof(int64)*widths[k] || (tuple.disk_tuple->flag & 7) != 0)
+            elog(ERROR, "pgadj_p0: unexpected payload");
+        memcpy(words, data + off, size);
+        return widths[k];
+    }
+
+    int64 word(int64 ref, int expected, unsigned index)
+    {
+        int64 words[MAX_WORDS];
+        if (index >= unsigned(load(ref, expected, words)))
+            elog(ERROR, "pgadj_p0: word out of range");
+        return words[index];
+    }
+
+    void sparse(int64 ref, const int64* x, Frame& f)
+    {
+        if (x[0] || x[5])
+            elog(ERROR, "pgadj_p0: expected mutable sparse X1");
+        if (x[4]) {
+            int n = load(x[4], XD, f.w);
+            f.check(n, ref);
+        } else {
+            f.w[0] = 0;
+            f.w[1] = ref;
+            f.w[2] = INLINE;
+            f.w[3] = 0;
+            memcpy(f.pairAt(0), x + 6, INLINE * 2 * sizeof(int64));
+            while (f.count() < INLINE && f.pairAt(f.count())[0])
+                ++f.w[3];
+        }
     }
 };
+}
+
+extern "C" Datum p1_frame(PG_FUNCTION_ARGS)
+{
+    int64 ref = PG_GETARG_INT64(0);
+    int64 x[16];
+    Reader reader;
+    Frame f;
+    reader.load(ref, X1, x);
+    reader.sparse(ref, x, f);
+    reader.close();
+    PG_RETURN_ARRAYTYPE_P(f.array());
+}
+
+// Build a private post-image. SQL publishes it only after both endpoints
+// have been resolved; transaction rollback covers the entire mutation.
+extern "C" Datum p1_edit(PG_FUNCTION_ARGS)
+{
+    Frame f{};
+    int n = readArray(PG_GETARG_ARRAYTYPE_P(0), f.w);
+    f.check(n, PG_GETARG_INT64(1));
+    int64 peer = PG_GETARG_INT64(2);
+    int64 eid = PG_GETARG_INT64(3);
+    if (!peerRef(peer) || !eid)
+        elog(ERROR, "pgadj_p0: empty arc");
+    if (PG_GETARG_BOOL(4)) {
+        int i = 0;
+        while (i < f.count() && (f.pairAt(i)[0] != peer || f.pairAt(i)[1] != eid))
+            ++i;
+        if (i == f.count())
+            elog(ERROR, "pgadj_p0: missing reverse adjacency");
+        --f.w[3];
+        // Adjacency is unordered. Fill one hole with the last pair.
+        int64* last = f.pairAt(f.count());
+        f.pairAt(i)[0] = last[0];
+        f.pairAt(i)[1] = last[1];
+        last[0] = last[1] = 0;
+    } else {
+        if (f.count() == f.capacity()) {
+            switch (f.capacity()) {
+                case INLINE: f.w[2] = 14; break;
+                case 14: f.w[2] = 30; break;
+                case 30: f.w[2] = 62; break;
+                case 62: f.w[2] = MAX_ARCS; break;
+                default: elog(ERROR, "pgadj_p0: sparse capacity exceeded (94), Dense required");
+            }
+        }
+        int64* pair = f.pairAt(f.count());
+        pair[0] = peer;
+        pair[1] = eid;
+        ++f.w[3];
+    }
+    PG_RETURN_ARRAYTYPE_P(f.array());
 }
 
 extern "C" Datum p1_pack_peer(PG_FUNCTION_ARGS)
@@ -154,14 +298,22 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
         elog(ERROR, "pgadj_p0: invalid walk arguments");
     Reader reader;
     for (int i = 0; i < hops; ++i) {
-        if (i || route == -1) {
-            ref = peerRef(reader.word(ref, X1, 6));
+        int64 x[16];
+        reader.load(ref, X1, x);
+        if (!x[0]) {
+            if (!i && (route > 0 || (route == 0 && !x[4]))) {
+                reader.close();
+                PG_RETURN_NULL();
+            }
+            Frame f;
+            reader.sparse(ref, x, f);
+            ref = f.count() ? peerRef(f.pairAt(0)[0]) : 0;
+        } else if (i || route == -1) {
+            ref = peerRef(x[6]);
         } else if (route == 0) {
-            int64 xd = reader.word(ref, X1, 4);
-            if (!xd) { reader.close(); PG_RETURN_NULL(); }
-            ref = reader.word(xd, XD, 2);
+            ref = reader.word(x[4], XD, 2);
         } else {
-            int64 root = reader.word(ref, X1, 5);
+            int64 root = x[5];
             if (!root) { reader.close(); PG_RETURN_NULL(); }
             int64 leaf = reader.word(root, Dense, route);
             ref = reader.word(leaf, Dense, 2);

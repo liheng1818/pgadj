@@ -1,6 +1,6 @@
-# pgadj P0 · openGauss 7.0.0 的原生邻接寻址验证
+# pgadj P1 · openGauss 7.0.0 的原生邻接寻址验证
 
-本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。新旧 P0 的引用编码、表定义、动态库和 SQL 签名不兼容。请在空测试库中配套安装，旧引用不可导入。
+本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
 
 ## 四项能力
 
@@ -13,9 +13,15 @@
 
 ## 两种测试
 
-- **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst)。两个端点保存物理 X1Ref。对外写接口只收业务键。add_edge 的第四个参数是 0～65535 的关系类型，省略时为 1。每个 X1 最多容纳 5 个邻接项，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
+- **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst, rel_type)。两个端点保存物理 X1Ref。对外写接口只收业务键。add_edge 的第四个参数是 0～65535 的关系类型，省略时为 1。每个 X1 内联 5 个邻接项，溢出后由 XD 承载全部邻接，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1 或 XD 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
 - **固定压测图**是 seed(n) 生成的有向环和一个带 32 个叶块的热点目录。仅固定图允许 replace_arc 和跨窗口缓存引用。它测量物理邻接替换，一次调用不代表双端 EC。固定图和可删改图各用一个空测试库。
-- **边界**　可删改图只用 X1 内联区域。XD、Dense 路径仍属于固定图。没有通用邻接展开、自动溢出、Dense 树分裂、Cypher 或 mgbench 接入。读路径由 C++ 实现，写入通过 PL/pgSQL 和 Ustore DML 实现。
+- **边界**　可删改图支持 X1 和四档 XD，每个端点最多 94 个邻接项。第 95 项会触发原子回滚。Dense 仍用于固定压测图，动态晋升到 Dense、Cypher 和 mgbench 尚未接入。读路径由 C++ 实现，写入通过 PL/pgSQL 和 Ustore DML 实现。
+
+## 稀疏邻接
+
+插入第 6、15、31、63 条邻接时分别切换到 256、512、1024、1536B 的 XD，有效容量依次为 14、30、62、94 条。四档共享一个 Ustore 表，payload 是 STORAGE PLAIN 的一维非空 bigint 数组。标称字节数包含 32B 的布局标志、所属 X1Ref、容量、已用数量，另有数组头（本地 24B）及 Ustore 元组开销。frame(x1ref) 在同一个快照中直接读取 X1 与可选 XD，返回这个格式的数组。内联时返回的四个头字段只在内存中生成。固定压测图的 XD 仍有独立的标志和字段语义。
+
+同档修改 XD 时保持原长度，跨档先写新 XD，再更新 X1 并删除旧 XD，整个操作和对端修改在同一事务中。X1Ref 始终不变，XDRef 不对应用提供稳定性保证。邻接无序，删除时以末项填洞。tests/transitions.py 检查每个容量边界、双向邻接、溢出回滚和删点，结束时回滚测试数据。
 
 ## 部署
 
@@ -35,6 +41,7 @@ make install
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f install.sql
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f tests/smoke.sql
 python3 tests/test_bench.py
+python3 tests/transitions.py
 python3 tests/lifecycle.py --rounds 16 --timeout 60
 ```
 
@@ -68,10 +75,10 @@ ROLLBACK;
 - 每个 GraphRef 使用 bigint 的低 50 位，依次为 Store 类型 2 位、页号 32 位、RowPtr 槽号 16 位。高位保留为零，零引用表示无邻接。pgadj_p0.ref(kind, ctid) 生成引用，pos(ref) 还原 TID。没有独立 VID、Generation、映射表或自建空闲队列。业务主键由调用方提供。
 - 创建和删除顶点在业务键上加事务级排他咨询锁。加边按业务键顺序加共享咨询锁，锁定后再解析两个端点，并按 X1Ref 顺序修改两端。测试库为这些业务键保留 bigint 咨询锁命名空间。写测试使用 READ COMMITTED。旧快照写入可能遇到序列化冲突，需要回滚事务。原地更新通过 RETURNING 复核 TID，移动则中止。
 - 删除通过普通 DELETE 移除 X1，后续 INSERT 以 RETURNING ctid 获取实际地址。Ustore 负责 UNDO、页面清理、空闲空间选择和行指针复用。旧快照仍有效时，页内空间可能先被新行使用，旧行指针仍然保留。新行的页号、槽号和复用时刻均由内核决定。测试显式运行普通 VACUUM 来推动清理，不使用表重写。
-- X1Ref 只在所属图和读取它的快照中解释。内部持久邻接与业务行共同提交、回滚并受 MVCC 保护。删除后原地址可能指向另一个人，裸引用不能识别这一变化。禁止在客户端跨快照缓存可变图地址，禁止直接改表、调用内部 edit_inline、跨库传递地址或执行会改变 TID 的表重写。只允许通过上述业务键函数写可删改图。低层诊断函数仅供测试库所有者使用。
+- X1Ref 只在所属图和读取它的快照中解释。内部持久邻接与业务行共同提交、回滚并受 MVCC 保护。删除后原地址可能指向另一个人，裸引用不能识别这一变化。禁止在客户端跨快照缓存可变图地址，禁止直接改表、调用内部 edit_sparse、跨库传递地址或执行会改变 TID 的表重写。只允许通过上述业务键函数写可删改图。低层诊断函数仅供测试库所有者使用。
 - 每个邻接项占 16B。首字保留邻居的 48 位物理 TID，高 16 位存关系类型，按无符号位模式读写。peer_ref 恢复 X1Ref，arc_type 解出类型。次字保存带符号 EID，零对代表空位。
 - X1 每行有 16 个 bigint，共 128B 有效载荷。前六项依次为布局标志、预留字段、标签、写计数、XD 引用和 Dense 根引用。后面是五对邻接引用与带方向的 EID。固定图的 XD 和 Dense 分别为 1536B 和 1024B。Dense 根的 shard 为 0，第 1 至 32 个字保存叶引用。
-- walk(ref,hops,route) 返回终点 X1Ref，空路径缺少下一跳时返回 NULL。默认 route=-1 取首个内联邻接，不过滤方向。固定图可指定 0 经 XD 或 1 至 32 经 Dense 叶，只有首跳用指定路径。word(ref,idx) 按零起始字序号读取。
+- walk(ref,hops,route) 返回终点 X1Ref，空路径缺少下一跳时返回 NULL。默认 route=-1 自动选择 X1 或 XD 中的首个邻接，不过滤方向。固定图可指定 0 经 XD 或 1 至 32 经 Dense 叶，只有首跳用指定路径。word(ref,idx) 按零起始字序号读取。
 - 发行包开发头缺少 Ustore 内部类型，og7.h 将少量内部 ABI 声明集中管理。依据 [7.0.0 的元组布局](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/include/access/ustore/knl_utuple.h#L144-L183) 和 [UHeapFetch](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/gausskernel/storage/access/ustore/knl_uheap.cpp#L1096-L1156)。本地验证用 openGauss-Lite 7.0.0 build 2397a86f x86_64。编译断言不能替代跨构建 ABI 验证，其他构建需先核对符号与结构。禁止在生产实例加载。
 
 ## 如何解读结果
@@ -93,4 +100,4 @@ ROLLBACK;
 
 ## 本地验证范围
 
-使用 openGauss-Lite 7.0.0 build 2397a86f 的独立实例，客户端通过回环 TCP 连接。沙箱不提供 Unix 套接字，本地测试进程使用额外的监听适配层停用未使用的 Unix 监听，未修改数据库内核和存储代码。正常部署不需要适配层。验证只涵盖上述 P0 读写路径，不代表高并发吞吐或故障恢复验收。
+使用 openGauss-Lite 7.0.0 build 2397a86f 的独立实例，客户端通过回环 TCP 连接。沙箱不提供 Unix 套接字，本地测试进程使用额外的监听适配层停用未使用的 Unix 监听，未修改数据库内核和存储代码。正常部署不需要适配层。验证只涵盖上述 P1 读写路径，不代表高并发吞吐或故障恢复验收。

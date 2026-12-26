@@ -23,6 +23,6 @@ SELECT count(*) AS verified FROM pgadj_p0.person a
 JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
 JOIN pgadj_p0.xd d ON d.ctid=pgadj_p0.pos(x.xdref)
 JOIN pgadj_p0.person v ON v.kid=a.kid+5
-WHERE a.kid<=1000 AND d.writes=4 AND d.eid=120000+a.kid
-AND d.w191=110000+a.kid AND d.peer=v.x1ref;
+WHERE a.kid<=1000 AND d.payload[2]=4 AND d.payload[4]=120000+a.kid
+AND d.payload[192]=110000+a.kid AND d.payload[3]=v.x1ref;
 ROLLBACK;

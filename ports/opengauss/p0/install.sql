@@ -14,6 +14,10 @@ CREATE FUNCTION pgadj_p0.pos(bigint) RETURNS tid
 AS '$libdir/pgadj_p0','p0_tid' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.word(bigint,integer) RETURNS bigint
 AS '$libdir/pgadj_p0','p0_word' LANGUAGE C STABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.frame(bigint) RETURNS bigint[]
+AS '$libdir/pgadj_p0','p1_frame' LANGUAGE C STABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.edit_frame(bigint[],bigint,bigint,bigint,boolean) RETURNS bigint[]
+AS '$libdir/pgadj_p0','p1_edit' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.walk(bigint,integer,integer DEFAULT -1) RETURNS bigint
 AS '$libdir/pgadj_p0','p0_walk' LANGUAGE C STABLE STRICT NOT FENCED;
 
@@ -41,23 +45,24 @@ CREATE TABLE pgadj_p0.x1 (
     r5 bigint NOT NULL DEFAULT 0, e5 bigint NOT NULL DEFAULT 0
 ) WITH (storage_type=ustore,init_td=8);
 
--- Generate fixed-width test bodies. Never put a bytea/TOAST pointer here.
+-- The four capacity classes share one relation. STORAGE PLAIN keeps
+-- each frame inline; no array null bitmap, compression or TOAST indirection.
+CREATE TABLE pgadj_p0.xd (
+    payload bigint[] NOT NULL CHECK(array_length(payload,1) IN (32,64,128,192))
+) WITH(storage_type=ustore,init_td=8);
+ALTER TABLE pgadj_p0.xd ALTER COLUMN payload SET STORAGE PLAIN;
+
 DO $layout$
 DECLARE
     body text := '';
     i integer;
 BEGIN
-    FOR i IN 4..191 LOOP
+    FOR i IN 4..127 LOOP
         body := body || ', w' || i || ' bigint NOT NULL DEFAULT 0';
-        IF i=127 THEN
-            EXECUTE 'CREATE TABLE pgadj_p0.dense (shard bigint NOT NULL, writes bigint NOT NULL DEFAULT 0,
-              peer bigint NOT NULL, eid bigint NOT NULL DEFAULT 0' || body ||
-              ') WITH(storage_type=ustore,init_td=8,fillfactor=20)';
-        END IF;
     END LOOP;
-    EXECUTE 'CREATE TABLE pgadj_p0.xd (flags bigint NOT NULL, writes bigint NOT NULL DEFAULT 0,
-          peer bigint NOT NULL, eid bigint NOT NULL DEFAULT 0' || body ||
-          ') WITH(storage_type=ustore,init_td=8)';
+    EXECUTE 'CREATE TABLE pgadj_p0.dense (shard bigint NOT NULL, writes bigint NOT NULL DEFAULT 0,
+        peer bigint NOT NULL, eid bigint NOT NULL DEFAULT 0' || body ||
+        ') WITH(storage_type=ustore,init_td=8,fillfactor=20)';
 END;
 $layout$;
 
@@ -93,7 +98,8 @@ BEGIN
             EXECUTE 'INSERT INTO pgadj_p0.dense(' || cols || ') VALUES(' || vals || ') RETURNING ctid' INTO t;
             root_ref := pgadj_p0.ref(3,t);
         END IF;
-        INSERT INTO pgadj_p0.xd(flags,peer) VALUES(1,prev) RETURNING ctid INTO t;
+        INSERT INTO pgadj_p0.xd(payload)
+            VALUES(ARRAY[1::bigint,0,prev,0] || array_fill(0::bigint,ARRAY[188])) RETURNING ctid INTO t;
         dref := pgadj_p0.ref(2,t);
         INSERT INTO pgadj_p0.x1(flags,xdref,dense_root,peer)
             VALUES(1,dref,coalesce(root_ref,0),prev) RETURNING ctid INTO t;
@@ -110,7 +116,7 @@ BEGIN
     IF NOT FOUND OR pgadj_p0.ref(1,t)<>tail_x1 THEN
         RAISE EXCEPTION 'X1 moved while closing the ring';
     END IF;
-    UPDATE pgadj_p0.xd SET peer=prev WHERE ctid=pgadj_p0.pos(tail_xd) RETURNING ctid INTO t;
+    UPDATE pgadj_p0.xd SET payload[3]=prev WHERE ctid=pgadj_p0.pos(tail_xd) RETURNING ctid INTO t;
     IF NOT FOUND OR pgadj_p0.ref(2,t)<>tail_xd THEN
         RAISE EXCEPTION 'XD moved while closing the ring';
     END IF;
@@ -144,11 +150,11 @@ BEGIN
             WHERE ctid=target AND flags=1 RETURNING ctid,writes INTO actual,total;
     ELSIF k=2 AND split_eid THEN
         -- Control: exactly the same logical write with EID at the other end.
-        UPDATE pgadj_p0.xd SET writes=writes+1,peer=destination,w191=new_eid
-            WHERE ctid=target AND flags=1 RETURNING ctid,writes INTO actual,total;
+        UPDATE pgadj_p0.xd SET payload[2]=payload[2]+1,payload[3]=destination,payload[192]=new_eid
+            WHERE ctid=target AND payload[1]=1 RETURNING ctid,payload[2] INTO actual,total;
     ELSIF k=2 THEN
-        UPDATE pgadj_p0.xd SET writes=writes+1,peer=destination,eid=new_eid
-            WHERE ctid=target AND flags=1 RETURNING ctid,writes INTO actual,total;
+        UPDATE pgadj_p0.xd SET payload[2]=payload[2]+1,payload[3]=destination,payload[4]=new_eid
+            WHERE ctid=target AND payload[1]=1 RETURNING ctid,payload[2] INTO actual,total;
     ELSIF k=3 THEN
         UPDATE pgadj_p0.dense SET writes=writes+1,peer=destination,eid=new_eid
             WHERE ctid=target AND shard BETWEEN 1 AND 32 RETURNING ctid,writes INTO actual,total;
@@ -179,55 +185,49 @@ BEGIN
 END;
 $create$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- Private helper. The caller holds the endpoint locks or is removing an
--- edge it just deleted. Lock before reading the arrays to avoid lost writes.
-CREATE FUNCTION pgadj_p0.edit_inline(x bigint, other_x bigint, signed_eid bigint, edge_type integer, removing boolean)
+-- A mutable X1 has either its inline pairs or exactly one XDRef.
+-- Within an XD size class only the XD payload changes. On migration insert
+-- the new row, switch the owner, then delete the old row in this transaction.
+CREATE FUNCTION pgadj_p0.edit_sparse(x bigint, other_x bigint, signed_eid bigint,
+                                     edge_type integer, removing boolean)
 RETURNS void AS $edit$
 DECLARE
     target tid := pgadj_p0.pos(x);
     actual tid;
-    row_x record;
-    peers bigint[];
-    ids bigint[];
-    j integer;
-    slot_no integer := 0;
-    encoded bigint := pgadj_p0.pack_peer(other_x,edge_type);
+    old_ref bigint;
+    new_ref bigint := 0;
+    before_image bigint[];
+    next_image bigint[];
 BEGIN
-    IF (x >> 48)<>1 OR (other_x >> 48)<>1 OR signed_eid=0 THEN
-        RAISE EXCEPTION 'invalid inline arc';
-    END IF;
-    SELECT * INTO row_x
-        FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 FOR UPDATE;
+    SELECT xdref INTO old_ref FROM pgadj_p0.x1
+        WHERE ctid=target AND flags=0 AND dense_root=0 FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
-    peers := ARRAY[row_x.peer,row_x.r2,row_x.r3,row_x.r4,row_x.r5];
-    ids := ARRAY[row_x.eid,row_x.e2,row_x.e3,row_x.e4,row_x.e5];
-    FOR j IN 1..5 LOOP
-        IF (removing AND ids[j]=signed_eid AND peers[j]=encoded)
-            OR (NOT removing AND ids[j]=0) THEN
-            slot_no := j;
-            EXIT;
+    before_image := pgadj_p0.frame(x);
+    next_image := pgadj_p0.edit_frame(before_image,x,pgadj_p0.pack_peer(other_x,edge_type),
+                                      signed_eid,removing);
+    IF old_ref<>0 AND next_image[3]=before_image[3] THEN
+        UPDATE pgadj_p0.xd SET payload=next_image
+            WHERE ctid=pgadj_p0.pos(old_ref) AND payload[1]=0 AND payload[2]=x
+            RETURNING ctid INTO actual;
+        IF NOT FOUND OR actual<>pgadj_p0.pos(old_ref) THEN
+            RAISE EXCEPTION 'XD moved during edit';
         END IF;
-    END LOOP;
-    IF slot_no=0 THEN
-        IF removing THEN RAISE EXCEPTION 'missing reverse adjacency'; END IF;
-        RAISE EXCEPTION 'P0 inline capacity exceeded';
+        RETURN;
     END IF;
-    IF removing THEN
-        -- Keep the occupied prefix dense, including the first walk slot.
-        FOR j IN slot_no..4 LOOP
-            peers[j] := peers[j+1];
-            ids[j] := ids[j+1];
-        END LOOP;
-        peers[5] := 0;
-        ids[5] := 0;
-    ELSE
-        peers[slot_no] := encoded;
-        ids[slot_no] := signed_eid;
+    IF next_image[3]>5 THEN
+        INSERT INTO pgadj_p0.xd(payload) VALUES(next_image) RETURNING ctid INTO actual;
+        new_ref := pgadj_p0.ref(2,actual);
+        next_image := array_fill(0::bigint,ARRAY[14]);
     END IF;
-    UPDATE pgadj_p0.x1 SET peer=peers[1],eid=ids[1],r2=peers[2],e2=ids[2],
-        r3=peers[3],e3=ids[3],r4=peers[4],e4=ids[4],r5=peers[5],e5=ids[5],
-        writes=writes+1 WHERE ctid=target AND flags=0 RETURNING ctid INTO actual;
+    UPDATE pgadj_p0.x1 SET xdref=new_ref,peer=next_image[5],eid=next_image[6],
+        r2=next_image[7],e2=next_image[8],r3=next_image[9],e3=next_image[10],
+        r4=next_image[11],e4=next_image[12],r5=next_image[13],e5=next_image[14]
+        WHERE ctid=target AND flags=0 AND xdref=old_ref RETURNING ctid INTO actual;
     IF NOT FOUND OR actual<>target THEN RAISE EXCEPTION 'X1 moved during edit'; END IF;
+    IF old_ref<>0 THEN
+        DELETE FROM pgadj_p0.xd WHERE ctid=pgadj_p0.pos(old_ref) AND payload[1]=0 AND payload[2]=x;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing old XD'; END IF;
+    END IF;
 END;
 $edit$ LANGUAGE plpgsql VOLATILE STRICT;
 
@@ -248,9 +248,9 @@ BEGIN
     IF s IS NULL OR d IS NULL THEN RETURN false; END IF;
     INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
     -- Take X1 row locks in physical order, including for reciprocal edges.
-    IF d<s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,edge_type,false); END IF;
-    PERFORM pgadj_p0.edit_inline(s,d,edge_key,edge_type,false);
-    IF d>s THEN PERFORM pgadj_p0.edit_inline(d,s,-edge_key,edge_type,false); END IF;
+    IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
+    PERFORM pgadj_p0.edit_sparse(s,d,edge_key,edge_type,false);
+    IF d>s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,edge_type,false); END IF;
     RETURN true;
 END;
 $add$ LANGUAGE plpgsql VOLATILE STRICT;
@@ -260,32 +260,40 @@ RETURNS boolean AS $delete$
 DECLARE
     x bigint;
     target tid;
-    arcs record;
+    arcs bigint[];
+    old_ref bigint;
+    incident bigint[];
+    i integer;
     e record;
 BEGIN
     PERFORM pg_advisory_xact_lock(person_key);
     x := (SELECT x1ref FROM pgadj_p0.person WHERE kid=person_key);
     IF x IS NULL THEN RETURN false; END IF;
     target := pgadj_p0.pos(x);
-    SELECT eid,e2,e3,e4,e5 INTO arcs FROM pgadj_p0.x1
-        WHERE ctid=target AND flags=0 AND xdref=0 AND dense_root=0;
+    SELECT xdref INTO old_ref FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND dense_root=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
-    IF NOT detach AND arcs.eid<>0 THEN
+    arcs := pgadj_p0.frame(x);
+    IF NOT detach AND arcs[4]<>0 THEN
         RAISE EXCEPTION 'person still has relationships';
     END IF;
     -- Only the transaction that removes an edge may edit the opposite X1.
     -- A competing delete of that endpoint has to resolve the same edge.
-    -- Get EIDs from the inline adjacency, without a source/destination index.
-    IF detach AND arcs.eid<>0 THEN
+    IF detach AND arcs[4]>0 THEN
+        FOR i IN 1..arcs[4] LOOP
+            incident := array_append(incident,abs(arcs[4+2*i]));
+        END LOOP;
         FOR e IN DELETE FROM pgadj_p0.edge
-            WHERE eid IN (abs(arcs.eid),abs(arcs.e2),abs(arcs.e3),abs(arcs.e4),abs(arcs.e5))
-              AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
-            IF e.src<>x THEN PERFORM pgadj_p0.edit_inline(e.src,x,e.eid,e.rel_type,true); END IF;
-            IF e.dst<>x THEN PERFORM pgadj_p0.edit_inline(e.dst,x,-e.eid,e.rel_type,true); END IF;
+            WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
+            IF e.src<>x THEN PERFORM pgadj_p0.edit_sparse(e.src,x,e.eid,e.rel_type,true); END IF;
+            IF e.dst<>x THEN PERFORM pgadj_p0.edit_sparse(e.dst,x,-e.eid,e.rel_type,true); END IF;
         END LOOP;
     END IF;
-    DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=0 AND dense_root=0;
+    DELETE FROM pgadj_p0.x1 WHERE ctid=target AND flags=0 AND xdref=old_ref AND dense_root=0;
     IF NOT FOUND THEN RAISE EXCEPTION 'missing or immutable X1'; END IF;
+    IF old_ref<>0 THEN
+        DELETE FROM pgadj_p0.xd WHERE ctid=pgadj_p0.pos(old_ref) AND payload[1]=0 AND payload[2]=x;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing detached XD'; END IF;
+    END IF;
     DELETE FROM pgadj_p0.person WHERE kid=person_key AND x1ref=x;
     IF NOT FOUND THEN RAISE EXCEPTION 'person changed during delete'; END IF;
     RETURN true;

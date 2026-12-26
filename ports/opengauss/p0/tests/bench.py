@@ -110,14 +110,14 @@ def check_snapshots(writer, refs):
 
 
 def state(db, case):
-    field = 'w191' if case == 'xd_far' else 'eid'
-    if case == 'xd_far':
-        case = 'xd'
-    kind, table = {'x1': (1, 'x1'), 'xd': (2, 'xd'),
-                   'hot1': (3, 'dense'), 'hot32': (3, 'dense')}[case]
-    where = 'shard>0' if kind == 3 else 'flags=1'
-    rows = db.query(f'SELECT pgadj_p0.ref({kind},ctid),writes,peer,{field} '
-                    f'FROM pgadj_p0.{table} WHERE {where}')
+    if case in ('xd', 'xd_far'):
+        field = 192 if case == 'xd_far' else 4
+        rows = db.query(f'SELECT pgadj_p0.ref(2,ctid),payload[2],payload[3],payload[{field}] '
+                        'FROM pgadj_p0.xd WHERE payload[1]=1')
+    else:
+        kind, table, where = (1, 'x1', 'flags=1') if case == 'x1' else (3, 'dense', 'shard>0')
+        rows = db.query(f'SELECT pgadj_p0.ref({kind},ctid),writes,peer,eid '
+                        f'FROM pgadj_p0.{table} WHERE {where}')
     return {int(r): (int(w), int(peer), int(eid)) for r, w, peer, eid in rows}
 
 

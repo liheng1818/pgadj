@@ -29,6 +29,10 @@ def unpack(packed):
     return (1 << 48) | (packed & ((1 << 48)-1)), (packed >> 48) & 65535
 
 
+def words(value):
+    return list(map(int, value.strip('{}').split(',')))
+
+
 def graph(db):
     """Independently match every physical slot against the business tables."""
     people = {int(k): int(r) for k, r in db.query('SELECT kid,x1ref FROM pgadj_p0.person')}
@@ -43,20 +47,32 @@ def graph(db):
             edges[d, s, -e, int(t)] += 1
     actual = Counter()
     seen = set()
-    rows = db.query('SELECT pgadj_p0.ref(1,ctid),peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
-                    'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0) FROM pgadj_p0.x1')
+    xd = {int(r): words(payload) for r, payload in
+          db.query('SELECT pgadj_p0.ref(2,ctid),payload FROM pgadj_p0.xd')}
+    rows = db.query('SELECT pgadj_p0.ref(1,ctid),xdref,peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
+                    'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0),'
+                    'pgadj_p0.frame(pgadj_p0.ref(1,ctid)) FROM pgadj_p0.x1')
     for row in rows:
-        r, *pairs, first = map(int, row)
+        r, ref, *pairs, first = map(int, row[:-1])
+        frame = words(row[-1])
+        if ref:
+            require(not any(pairs) and ref in xd, 'nonempty inline or missing XD')
+            image = xd.pop(ref)
+            require(image == frame and image[2] in (14, 30, 62, 94), 'wrong XD image')
+            pairs = image[4:]
+        else:
+            require(frame[2] == 5 and frame[4:] == pairs, 'wrong X1 image')
+        require(frame[:2] == [0, r] and len(pairs) == frame[2]*2, 'owner/capacity mismatch')
         require(r in live and first == unpack(pairs[0])[0], 'X1 unreachable or wrong first hop')
         seen.add(r)
-        empty = False
-        for peer, eid in zip(pairs[::2], pairs[1::2]):
-            if not peer and not eid:
-                empty = True
+        for i, (peer, eid) in enumerate(zip(pairs[::2], pairs[1::2])):
+            if i >= frame[3]:
+                require(not peer and not eid, 'nonempty spare slot')
             else:
                 peer, rel_type = unpack(peer)
-                require(not empty and peer in live and eid, 'broken or noncompact arc')
+                require(peer in live and eid, 'broken or noncompact arc')
                 actual[r, peer, eid, rel_type] += 1
+    require(not xd, 'orphan XD rows')
     require(seen == live and edges == actual, 'missing or unexpected directional arc')
     return people, actual
 
@@ -77,7 +93,8 @@ def check_edits(db):
             require(call(db, f'add_edge({s},{d},{eid},{typ})') == 't', 'insert failed')
         require(sum(graph(db)[1].values()) == 9, 'bad self loop or parallel edges')
         db.query('SAVEPOINT full_row')
-        expect_error(db, 'add_edge(4,1,99)', 'inline capacity exceeded')
+        require(call(db, 'add_edge(4,1,99,65535)') == 't', 'promotion failed')
+        require(sum(graph(db)[1].values()) == 11, 'promotion changed adjacency')
         db.query('ROLLBACK TO SAVEPOINT full_row')
         require(sum(graph(db)[1].values()) == 9, 'overflow left a half edge')
         require(call(db, 'delete_person(2,true)') == 't', 'detach failed')

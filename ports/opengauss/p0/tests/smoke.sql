@@ -60,7 +60,7 @@ DECLARE
     nt tid;
     atid tid;
 BEGIN
-    INSERT INTO pgadj_p0.xd(flags,peer) VALUES(1,x) RETURNING ctid INTO nt;
+    INSERT INTO pgadj_p0.xd(payload) VALUES(ARRAY[1::bigint,0,x,0] || array_fill(0::bigint,ARRAY[188])) RETURNING ctid INTO nt;
     UPDATE pgadj_p0.x1 SET xdref=pgadj_p0.ref(2,nt)
         WHERE ctid=pgadj_p0.pos(x) AND xdref=old_ref RETURNING ctid INTO atid;
     IF NOT FOUND OR atid<>pgadj_p0.pos(x) THEN RAISE EXCEPTION 'swap moved X1'; END IF;
