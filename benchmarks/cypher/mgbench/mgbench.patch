@@ -1,0 +1,313 @@
+--- upstream/benchmark.py
++++ edited/benchmark.py
+@@ -351,6 +351,12 @@
+
+ def sanitize_args(args):
+     resolve_high_availability_args(args)
++    if args.vendor_name == "pgadj" or "preloaded=1" in args.vendor_specific:
++        if ("preloaded=1" not in args.vendor_specific or args.installation_type != "external"
++                or args.vendor_name not in {"pgadj", "neo4j"} or args.client_language != "python"
++                or args.authorization or args.time_depended_execution or args.warm_up != "cold"
++                or args.run_ha or args.ha_only or args.export_results_in_memory_analytical):
++            raise ValueError("Use external python fixed-count runs on preloaded graphs, no auth. See run.sh")
+     assert args.benchmarks is not None, helpers.list_available_workloads()
+     assert args.num_workers_for_import > 0
+     assert args.num_workers_for_benchmark > 0
+@@ -534,7 +540,8 @@
+     )[0]
+
+     usage_workload = vendor.stop_db(rss_db)
+-    usage_workload[MEMORY] -= memory_usage_with_imported_data
++    if usage_workload is not None:
++        usage_workload[MEMORY] -= memory_usage_with_imported_data
+
+     realistic_workload_res = {
+         COUNT: ret[COUNT],
+@@ -551,6 +558,8 @@
+         config_distribution,
+         WITHOUT_FINE_GRAINED_AUTHORIZATION,
+     ]
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        realistic_workload_res.update(ret)
+     results.set_value(*results_key, value=realistic_workload_res)
+
+
+@@ -612,7 +621,8 @@
+         )[0]
+
+         usage_workload = vendor.stop_db(rss_db)
+-        usage_workload[MEMORY] -= memory_usage_with_imported_data
++        if usage_workload is not None:
++            usage_workload[MEMORY] -= memory_usage_with_imported_data
+
+         ret[DATABASE] = usage_workload
+
+@@ -654,6 +664,9 @@
+     query: str,
+     func: str,
+ ):
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        # The same number of distinct keys is available on each side. No calibration writes.
++        return int(benchmark_context.vendor_args["count"])
+     log.init(
+         f"Determining query count for benchmark based on --single-threaded-runtime argument = {benchmark_context.single_threaded_runtime_sec}s"
+     )
+@@ -828,10 +841,11 @@
+             "Running query:" + "{}/{}/{}/{}".format(group, query, funcname, WITHOUT_FINE_GRAINED_AUTHORIZATION),
+         )
+         func = getattr(workload, funcname)
++        paired = benchmark_context.vendor_args.get("preloaded") == "1"
+         count = get_query_cache_count(
+             vendor_runner,
+             client,
+-            get_queries(func, 1, benchmark_context),
++            [] if paired else get_queries(func, 1, benchmark_context),
+             benchmark_context,
+             workload,
+             group,
+@@ -840,22 +854,22 @@
+         )
+
+         # Benchmark run.
+-        sample_query = get_queries(func, 1, benchmark_context)[0][0]
++        batch = get_queries(func, count, benchmark_context) if paired else None
++        sample_query = batch[0][0] if paired else get_queries(func, 1, benchmark_context)[0][0]
+         log.info("Sample query:{}".format(sample_query))
+-        log.log(
+-            "Executing benchmark with {} queries that should yield a single-threaded runtime of {} seconds.".format(
+-                count, benchmark_context.single_threaded_runtime_sec
+-            )
+-        )
++        if paired:
++            log.log(f"Executing a fixed batch of {count} queries including per-connection warmup.")
++        else:
++            log.log(f"Executing {count} queries for an estimated {benchmark_context.single_threaded_runtime_sec}s.")
+         log.log("Queries are executed using {} concurrent clients".format(benchmark_context.num_workers_for_benchmark))
+
+         start_time = time.time()
+         rss_db = workload.NAME + workload.get_variant() + "_" + "_" + benchmark_context.mode + "_" + query
+         vendor_runner.start_db(rss_db)
+-        warmup(condition=benchmark_context.warm_up, client=client, queries=get_queries(func, count, benchmark_context))
++        warmup(condition=benchmark_context.warm_up, client=client, queries=batch if paired else get_queries(func, count, benchmark_context))
+         log.init("Executing benchmark queries...")
+         ret = client.execute(
+-            queries=get_queries(func, count, benchmark_context),
++            queries=batch if paired else get_queries(func, count, benchmark_context),
+             num_workers=benchmark_context.num_workers_for_benchmark,
+             time_dependent_execution=benchmark_context.time_dependent_execution,
+             log_args=True,
+@@ -960,6 +974,8 @@
+
+
+ def run_target_workload(benchmark_context, workload, bench_queries, vendor_runner, client, results, storage_mode):
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        return run_groups(benchmark_context, workload, bench_queries, vendor_runner, client, results, 0)
+     memory_usage_of_empty_db = save_memory_usage_of_empty_db(vendor_runner, workload, results)
+     generated_queries = workload.dataset_generator()
+     # A workload either generates its dataset or imports one, and Workload.__init_subclass__ refuses
+@@ -979,6 +995,10 @@
+         vendor_runner, workload, results, memory_usage_of_empty_db
+     )
+
++    run_groups(benchmark_context, workload, bench_queries, vendor_runner, client, results, memory_usage_with_imported_data)
++
++
++def run_groups(benchmark_context, workload, bench_queries, vendor_runner, client, results, memory_usage_with_imported_data):
+     for group in sorted(bench_queries.keys()):
+         log.init(f"\nRunning benchmark in {benchmark_context.mode} workload mode for {group} group")
+         if benchmark_context.mode == BENCHMARK_MODE_MIXED:
+@@ -1162,7 +1182,8 @@
+ def client_runner_factory(benchmark_context):
+     vendor_runner = runners.BaseRunner.create(benchmark_context=benchmark_context)
+     vendor_runner.clean_db()
+-    log.log("Database cleaned from any previous data")
++    if benchmark_context.installation_type != "external":
++        log.log("Database cleaned from any previous data")
+     return vendor_runner
+
+
+@@ -1310,6 +1331,9 @@
+         STORAGE_MODE: IN_MEMORY_TRANSACTIONAL,
+     }
+
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        in_memory_txn_run_config.update(storage_mode="external", client_language="python", single_threaded_runtime_sec=None,
++            condition="preloaded", paired=vendor_specific_args)
+     in_memory_analytical_run_config = deepcopy(in_memory_txn_run_config)
+     in_memory_analytical_run_config[STORAGE_MODE] = IN_MEMORY_ANALYTICAL
+
+--- upstream/constants.py
++++ edited/constants.py
+@@ -24,14 +24,15 @@
+     NEO4J = "neo4j"
+     FALKORDB = "falkordb"
+     POSTGRESQL = "postgresql"
++    PGADJ = "pgadj"
+
+     @classmethod
+     def get_all_vendors(cls):
+-        return [cls.MEMGRAPH, cls.NEO4J, cls.FALKORDB, cls.POSTGRESQL]
++        return [cls.MEMGRAPH, cls.NEO4J, cls.FALKORDB, cls.POSTGRESQL, cls.PGADJ]
+
+     @classmethod
+     def get_database_language(cls, vendor):
+-        if vendor in [GraphVendors.MEMGRAPH, GraphVendors.NEO4J, GraphVendors.FALKORDB]:
++        if vendor in [GraphVendors.MEMGRAPH, GraphVendors.NEO4J, GraphVendors.FALKORDB, GraphVendors.PGADJ]:
+             return DatabaseLanguage.CYPHER
+         if vendor in [GraphVendors.POSTGRESQL]:
+             return DatabaseLanguage.SQL
+--- upstream/python_client.py
++++ edited/python_client.py
+@@ -6,7 +6,7 @@
+
+ import psycopg2
+ import psycopg2.extras
+-from falkordb import FalkorDB
++
+ from neo4j import GraphDatabase
+
+
+@@ -35,6 +35,7 @@
+
+     def __init__(self, host, port):
+         super().__init__()
++        from falkordb import FalkorDB
+         self._db = FalkorDB(host=host, port=port)
+         self._graph = self._db.select_graph(FalkorDBClient.GRAPH_NAME)
+
+@@ -90,6 +91,9 @@
+         return Neo4jClient
+     if vendor == "falkordb":
+         return FalkorDBClient
++    if vendor in ("paired-pgadj", "paired-neo4j"):
++        from paired import PgAdjClient, NeoClient
++        return PgAdjClient if vendor == "paired-pgadj" else NeoClient
+     if vendor == "postgresql":
+         return PostgreSQLClient
+     raise Exception(f"Unknown vendor {vendor} when running benchmarks with a Python client!")
+@@ -126,7 +130,8 @@
+
+
+ def execute_queries_task(
+-    worker_id, vendor, host, port, queries, position, lock, results, durations, max_retries, time_limit
++    worker_id, vendor, host, port, queries, position, lock, results, durations, max_retries, time_limit,
++    paired=None
+ ):
+     # The method uses same set of arguments so it can be called with multiple workers with the same pattern
+     # For this reason, in this function we will not use the following argumetns:
+@@ -142,26 +147,30 @@
+         "durations": [],
+     }
+
+-    worker_timer_start = time.time()
++    clock = time.perf_counter if paired else time.time
++    if paired:
++        barrier, warmup, workers, start = paired
++        for query, params in warmup[worker_id::workers]:
++            client.execute(query, params, max_retries)
++        barrier.wait(timeout=90)
++    worker_timer_start = start.value if paired else clock()
+     while True:
+         with lock:
+-            # Every query needs to be executed only once. For this reason, we're protecting the increment
+-            # of the value with the lock
+             pos = position.value
+-            if pos >= size:
+-                worker_timer_end = time.time()
+-                durations[worker_id] = worker_timer_end - worker_timer_start
+-                results[worker_id] = aggregate
+-                client.close()
+-                return
+-
+-            position.value += 1
++            if pos < size:
++                position.value += 1
++        if pos >= size:
++            # Do not serialize worker result transfer or teardown under the dispatch lock.
++            durations[worker_id] = clock() - worker_timer_start
++            results[worker_id] = aggregate
++            client.close()
++            return
+
+         query, params = queries[pos]
+
+-        query_time_start = time.time()
++        query_time_start = clock()
+         latency, attempts = client.execute(query, params, max_retries)
+-        query_time_end = time.time()
++        query_time_end = clock()
+
+         query_duration = query_time_end - query_time_start
+         aggregate["durations"].append(query_duration)
+@@ -213,9 +222,12 @@
+     num_workers = args.num_workers
+     validation = args.validation
+     time_limit = args.time_dependent_execution
+-    manager = Manager()
+-
+-    results = manager.list([[] for _ in range(num_workers)])
++    if getattr(args, "paired", False):
++        from paired import SharedResults
++        results = SharedResults(num_workers, len(queries))
++    else:
++        manager = Manager()
++        results = manager.list([[] for _ in range(num_workers)])
+     durations = Array("d", [0.0] * num_workers)
+
+     lock = Lock()
+@@ -228,6 +240,13 @@
+     elif time_limit > 0:
+         task = execute_time_dependent_task
+
++    extra = ()
++    if getattr(args, "paired", False):
++        from multiprocessing import Barrier
++        start = Value("d", 0)
++        def set_start():
++            start.value = time.perf_counter()
++        extra = ((Barrier(num_workers, action=set_start), args.warmup, num_workers, start),)
+     processes = []
+     for worker_id in range(num_workers):
+         process = Process(
+@@ -244,6 +263,7 @@
+                 durations,
+                 args.max_retries,
+                 time_limit,
++                *extra,
+             ),
+         )
+         process.start()
+@@ -252,6 +272,10 @@
+     for process in processes:
+         process.join()
+
++    if extra:
++        if any(p.exitcode != 0 for p in processes):
++            raise RuntimeError("mgbench worker failed, discarding this window")
++        results = results.collect()
+     return results, durations
+
+
+--- upstream/runners.py
++++ edited/runners.py
+@@ -501,6 +501,9 @@
+         time_dependent_execution: int = 0,
+         log_args: bool = False,
+     ):
++        if self.benchmark_context.vendor_args.get("preloaded") == "1":
++            from paired import paired_execute
++            return [paired_execute(self.benchmark_context, queries, num_workers)]
+         check_db_query = Path(self._directory.name) / "check_db_query.json"
+         with open(check_db_query, "w") as f:
+             query = [self.get_check_db_query(), {}]
+--- upstream/workloads/demo.py
++++ edited/workloads/demo.py
+@@ -59,7 +59,7 @@
+
+     def benchmark__test__get_node_by_id(self):
+         match self._vendor:
+-            case GraphVendors.MEMGRAPH:
++            case GraphVendors.MEMGRAPH | GraphVendors.NEO4J | GraphVendors.PGADJ:
+                 return ("MATCH (n:NodeA{id: $id}) RETURN n;", {"id": random.randint(0, 9999)})
+             case _:
+                 raise Exception(f"Unknown vendor {self._vendor}")

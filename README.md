@@ -10,6 +10,8 @@
 
 [12 项 CRUD、热点写入与读取对照](benchmarks/cypher/crud/README.md)
 
+[mgbench 构建与 pgadj、Neo4j 的 15 项性能对比](benchmarks/cypher/mgbench/README.md)
+
 ## 默认构建
 
 使用 PostgreSQL 18 的 `pg_config`、PGXS 和相应编译工具链。在新的实验实例上安装。
