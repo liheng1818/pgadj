@@ -20,15 +20,155 @@ queue_aux(Pool *p,int kind,unsigned width,BlockNumber block,unsigned cell)
         GUARD_ERROR("auxiliary retirement");
 }
 
+/* Backend-local hints, never reservations. A physical TID can disappear or
+ * be recycled by VACUUM. Only the row locked and deleted by the current
+ * transaction supplies a block/cell, after checking its class and horizon.
+ * There is nothing to undo or transfer if this backend exits or aborts. */
+#define RXD_BATCH 64
+#define RXD_PROBE 8
+#define RXD_REVISIT 32
+typedef struct RxdHints {
+    Oid relation;
+    int64 generation;
+    uint64 retired;
+    int64 block;
+    int32 cell;
+    unsigned n,batches;
+    ItemPointerData tids[RXD_BATCH];
+} RxdHints;
+
+static void
+rxd_refill(RxdHints *h,Datum *args)
+{
+    static SPIPlanPtr plan;
+    Oid types[]={INT8OID,INT4OID,INT4OID,XID8OID,INT8OID,INT4OID};
+    /* Vary the stride so backends starting together on a large queue
+     * will not all resume their next scan at the same index key. */
+    unsigned limit=RXD_BATCH-(unsigned)MyProcPid % (RXD_BATCH/4+1);
+    if(!plan){
+        SPIPlanPtr q=SPI_prepare(
+            "SELECT ctid,retired,block,cell FROM pgadj.retired_aux "
+            "WHERE generation=$1 AND kind=$2 AND width=$3 "
+            "AND (retired,block,cell)>($4,$5,$6) "
+            "ORDER BY retired,block,cell LIMIT " CppAsString2(RXD_BATCH),6,types);
+        if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD refill plan");
+        plan=q;
+    }
+    /* Seek past the previous batch using retired_class. Periodically wrap
+     * even under sustained growth so skipped rows cannot starve forever. */
+    if(h->batches>=RXD_REVISIT) h->batches=0;
+    for(;;){
+        args[3]=UInt64GetDatum(h->batches?h->retired:0);
+        args[4]=Int64GetDatum(h->batches?h->block:0);
+        args[5]=Int32GetDatum(h->batches?h->cell:0);
+        if(SPI_execute_plan(plan,args,NULL,true,limit)!=SPI_OK_SELECT || SPI_processed>limit)
+            GUARD_ERROR("RXD refill");
+        if(SPI_processed || !h->batches) break;
+        SPI_freetuptable(SPI_tuptable);
+        h->batches=0;
+    }
+    if(SPI_processed){
+        unsigned n=SPI_processed;
+        TupleDesc d=SPI_tuptable->tupdesc;
+        HeapTuple last=SPI_tuptable->vals[n-1];
+        bool nil;
+        /* Spread concurrent consumers over different parts of a batch. */
+        unsigned offset=(unsigned)MyProcPid % n;
+        for(unsigned i=0;i<n;i++){
+            Datum tid=SPI_getbinval(SPI_tuptable->vals[i],d,1,&nil);
+            if(nil) GUARD_ERROR("missing RXD candidate");
+            h->tids[(i+offset)%n]=*DatumGetItemPointer(tid);
+        }
+        h->retired=DatumGetUInt64(SPI_getbinval(last,d,2,&nil));
+        h->block=DatumGetInt64(SPI_getbinval(last,d,3,&nil));
+        h->cell=DatumGetInt32(SPI_getbinval(last,d,4,&nil));
+        h->n=n;
+        h->batches++;
+    }
+    SPI_freetuptable(SPI_tuptable);
+}
+
+/* One bounded TID probe claims at most one slot. Do not lock unused hints
+ * or make the next writer wait for a busy candidate. */
+static bool
+claim_rxd(Pool *p,unsigned k)
+{
+    static RxdHints cache[XD_CLASSES];
+    static SPIPlanPtr plan;
+    Oid types[]={INT8OID,INT4OID,INT4OID,TIDARRAYOID};
+    Datum args[6]={Int64GetDatum(p->meta.generation),Int32GetDatum(RXD_PAGE),
+                   Int32GetDatum(classes[k])};
+    RxdHints *h=&cache[k];
+    if(h->relation!=RelationGetRelid(p->r) || h->generation!=p->meta.generation){
+        *h=(RxdHints){.relation=RelationGetRelid(p->r),.generation=p->meta.generation};
+    }
+    if(!plan){
+        SPIPlanPtr q=SPI_prepare(
+            "DELETE FROM pgadj.retired_aux r WHERE r.ctid=("
+            "SELECT ctid FROM pgadj.retired_aux "
+            "WHERE ctid=ANY($4) AND generation=$1 AND kind=$2 AND width=$3 "
+            "AND pgadj._past_horizon(retired) LIMIT 1 FOR UPDATE SKIP LOCKED) "
+            "RETURNING r.block,r.cell,r.ctid",4,types);
+        if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD claim plan");
+        plan=q;
+    }
+    /* A previous transaction may have left only stale hints. Bound retries
+     * and fall back to free bitmap slots or extension when necessary. */
+    for(int pass=0;pass<2;pass++){
+        Datum tids[RXD_PROBE];
+        ArrayType *probe;
+        unsigned n;
+        if(!h->n) rxd_refill(h,args);
+        if(!h->n) return false;
+        n=Min(h->n,RXD_PROBE);
+        for(unsigned i=0;i<n;i++) tids[i]=ItemPointerGetDatum(&h->tids[h->n-1-i]);
+        probe=construct_array(tids,n,TIDOID,sizeof(ItemPointerData),false,TYPALIGN_SHORT);
+        args[3]=PointerGetDatum(probe);
+        if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
+            GUARD_ERROR("RXD claim");
+        pfree(probe);
+        if(SPI_processed){
+            bool nil;
+            Datum claimed=SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,3,&nil);
+            if(nil) GUARD_ERROR("missing RXD claim");
+            for(unsigned i=h->n-n;i<h->n;i++){
+                if(ItemPointerEquals(&h->tids[i],DatumGetItemPointer(claimed))){
+                    h->tids[i]=h->tids[h->n-1];
+                    h->n--;
+                    return true;
+                }
+            }
+            GUARD_ERROR("unexpected RXD claim");
+        }
+        SPI_freetuptable(SPI_tuptable);
+        h->n-=n;
+    }
+    return false;
+}
+
+static BlockNumber
+claimed_slot(Pool *p,unsigned *cell)
+{
+    int64 block;
+    unsigned slot;
+    bool nil;
+    block=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&nil));
+    if(!nil && p->meta.role==RXD && block>p->meta.count)
+        p->meta.count=pgadj_pool_size(p->r,&p->meta);
+    if(nil || block<1 || block>p->meta.count) GUARD_ERROR("bad auxiliary block");
+    slot=DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&nil));
+    if(nil || (slot && !cell)) GUARD_ERROR("bad auxiliary position");
+    if(cell) *cell=slot;
+    SPI_freetuptable(SPI_tuptable);
+    return block;
+}
+
 BlockNumber
 take_aux(Pool *p,int kind,unsigned width,unsigned *cell)
 {
     static SPIPlanPtr plan;
     Oid types[]={INT8OID,INT4OID,INT4OID};
     Datum args[]={Int64GetDatum(p->meta.generation),Int32GetDatum(kind),Int32GetDatum(width)};
-    int64 block;
-    unsigned slot;
-    bool nil;
     if(!plan){
         SPIPlanPtr q=SPI_prepare(
             "WITH cand AS MATERIALIZED (SELECT block,cell,retired FROM pgadj.retired_aux "
@@ -41,16 +181,11 @@ take_aux(Pool *p,int kind,unsigned width,unsigned *cell)
     }
     if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
         GUARD_ERROR("auxiliary claim");
-    if(!SPI_processed) return 0;
-    block=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&nil));
-    if(!nil && p->meta.role==RXD && block>p->meta.count)
-        p->meta.count=pgadj_pool_size(p->r,&p->meta);
-    if(nil || block<1 || block>p->meta.count) GUARD_ERROR("bad auxiliary block");
-    slot=DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&nil));
-    if(nil || (slot && !cell)) GUARD_ERROR("bad auxiliary position");
-    if(cell) *cell=slot;
-    SPI_freetuptable(SPI_tuptable);
-    return block;
+    if(!SPI_processed){
+        SPI_freetuptable(SPI_tuptable);
+        return 0;
+    }
+    return claimed_slot(p,cell);
 }
 
 /* A direct root is a leaf, handled by replace_leaf. A multi-page
@@ -87,18 +222,26 @@ pool_unlink(Pool *p,GraphRef prev,GraphRef next,uint64 vid)
 /* Never clear a live bitmap. Replace exactly one unlinked slot, keeping
  * the generation monotonic even after an aborted write. */
 static bool
-reuse_cell(Pool *p,unsigned width,const char *bytes,unsigned used,GraphRef *ref)
+reuse_cell(Pool *p,unsigned k,const char *bytes,unsigned used,GraphRef *ref)
 {
+    unsigned width=classes[k];
     int kind=p->meta.role==RXD ? RXD_PAGE : DDIR_PAGE;
     BlockNumber blk;
     unsigned i=0;
-    while((blk=take_aux(p,kind,width,&i))){
-        Buffer b=pool_get(p,blk,BUFFER_LOCK_EXCLUSIVE);
-        Page page=BufferGetPage(b);
-        GraphHeader *h=header(page);
+    for(;;){
+        Buffer b;
+        Page page;
+        GraphHeader *h;
         GenericXLogState *wal;
         char *dest;
         uint16 gen;
+        if(kind==RXD_PAGE){
+            if(!claim_rxd(p,k)) return false;
+            blk=claimed_slot(p,&i);
+        }else if(!(blk=take_aux(p,kind,width,&i))) return false;
+        b=pool_get(p,blk,BUFFER_LOCK_EXCLUSIVE);
+        page=BufferGetPage(b);
+        h=header(page);
         if(h->kind!=kind || h->count!=width || i>=h->owner || !(h->nentries&BIT64(i)))
             GUARD_ERROR("bad retired slot");
         gen=g16(CELL(page,width,i)+8);
@@ -114,5 +257,4 @@ reuse_cell(Pool *p,unsigned width,const char *bytes,unsigned used,GraphRef *ref)
         UnlockReleaseBuffer(b);
         return true;
     }
-    return false;
 }
