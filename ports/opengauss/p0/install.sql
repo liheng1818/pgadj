@@ -66,6 +66,123 @@ BEGIN
 END;
 $layout$;
 
+-- Mutable Dense blocks share the fixed 128-word P0 relation, using negative
+-- record tags. Positions below are one-based. See dense.h for the reader.
+CREATE FUNCTION pgadj_p0.bucket(bigint) RETURNS integer
+AS '$libdir/pgadj_p0','p2_bucket' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.dense_record(bigint,bigint) RETURNS bigint[]
+AS '$libdir/pgadj_p0','p2_record' LANGUAGE C STABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.dense_route(bigint,integer,bigint) RETURNS bigint
+AS '$libdir/pgadj_p0','p2_route' LANGUAGE C STABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.scan_words(bigint,integer,integer,integer) RETURNS bigint[]
+AS '$libdir/pgadj_p0','p2_scan' LANGUAGE C STABLE STRICT NOT FENCED;
+
+CREATE FUNCTION pgadj_p0.arcs(bigint,integer DEFAULT -1,integer DEFAULT 0)
+RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,$2,$3,0)' LANGUAGE SQL STABLE STRICT;
+CREATE FUNCTION pgadj_p0.dense_refs(bigint)
+RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,-1,0,2)' LANGUAGE SQL STABLE STRICT;
+
+CREATE FUNCTION pgadj_p0.block_image(tag integer, x bigint, typ integer)
+RETURNS bigint[] AS $image$
+    SELECT ARRAY[$1::bigint,$2,$3::bigint] || array_fill(0::bigint,ARRAY[125])
+$image$ LANGUAGE SQL IMMUTABLE STRICT;
+
+-- Generate fixed column expressions once at installation, not per edge.
+-- Dense updates target an existing shard, checking owner, type and ordinal.
+DO $writer$
+DECLARE
+    vals text := '';
+    assignments text := '';
+    col text;
+BEGIN
+    FOR i IN 1..128 LOOP
+        col := CASE i WHEN 1 THEN 'shard' WHEN 2 THEN 'writes'
+               WHEN 3 THEN 'peer' WHEN 4 THEN 'eid' ELSE 'w'||(i-1) END;
+        IF i>1 THEN
+            vals := vals||',';
+            assignments := assignments||',';
+        END IF;
+        vals := vals||'img['||i||']';
+        assignments := assignments||col||'=img['||i||']';
+    END LOOP;
+    EXECUTE $ddl$CREATE FUNCTION pgadj_p0.put_block(img bigint[], r bigint DEFAULT 0)
+    RETURNS bigint AS $put$
+    DECLARE
+        actual tid;
+    BEGIN
+        IF array_dims(img) IS DISTINCT FROM '[1:128]' OR img[1] NOT BETWEEN -4 AND -1
+           OR img[2] >> 48 <> 1 THEN RAISE EXCEPTION 'invalid Dense image'; END IF;
+        IF r=0 THEN
+            INSERT INTO pgadj_p0.dense VALUES($ddl$||vals||$ddl$) RETURNING ctid INTO actual;
+        ELSE
+            IF r >> 48 <> 3 OR img[1]<>-3 THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
+            UPDATE pgadj_p0.dense SET $ddl$||assignments||$ddl$
+                WHERE ctid=pgadj_p0.pos(r) AND shard=-3 AND writes=img[2]
+                  AND peer=img[3] AND w4=img[5] RETURNING ctid INTO actual;
+            IF NOT FOUND OR actual<>pgadj_p0.pos(r) THEN RAISE EXCEPTION 'Dense shard moved'; END IF;
+        END IF;
+        RETURN pgadj_p0.ref(3,actual);
+    END;
+    $put$ LANGUAGE plpgsql VOLATILE STRICT;$ddl$;
+END;
+$writer$;
+
+-- Directory leaves hold either an ordinary pair or (type + Group TID, 0).
+-- Rebuild directory pages only on structural changes. Leave referenced
+-- groups/shards in place. The caller publishes the root and retires old pages.
+CREATE FUNCTION pgadj_p0.build_directory(x bigint, items bigint[])
+RETURNS bigint AS $dir$
+DECLARE
+    n integer := coalesce(array_length(items,1),0)/2;
+    img bigint[];
+    pages bigint[] := ARRAY[]::bigint[];
+    parents bigint[];
+    i integer;
+    typ integer;
+    last_type integer := -1;
+    used integer := 0;
+BEGIN
+    IF n=0 THEN RETURN 0; END IF;
+    IF n=1 AND items[2]=0 THEN
+        RETURN (3::bigint<<48) | (items[1] & 281474976710655);
+    END IF;
+    img := pgadj_p0.block_image(-1,x,-1);
+    FOR i IN SELECT j FROM generate_series(1,n) j
+             ORDER BY pgadj_p0.arc_type(items[2*j-1]),j LOOP
+        typ := pgadj_p0.arc_type(items[2*i-1]);
+        -- Leave room for all eight records of the next compact type.
+        IF used>52 AND last_type<>typ THEN
+            img[4] := used;
+            pages := pages || ARRAY[last_type::bigint,pgadj_p0.put_block(img)];
+            img := pgadj_p0.block_image(-1,x,-1);
+            used := 0;
+        END IF;
+        IF used>=60 THEN RAISE EXCEPTION 'compact type too large'; END IF;
+        img[9+2*used] := items[2*i-1];
+        img[10+2*used] := items[2*i];
+        used := used+1;
+        last_type := typ;
+    END LOOP;
+    img[4] := used;
+    pages := pages || ARRAY[last_type::bigint,pgadj_p0.put_block(img)];
+    WHILE array_length(pages,1)>2 LOOP
+        parents := ARRAY[]::bigint[];
+        n := array_length(pages,1)/2;
+        i := 1;
+        WHILE i<=n LOOP
+            used := least(60,n-i+1);
+            img := pgadj_p0.block_image(-4,x,-1);
+            img[4] := used;
+            FOR j IN 1..2*used LOOP img[8+j] := pages[2*i-2+j]; END LOOP;
+            i := i+used;
+            parents := parents || ARRAY[pages[2*i-2],pgadj_p0.put_block(img)];
+        END LOOP;
+        pages := parents;
+    END LOOP;
+    RETURN pages[2];
+END;
+$dir$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- One-time graph. Insert from the tail so every hop points at an existing
 -- node. Node 1 owns the hot directory. Its 32 leaves have independent TIDs.
 CREATE FUNCTION pgadj_p0.seed(n integer) RETURNS integer AS $seed$

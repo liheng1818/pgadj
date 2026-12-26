@@ -12,6 +12,10 @@ PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
 PG_FUNCTION_INFO_V1(p1_frame);
 PG_FUNCTION_INFO_V1(p1_edit);
+PG_FUNCTION_INFO_V1(p2_bucket);
+PG_FUNCTION_INFO_V1(p2_record);
+PG_FUNCTION_INFO_V1(p2_route);
+PG_FUNCTION_INFO_V1(p2_scan);
 }
 
 namespace {
@@ -166,7 +170,7 @@ struct Reader {
 
     void sparse(int64 ref, const int64* x, Frame& f)
     {
-        if (x[0] || x[5])
+        if (x[0])
             elog(ERROR, "pgadj_p0: expected mutable sparse X1");
         if (x[4]) {
             int n = load(x[4], XD, f.w);
@@ -182,6 +186,60 @@ struct Reader {
         }
     }
 };
+
+#include "dense.h"
+}
+
+extern "C" Datum p2_bucket(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT32(bucket(PG_GETARG_INT64(0)));
+}
+
+extern "C" Datum p2_record(PG_FUNCTION_ARGS)
+{
+    Reader r;
+    DenseBlock b;
+    b.read(r,PG_GETARG_INT64(0),PG_GETARG_INT64(1));
+    r.close();
+    Datum values[128];
+    for (int i=0;i<128;++i) values[i]=Int64GetDatum(b.w[i]);
+    PG_RETURN_ARRAYTYPE_P(construct_array(values,128,INT8_TYPE,sizeof(int64),true,'d'));
+}
+
+extern "C" Datum p2_route(PG_FUNCTION_ARGS)
+{
+    Reader r;
+    int64 x[16], owner=PG_GETARG_INT64(0);
+    int t=PG_GETARG_INT32(1);
+    if (t<0 || t>65535) elog(ERROR,"pgadj: invalid relationship type");
+    r.load(owner,X1,x);
+    if (x[0]) elog(ERROR,"pgadj: fixed graph");
+    DenseCursor cursor(r,owner,DenseCursor::ARCS,t);
+    int64 result=cursor.route(x[5],t,PG_GETARG_INT64(2));
+    r.close();
+    PG_RETURN_INT64(result);
+}
+
+extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
+{
+    Reader r;
+    int64 x[16], owner=PG_GETARG_INT64(0);
+    int mode=PG_GETARG_INT32(3);
+    if (mode<DenseCursor::ARCS || mode>DenseCursor::COUNTS)
+        elog(ERROR,"pgadj: invalid scan mode");
+    r.load(owner,X1,x);
+    if (x[0]) elog(ERROR,"pgadj: fixed graph");
+    DenseCursor cursor(r,owner,DenseCursor::Mode(mode),PG_GETARG_INT32(1),PG_GETARG_INT32(2));
+    if (mode==DenseCursor::ARCS || mode==DenseCursor::COUNTS) {
+        Frame f;
+        r.sparse(owner,x,f);
+        cursor.sparse(f);
+    }
+    if (x[5]) cursor.visit(x[5]);
+    if (mode==DenseCursor::COUNTS)
+        for (int i=0; i<3; ++i) cursor.append(cursor.counts[i]);
+    r.close();
+    PG_RETURN_ARRAYTYPE_P(cursor.array());
 }
 
 extern "C" Datum p1_frame(PG_FUNCTION_ARGS)
@@ -314,7 +372,13 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
             }
             Frame f;
             reader.sparse(ref, x, f);
-            ref = f.count() ? peerRef(f.pairAt(0)[0]) : 0;
+            if (f.count()) ref = peerRef(f.pairAt(0)[0]);
+            else if (x[5] && (i || route==-1)) {
+                DenseCursor cursor(reader,ref,DenseCursor::FIRST);
+                cursor.visit(x[5]);
+                ref = cursor.used ? peerRef(DatumGetInt64(cursor.values[0])) : 0;
+                if (cursor.values) pfree(cursor.values);
+            } else ref = 0;
         } else if (i || route == -1) {
             ref = peerRef(x[6]);
         } else if (route == 0) {
