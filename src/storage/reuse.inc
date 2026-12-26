@@ -88,6 +88,45 @@ rxd_refill(RxdHints *h,Datum *args)
     SPI_freetuptable(SPI_tuptable);
 }
 
+/* A miss in a private cache says nothing about the rest of the queue.
+ * Probe another bounded slice of retired_class and lock just the winning
+ * row. LIMIT applies before the horizon check, so an old snapshot cannot
+ * turn one request into a scan of an entire size class. No pool lock here. */
+static bool
+rxd_direct(Pool *p,unsigned k,const RxdHints *h)
+{
+    static SPIPlanPtr plan;
+    Oid types[]={INT8OID,INT4OID,INT4OID,XID8OID,INT8OID,INT4OID};
+    Datum args[]={Int64GetDatum(p->meta.generation),Int32GetDatum(RXD_PAGE),
+                  Int32GetDatum(classes[k]),UInt64GetDatum(h->retired),
+                  Int64GetDatum(h->block),Int32GetDatum(h->cell)};
+    if(!plan){
+        SPIPlanPtr q=SPI_prepare(
+            "DELETE FROM pgadj.retired_aux r WHERE r.ctid=("
+            "SELECT ctid FROM pgadj.retired_aux WHERE ctid=ANY(ARRAY("
+            "SELECT ctid FROM pgadj.retired_aux "
+            "WHERE generation=$1 AND kind=$2 AND width=$3 "
+            "AND (retired,block,cell)>($4,$5,$6) "
+            "ORDER BY retired,block,cell LIMIT 128)) "
+            "AND generation=$1 AND kind=$2 AND width=$3 "
+            "AND pgadj._past_horizon(retired) LIMIT 1 FOR UPDATE SKIP LOCKED) "
+            "RETURNING r.block,r.cell",6,types);
+        if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD direct plan");
+        plan=q;
+    }
+    for(;;){
+        if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
+            GUARD_ERROR("RXD direct claim");
+        if(SPI_processed) return true;
+        SPI_freetuptable(SPI_tuptable);
+        if(!DatumGetInt64(args[4])) return false;
+        /* Wrap once for earlier rows skipped by other consumers. */
+        args[3]=UInt64GetDatum(0);
+        args[4]=Int64GetDatum(0);
+        args[5]=Int32GetDatum(0);
+    }
+}
+
 /* One bounded TID probe claims at most one slot. Do not lock unused hints
  * or make the next writer wait for a busy candidate. */
 static bool
@@ -143,7 +182,8 @@ claim_rxd(Pool *p,unsigned k)
         SPI_freetuptable(SPI_tuptable);
         h->n-=n;
     }
-    return false;
+    h->n=0;
+    return rxd_direct(p,k,h);
 }
 
 static BlockNumber
