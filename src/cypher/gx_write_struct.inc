@@ -66,6 +66,47 @@ static bool wtarget_only(List *updates,int slot)
     return true;
 }
 
+/* Only the re-bound single-edge path. Keep the SET projection, but stage
+ * its value on the new relationship before building the heap tuple. Never
+ * move an expression that might observe the new edge or a second input.
+ * The original INSERT writes NULL, which must itself be legal. */
+static void wstage_edge_set(WPlan *p,List *steps,int index,GOutput *input)
+{
+    WStep *create,*set;
+    WEntity *edge;
+    WSet *u;
+    TupleDesc desc=RelationGetDescr(p->e);
+    Form_pg_attribute attr;
+    List *indexes;
+    ListCell *lc;
+    if(index<0 || index+1>=list_length(steps) || !input || input->n!=1) return;
+    create=list_nth(steps,index);
+    set=list_nth(steps,index+1);
+    if(create->merge || list_length(create->creates)!=1 || list_length(set->updates)!=1) return;
+    edge=linitial(create->creates);
+    u=linitial(set->updates);
+    if(!edge->type || edge->props || !edge->type->att || edge->slot!=u->slot ||
+       u->patch || !u->val || u->val->op!=X_CONST || u->val->constant.tag!=GINT ||
+       !gxstr(edge->type->field,u->key)) return;
+    attr=TupleDescAttr(desc,edge->type->att-1);
+    if(attr->atttypid!=INT8OID || attr->attnotnull || attr->attgenerated ||
+       (desc->constr && (desc->constr->num_check || desc->constr->has_generated_stored ||
+                         desc->constr->has_generated_virtual))) return;
+    /* Additional unique, partial or expression indexes could observe the
+     * intermediate NULL. The binding index only includes this column. */
+    indexes=RelationGetIndexList(p->e);
+    foreach(lc,indexes){
+        Oid oid=lfirst_oid(lc);
+        if(oid!=p->binding.ei && oid!=RelationGetPrimaryKeyIndex(p->e,false)){
+            list_free(indexes);
+            return;
+        }
+    }
+    list_free(indexes);
+    edge->initial_set=u->val;
+    set->updates=NIL;
+}
+
 /* Only a single relationship or a single entity deletion. Do not silently
  * turn a multi-match, DETACH or a change to another entity into a point write. */
 static bool wscope(WPlan *p,List *steps,WScope *s,GOutput **out)

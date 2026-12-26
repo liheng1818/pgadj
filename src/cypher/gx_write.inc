@@ -12,6 +12,7 @@ typedef struct WEntity {
     GLabel *label;
     GType *type;
     GExpr *props;
+    GExpr *initial_set; /* a bound scalar folded after endpoint revalidation */
 } WEntity;
 typedef struct WSet {
     int slot;
@@ -393,6 +394,13 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
         id=wnext(p,true);
         ADDCOL("src",a.i);ADDCOL("dst",b.i);ADDCOL("eid",id);ADDCOL("type_id",t->kind);
         *e=(GEdge){.id=id,.src=a.i,.dst=b.i,.kind=t->kind,.loaded=true,.null=true};
+        if(x->initial_set){
+            GV value=x->initial_set->constant;
+            wput(d,values,nulls,t->att,value,false);
+            e->null=false;
+            e->value=value.i;
+            p->count[4]++; /* preserve cypher_write's logical SET count */
+        }
         if(x->props) for(int j=0;j<x->props->n;j++){
             GV val=geval(q,x->props->a[j]);
             char *key=x->props->keys[j];
@@ -815,6 +823,7 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
         steps=wstruct_lock(&p,steps,clauses,args,&o,&skip);
         q=p.q;
         info->prelock_us+=welapsed(start);
+        wstage_edge_set(&p,steps,skip,o);
     }
     foreach(cell,steps){
         WStep *w=lfirst(cell);
