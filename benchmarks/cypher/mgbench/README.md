@@ -2,7 +2,9 @@
 
 本目录给 [Memgraph mgbench](https://github.com/memgraph/memgraph/tree/d7762c23bccc7445a37620373b706a6672580bf0/tests/mgbench) 的 Python 客户端增加 pgadj 适配。使用上游的 `benchmark.py`、工作负载发现、查询生成、固定批次多进程执行、Realistic 调度及延迟统计。pgadj 通过 psycopg2 预备语句调用 `pgadj.cypher()`，Neo4j 使用 Python 驱动的 Bolt 会话。
 
-支持两个本地新建实例上的 15 项测试。Demo 的生成器、查询文本和参数来自上游，补丁允许两个数据库使用它。其余 14 项属于本项目的自定义负载。结果是这组客户端和服务器的端到端测量，不能作为未经修改的上游全套结果或 LDBC 审计分数。构建目标是 mgbench Python 客户端，不需要 Memgraph 服务器或 C++ Bolt 客户端。
+[上游 16 套负载与 168 个模板](UPSTREAM.md) 已接入双库入口，支持按路径选场景、分批导入、混合与定时测试、结果和最终图校验、资源采样、原版报告导出。用 `bash "$D/run.sh" --catalog` 查看目录，或用 `bash "$D/run.sh" "$WORK/check" upstream '*' --threads 1,4 --count 4` 运行默认小样本。真实数据、查询改写和依赖说明见上游指南。原生工具使用独立的 `--native` 入口。
+
+下文的 smoke 和 compare 是原有的 15 项双库测试。Demo 的生成器、查询文本和参数来自上游，补丁允许两个数据库使用它。其余 14 项属于本项目的自定义负载。结果是这组客户端和服务器的端到端测量，不能作为未经修改的上游全套结果或 LDBC 审计分数。构建目标是 mgbench Python 客户端，不需要 Memgraph 服务器或 C++ Bolt 客户端。
 
 ## 准备
 
@@ -28,7 +30,7 @@ export MGBENCH="$WORK/mgbench"
 bash "$D/build.sh" "$WORK/memgraph/tests/mgbench" "$MGBENCH"
 ```
 
-已有固定版本的源码时可直接执行最后一行。构建脚本先校验 38 个 Python 源文件的 SHA-256，再将它们复制到新目录，应用补丁，复制项目负载与共享的 CRUD 脚本，编译 Python 字节码并执行自动化测试。修改适配器后应重新构建到新目录。
+已有固定版本的源码时可直接执行最后一行。构建脚本先校验 38 个 Python 源文件及 15 个上游附属文件的 SHA-256，再将它们复制到新目录，应用补丁，复制项目负载与共享的 CRUD 脚本，编译 Python 字节码并执行自动化测试。修改适配器后应重新构建到新目录。
 
 ## 调整规模、并发和分布
 

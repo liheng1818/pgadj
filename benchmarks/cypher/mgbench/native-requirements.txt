@@ -1,0 +1,4 @@
+# Optional dependencies of the unmodified upstream Python CLI and HA runner.
+-r requirements.txt
+falkordb
+PyYAML
