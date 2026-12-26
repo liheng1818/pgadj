@@ -255,6 +255,33 @@ BEGIN
 END;
 $add$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- Match both directed endpoints as well as the EID. Negative signs are
+-- internal to incoming adjacency, including when a peer has parallel edges.
+CREATE FUNCTION pgadj_p0.delete_edge(src_key bigint, dst_key bigint, edge_key bigint)
+RETURNS boolean AS $remove$
+DECLARE
+    s bigint;
+    d bigint;
+    e record;
+BEGIN
+    PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
+    IF src_key<>dst_key THEN
+        PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
+    END IF;
+    s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
+    d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
+    IF s IS NULL OR d IS NULL THEN RETURN false; END IF;
+    FOR e IN DELETE FROM pgadj_p0.edge
+        WHERE eid=edge_key AND src=s AND dst=d RETURNING rel_type LOOP
+        IF d<s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,e.rel_type,true); END IF;
+        PERFORM pgadj_p0.edit_sparse(s,d,edge_key,e.rel_type,true);
+        IF d>s THEN PERFORM pgadj_p0.edit_sparse(d,s,-edge_key,e.rel_type,true); END IF;
+        RETURN true;
+    END LOOP;
+    RETURN false;
+END;
+$remove$ LANGUAGE plpgsql VOLATILE STRICT;
+
 CREATE FUNCTION pgadj_p0.delete_person(person_key bigint, detach boolean DEFAULT false)
 RETURNS boolean AS $delete$
 DECLARE

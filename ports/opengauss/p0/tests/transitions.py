@@ -45,7 +45,39 @@ def growth(db):
     print('growth, capacity rollback, detach PASS', flush=True)
 
 
+def remove(db, i):
+    s, d = (1, i+1) if i % 2 else (i+1, 1)
+    require(call(db, f'delete_edge({s},{d},{i})') == 't', 'missing edge')
+
+
+def shrink(db):
+    db.query('BEGIN')
+    try:
+        create_batch(db, 1, 95)
+        for i in range(1, 95):
+            edge(db, i)
+        x, prev, cap, _ = layout(db)
+        require(call(db, 'delete_edge(1,95,94)') == 'f', 'wrong direction accepted')
+        for i in range(94, 0, -1):
+            # Delete in non-storage order to exercise hole filling.
+            remove(db, 95-i)
+            owner, ref, current, n = layout(db)
+            expected = next(c for limit, c in [(3, 5), (10, 14), (22, 30),
+                                                (46, 62), (94, 94)] if i-1 <= limit)
+            require((owner, current, n) == (x, expected, i-1), f'shrink at {i}')
+            require((cap == current) == (ref == prev), 'bad shrink relocation')
+            if current != cap or n in (4, 11, 23, 47, 0):
+                require(len(graph(db)[1]) == 2*n, 'loss during shrink')
+            cap, prev = current, ref
+        require(call(db, 'delete_edge(2,1,1)') == 'f', 'repeated delete')
+        require(db.one('SELECT count(*) FROM pgadj_p0.xd') == '0', 'XD leak')
+    finally:
+        db.query('ROLLBACK')
+    print('all shrink boundaries and return to X1 PASS', flush=True)
+
+
 if __name__ == '__main__':
     with DB() as db:
         require(not graph(db)[0], 'use a fresh P0 database')
         growth(db)
+        shrink(db)

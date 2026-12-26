@@ -219,6 +219,13 @@ extern "C" Datum p1_edit(PG_FUNCTION_ARGS)
         f.pairAt(i)[0] = last[0];
         f.pairAt(i)[1] = last[1];
         last[0] = last[1] = 0;
+        // Hysteresis keeps +/- one edge near the upper limit in one class.
+        switch (f.capacity()) {
+            case 94: if (f.count() <= 46) f.w[2] = 62; break;
+            case 62: if (f.count() <= 22) f.w[2] = 30; break;
+            case 30: if (f.count() <= 10) f.w[2] = 14; break;
+            case 14: if (f.count() <= 3) f.w[2] = INLINE; break;
+        }
     } else {
         if (f.count() == f.capacity()) {
             switch (f.capacity()) {
