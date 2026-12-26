@@ -235,9 +235,11 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
         GUARD_ERROR("invalid pool write");
     for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
     if(k==XD_CLASSES) GUARD_ERROR("unknown slot class");
-    if(pool->live && !pool->missed[k]){
+    /* A failed RXD probe is local to this request. In particular the
+     * other endpoint of an edge may already find a claimable row. */
+    if(pool->live && (pool->meta.role==RXD || !pool->missed[k])){
         if(reuse_cell(pool,k,bytes,used,&ref)) return ref;
-        pool->missed[k]=true;
+        if(pool->meta.role==DENSE) pool->missed[k]=true;
     }
     /* In an unpublished append-only build all older pages of a class
      * preceding its last hint are full. A cold hint triggers a bitmap search. */
