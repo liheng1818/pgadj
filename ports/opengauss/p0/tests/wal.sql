@@ -3,18 +3,26 @@
 BEGIN;
 SELECT current_setting('wal_level'),current_setting('full_page_writes');
 SELECT pg_current_xlog_insert_location();
-SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,90000+x.vid,false))
-FROM pgadj_p0.x1 x JOIN pgadj_p0.vertex v ON v.vid=x.vid+2 WHERE x.vid<=1000;
+SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,90000+a.kid,false))
+FROM pgadj_p0.person a JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
+JOIN pgadj_p0.person v ON v.kid=a.kid+2 WHERE a.kid<=1000;
 SELECT pg_current_xlog_insert_location();
-SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,100000+x.vid,true))
-FROM pgadj_p0.x1 x JOIN pgadj_p0.vertex v ON v.vid=x.vid+3 WHERE x.vid<=1000;
+SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,100000+a.kid,true))
+FROM pgadj_p0.person a JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
+JOIN pgadj_p0.person v ON v.kid=a.kid+3 WHERE a.kid<=1000;
 SELECT pg_current_xlog_insert_location();
-SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,110000+x.vid,true))
-FROM pgadj_p0.x1 x JOIN pgadj_p0.vertex v ON v.vid=x.vid+4 WHERE x.vid<=1000;
+SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,110000+a.kid,true))
+FROM pgadj_p0.person a JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
+JOIN pgadj_p0.person v ON v.kid=a.kid+4 WHERE a.kid<=1000;
 SELECT pg_current_xlog_insert_location();
-SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,120000+x.vid,false))
-FROM pgadj_p0.x1 x JOIN pgadj_p0.vertex v ON v.vid=x.vid+5 WHERE x.vid<=1000;
+SELECT count(pgadj_p0.replace_arc(x.xdref,v.x1ref,120000+a.kid,false))
+FROM pgadj_p0.person a JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
+JOIN pgadj_p0.person v ON v.kid=a.kid+5 WHERE a.kid<=1000;
 SELECT pg_current_xlog_insert_location();
-SELECT count(*) AS verified FROM pgadj_p0.xd x WHERE x.id<=1000 AND writes=4
-AND eid=120000+x.id AND w191=110000+x.id AND (peer>>32)=x.id+5;
+SELECT count(*) AS verified FROM pgadj_p0.person a
+JOIN pgadj_p0.x1 x ON x.ctid=pgadj_p0.pos(a.x1ref)
+JOIN pgadj_p0.xd d ON d.ctid=pgadj_p0.pos(x.xdref)
+JOIN pgadj_p0.person v ON v.kid=a.kid+5
+WHERE a.kid<=1000 AND d.writes=4 AND d.eid=120000+a.kid
+AND d.w191=110000+a.kid AND d.peer=v.x1ref;
 ROLLBACK;

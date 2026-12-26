@@ -1,22 +1,26 @@
 # pgadj P0 · openGauss 7.0.0 的原生邻接寻址验证
 
-本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。
+本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。新旧 P0 的引用编码、表定义、动态库和 SQL 签名不兼容。请在空测试库中配套安装，旧引用不可导入。
 
 ## 四项能力
 
 | 项目 | 实现 | 验证 |
 |---|---|---|
 | 物理引用直达 | C++ 通过 UHeapFetch 读取指定块和行指针，整个遍历使用调用语句的快照。每次遍历对每个用到的 Store 只打开一次关系 | 8 跳环形读取、跨页和回绕，三个邻接 Store 都没有索引 |
-| 记录地址稳定 | 固定宽度、非空 bigint，按 TID 和 owner 更新，RETURNING 检查实际 TID。地址变化或记录缺失会中止事务 | 每次写检查位置，每个窗口核对全部物理引用和计数 |
-| 快照与回滚 | X1、XD、Dense 由 Ustore 管理，无 slot_history 和 retired_aux | 同一语句更新后读取旧邻接，模拟 XD 迁移并删除旧行，独立会话验证 REPEATABLE READ、提交和回滚 |
+| 记录地址稳定 | 固定宽度、非空 bigint，按 TID 和布局标志更新，RETURNING 检查实际 TID。地址变化或记录缺失会中止事务 | 每次写检查位置，每个窗口核对全部物理引用和计数 |
+| 快照与回滚 | X1、XD、Dense 由 Ustore 管理，无 slot_history 和 retired_aux | 同一语句更新后读取旧邻接，模拟 XD 迁移并删除旧行，独立会话验证 REPEATABLE READ、提交、回滚、并发删点与加边、原地址复用 |
 | 争用与写放大 | 比较单热点和 32 个 Dense 叶块，比较同一 XD 中相邻和分散字段。使用 Ustore 事务槽和原生 WAL | 记录 TPS、平均时延、P50/P95/P99、等待、WAL/次、UNDO 状态。每个窗口检查有无丢写、错写和地址变化 |
 
-**边界**　P0 只实现固定记录的读写与单条邻接的替换。数据是一个可预测的有向环，另有一个带 32 个叶块的热点目录。没有完整的业务边表、双端 EC、任意度数的展开、XD 自动扩容、Dense 树分裂、Cypher 或 mgbench 接入。不能把一次 replace_arc 当成一次 EC。写入通过 PL/pgSQL 和带物理 TID 条件的 Ustore UPDATE 完成，直接读取及遍历由 C++ 完成。
+## 两种测试
+
+- **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst)。两个端点保存物理 X1Ref。对外写接口只收业务键。每个 X1 最多容纳 5 个邻接项，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
+- **固定压测图**是 seed(n) 生成的有向环和一个带 32 个叶块的热点目录。仅固定图允许 replace_arc 和跨窗口缓存引用。它测量物理邻接替换，一次调用不代表双端 EC。固定图和可删改图各用一个空测试库。
+- **边界**　可删改图只用 X1 内联区域。XD、Dense 路径仍属于固定图。没有通用邻接展开、自动溢出、Dense 树分裂、Cypher 或 mgbench 接入。读路径由 C++ 实现，写入通过 PL/pgSQL 和 Ustore DML 实现。
 
 ## 部署
 
 1. 使用独立的 openGauss 7.0.0 单节点实例，确认 Ustore 已启用、undo_zone_count 非零、连接数有足够余量。96 并发使用 96 条常驻工作连接和 1 条观察连接，建议至少留 110 个可用连接并关闭该测试实例的线程池复用。只使用空的 PG 兼容测试库。不要覆盖已有实例的同名动态库。
-2. 使用与目标实例匹配的头文件、C++ 工具链和库。以实例安装用户运行，设置 GAUSSHOME、PGHOST、PGPORT、PGUSER、PGDATABASE，确保本机 gsql 和 libpq 可以非交互连接。使用测试库管理员加载进程内扩展，并读取统计视图。脚本不收集密码。
+2. 使用与目标实例匹配的头文件、C++ 工具链和库。以实例安装用户运行，设置 GAUSSHOME、PGHOST、PGPORT、PGUSER、PGDATABASE，确保本机 gsql 和 libpq 可以非交互连接。使用测试库管理员加载进程内扩展，并读取统计视图。Python 驱动支持 libpq 连接环境变量，包括可选的 PGPASSWORD。
 3. 在本目录执行下列命令。bench.py 仅依赖 Python 3.8+ 标准库和目标实例的 libpq.so。不要使用 PostgreSQL 的 libpq 代替。
 
 ```bash
@@ -31,24 +35,49 @@ make install
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f install.sql
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f tests/smoke.sql
 python3 tests/test_bench.py
+python3 tests/lifecycle.py --rounds 16 --timeout 60
+```
+
+smoke.sql 必须返回 checks_passed=14 及 remaining_vertices=0。测试夹具和迁移函数在事务结束时回滚。lifecycle.py 在专用空库中运行，使用三个真实会话，要求能查看 pg_locks，能在测试表上执行普通 VACUUM。它会提交和删除测试行，并保留最后一批数据。默认 16 轮覆盖两种锁顺序、两端及提交和回滚，必须观察到阻塞。脚本逐项核对两端邻接、自环、平行边、容量回滚、过期快照写入和旧快照读取。检查旧地址时对比完整的页号和槽号，同页不同槽不计入精确复用。必须实际观察到精确复用才会报告第二个 PASS。超时请检查长事务、UNDO 回收进度和页面空间，必要时在新测试库延长等待。两个测试都要求独占空的 P0 数据集。
+
+要跑原有微基准，先在另一个空测试库执行 install.sql，然后运行下面的命令。
+
+```bash
 python3 tests/bench.py --clients 1,32,96 --nodes 8192 --warmup 2 --seconds 10 --out p0-results.jsonl
 ```
 
-smoke.sql 必须返回 checks_passed=14 及 remaining_vertices=0。测试夹具和迁移函数在事务结束时回滚。bench.py 需要空的 P0 schema，会一次性装入数据并保留结果供检查。脚本拒绝覆盖已有结果文件。重复完整测试请使用另一个新库和新结果路径。无需重新启动其他数据库。
+bench.py 会一次性装入数据并保留结果供检查。脚本拒绝覆盖已有结果文件。重复完整测试请使用另一个新库和新结果路径。无需重新启动其他数据库。
 
-## 物理布局
+## 可删改图示例
 
-- VID 是调用方可见的逻辑标识。仅装载与测试前定位起点使用 vertex 的主键。X1Ref 在这个实验库内有效，编码为 31 位正整数记录标识、2 位 Store 编号、22 位块号和 8 位非零槽号。引用超过范围直接报错。TID 的槽号指向 RowPtr，Ustore 可以整理页内字节。读取时校验关系类型、页号、有效载荷长度与标识，拒绝错误引用。
-- X1 包含 16 个 bigint，共 128B 有效载荷。前 6 项是 VID、保留的业务位置提示、标签、更新计数、XD 和 Dense 引用。后 10 项为 5 对邻接引用与 EID，当前使用第一对。XD 和 Dense 分别为 1536B 和 1024B。两者的前 4 项是标识、更新计数、邻居和 EID。Dense 根用第 1 至 32 号字存放叶引用。实验保留一个根节点，不实现通用树。
-- pgadj_p0.walk(ref,hops,route) 返回终点 VID。route 为 -1 时走内联，0 时首跳走 XD，1 至 32 时首跳从节点 1 的 Dense 目录取指定叶。后续都走内联。pgadj_p0.word(ref,idx) 是零起始的定长字读取诊断接口。
-- P0 的标识不删除或重发，禁止直接修改私有表、物理重写、复用已删除标识或跨库传递引用。校验标识无法保护同一物理位置重复使用同一标识的情况。生产版本需要代次和重建协议。没有把 ctid 当作永久业务 ID。
+以下示例使用独立的空 P0 库。增删函数返回布尔值，端点缺失时返回 false，普通删除仍有关联边的顶点会抛错。detach 模式会原子删除关联边。
+
+```sql
+BEGIN;
+SELECT pgadj_p0.create_person(100, 'Ada');
+SELECT pgadj_p0.create_person(200, 'Lin');
+SELECT pgadj_p0.add_edge(100, 200, 42);
+SELECT pgadj_p0.walk(x1ref, 1) FROM pgadj_p0.person WHERE kid=100;
+SELECT pgadj_p0.delete_person(200, true);
+SELECT pgadj_p0.walk(x1ref, 1) IS NULL FROM pgadj_p0.person WHERE kid=100;
+ROLLBACK;
+```
+
+## 引用与回收
+
+- 每个 GraphRef 使用 bigint 的低 50 位，依次为 Store 类型 2 位、页号 32 位、RowPtr 槽号 16 位。高位保留为零，零引用表示无邻接。pgadj_p0.ref(kind, ctid) 生成引用，pos(ref) 还原 TID。没有独立 VID、Generation、映射表或自建空闲队列。业务主键由调用方提供。
+- 创建和删除顶点在业务键上加事务级排他咨询锁。加边按业务键顺序加共享咨询锁，锁定后再解析两个端点，并按 X1Ref 顺序修改两端。测试库为这些业务键保留 bigint 咨询锁命名空间。写测试使用 READ COMMITTED。旧快照写入可能遇到序列化冲突，需要回滚事务。原地更新通过 RETURNING 复核 TID，移动则中止。
+- 删除通过普通 DELETE 移除 X1，后续 INSERT 以 RETURNING ctid 获取实际地址。Ustore 负责 UNDO、页面清理、空闲空间选择和行指针复用。旧快照仍有效时，页内空间可能先被新行使用，旧行指针仍然保留。新行的页号、槽号和复用时刻均由内核决定。测试显式运行普通 VACUUM 来推动清理，不使用表重写。
+- X1Ref 只在所属图和读取它的快照中解释。内部持久邻接与业务行共同提交、回滚并受 MVCC 保护。删除后原地址可能指向另一个人，裸引用不能识别这一变化。禁止在客户端跨快照缓存可变图地址，禁止直接改表、调用内部 edit_inline、跨库传递地址或执行会改变 TID 的表重写。只允许通过上述业务键函数写可删改图。低层诊断函数仅供测试库所有者使用。
+- X1 每行有 16 个 bigint，共 128B 有效载荷。前六项依次为布局标志、预留字段、标签、写计数、XD 引用和 Dense 根引用。后面是五对邻接引用与带方向的 EID。固定图的 XD 和 Dense 分别为 1536B 和 1024B。Dense 根的 shard 为 0，第 1 至 32 个字保存叶引用。
+- walk(ref,hops,route) 返回终点 X1Ref，空路径缺少下一跳时返回 NULL。默认 route=-1 取首个内联邻接，不过滤方向。固定图可指定 0 经 XD 或 1 至 32 经 Dense 叶，只有首跳用指定路径。word(ref,idx) 按零起始字序号读取。
 - 发行包开发头缺少 Ustore 内部类型，og7.h 将少量内部 ABI 声明集中管理。依据 [7.0.0 的元组布局](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/include/access/ustore/knl_utuple.h#L144-L183) 和 [UHeapFetch](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/gausskernel/storage/access/ustore/knl_uheap.cpp#L1096-L1156)。本地验证用 openGauss-Lite 7.0.0 build 2397a86f x86_64。编译断言不能替代跨构建 ABI 验证，其他构建需先核对符号与结构。禁止在生产实例加载。
 
 ## 如何解读结果
 
 | case | 一次请求 | 要回答的问题 |
 |---|---|---|
-| walk8 | 起点引用已在客户端，8 跳加终点身份检查 | 原生直接遍历能否正确扩展 |
+| walk8 | 起点引用已在客户端，8 跳加终点可见性检查 | 原生直接遍历能否正确扩展 |
 | x1 | 随机替换 128B 主行中的一对引用和 EID | 小记录的同页写竞争 |
 | xd | 随机替换 1536B 中相邻的计数、邻居、EID | 相邻字段写日志量 |
 | xd_far | 同样的逻辑操作，实验用 EID 放在第 191 号字 | 变化范围拉大后的 WAL 差异 |
@@ -63,4 +92,4 @@ smoke.sql 必须返回 checks_passed=14 及 remaining_vertices=0。测试夹具�
 
 ## 本地验证范围
 
-7.0.0 Lite 单用户模式通过 14 项检查，另测错误引用、8,192 点的全量物理引用和 8 跳、提交后重启读取以及再次更新回滚。此环境不允许创建服务所需的 Unix 套接字，测试环境使用单独的本地辅助函数为单用户进程分配 UNDO zone，没有修改内核。正常服务不需要这个辅助函数。并发驱动在 PostgreSQL 18 的临时替代数据模型上完成 1、4 并发控制流程验证。openGauss 多会话快照、热点吞吐、延迟及恢复仍需在常规实例验收。
+使用 openGauss-Lite 7.0.0 build 2397a86f 的独立实例，客户端通过回环 TCP 连接。沙箱不提供 Unix 套接字，本地测试进程使用额外的监听适配层停用未使用的 Unix 监听，未修改数据库内核和存储代码。正常部署不需要适配层。验证只涵盖上述 P0 读写路径，不代表高并发吞吐或故障恢复验收。

@@ -9,24 +9,24 @@ PG_FUNCTION_INFO_V1(p0_walk);
 }
 
 namespace {
-// 31-bit immutable key | 2-bit store | 22-bit block | 8-bit offset.
-// The key is never reissued for a different object in this P0 graph.
-// P0 references are private to a single database fixture.
+// Physical references are scoped to this graph and a visible row. A TID
+// can designate a different vertex after deletion. No logical ID is encoded.
+// Bits 49..48 store, 47..16 block, 15..0 nonzero RowPtr. Zero = no arc.
 enum Store { X1 = 1, XD = 2, Dense = 3 };
 constexpr int READ_LOCK = 1;  // AccessShareLock
-constexpr uint64 BLOCK_MASK = (1ULL << 22) - 1;
-constexpr int64 ROOT_KEY = 2147483647;
+constexpr unsigned STORE_SHIFT = 48;
+constexpr unsigned BLOCK_SHIFT = 16;
 const char* const names[] = {nullptr, "x1", "xd", "dense"};
 const unsigned widths[] = {0, 16, 192, 128};
 
-int kind(int64 ref) { return int((uint64(ref) >> 30) & 3); }
-int64 key(int64 ref) { return ref >> 32; }
+int kind(int64 ref) { return int(uint64(ref) >> STORE_SHIFT); }
 ItemPointerData position(int64 ref)
 {
-    if (ref <= 0 || !kind(ref) || !key(ref) || !(ref & 255))
+    if (kind(ref) < X1 || kind(ref) > Dense || !(ref & 0xffff) ||
+        BlockNumber(uint64(ref) >> BLOCK_SHIFT) == InvalidBlockNumber)
         elog(ERROR, "pgadj_p0: invalid reference");
     ItemPointerData tid;
-    ItemPointerSet(&tid, (uint64(ref) >> 8) & BLOCK_MASK, ref & 255);
+    ItemPointerSet(&tid, BlockNumber(uint64(ref) >> BLOCK_SHIFT), ref & 0xffff);
     return tid;
 }
 
@@ -71,9 +71,7 @@ struct Reader {
             elog(ERROR, "pgadj_p0: unexpected payload (size %u, header %u)",
                  tuple.disk_tuple_size, off);
         // Ustore data is not necessarily aligned.
-        int64 owner, value;
-        memcpy(&owner, data + off, sizeof(owner));
-        if (owner != key(ref)) elog(ERROR, "pgadj_p0: stale reference");
+        int64 value;
         memcpy(&value, data + off + index * sizeof(value), sizeof(value));
         return value;
     }
@@ -83,13 +81,12 @@ struct Reader {
 extern "C" Datum p0_ref(PG_FUNCTION_ARGS)
 {
     int k = PG_GETARG_INT32(0);
-    int64 id = PG_GETARG_INT64(1);
-    auto t = reinterpret_cast<ItemPointer>(PG_GETARG_POINTER(2));
-    if (k < X1 || k > Dense || id <= 0 || id > ROOT_KEY || !ItemPointerIsValid(t) ||
-        ItemPointerGetBlockNumber(t) > BLOCK_MASK || ItemPointerGetOffsetNumber(t) > 255)
-        elog(ERROR, "pgadj_p0: address exceeds P0 limits");
-    PG_RETURN_INT64((id << 32) | (int64(k) << 30) |
-                   (int64(ItemPointerGetBlockNumber(t)) << 8) | ItemPointerGetOffsetNumber(t));
+    auto t = reinterpret_cast<ItemPointer>(PG_GETARG_POINTER(1));
+    if (k < X1 || k > Dense || !ItemPointerIsValid(t) ||
+        ItemPointerGetBlockNumber(t) == InvalidBlockNumber)
+        elog(ERROR, "pgadj_p0: invalid physical address");
+    PG_RETURN_INT64((int64(k) << STORE_SHIFT) |
+                   (int64(ItemPointerGetBlockNumber(t)) << BLOCK_SHIFT) | ItemPointerGetOffsetNumber(t));
 }
 
 extern "C" Datum p0_tid(PG_FUNCTION_ARGS)
@@ -122,17 +119,18 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
             ref = reader.word(ref, X1, 6);
         } else if (route == 0) {
             int64 xd = reader.word(ref, X1, 4);
-            if (key(xd) != key(ref)) elog(ERROR, "pgadj_p0: wrong XD owner");
+            if (!xd) { reader.close(); PG_RETURN_NULL(); }
             ref = reader.word(xd, XD, 2);
         } else {
             int64 root = reader.word(ref, X1, 5);
-            if (key(ref) != 1 || key(root) != ROOT_KEY) elog(ERROR, "pgadj_p0: wrong dense owner");
+            if (!root) { reader.close(); PG_RETURN_NULL(); }
             int64 leaf = reader.word(root, Dense, route);
-            if (key(leaf) != route) elog(ERROR, "pgadj_p0: wrong dense shard");
             ref = reader.word(leaf, Dense, 2);
         }
+        if (!ref) { reader.close(); PG_RETURN_NULL(); }
     }
-    int64 vid = reader.word(ref, X1, 0);
+    // Validate visibility even at zero hops. Never derive a vertex key.
+    reader.word(ref, X1, 0);
     reader.close();
-    PG_RETURN_INT64(vid);
+    PG_RETURN_INT64(ref);
 }

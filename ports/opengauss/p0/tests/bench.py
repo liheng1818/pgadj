@@ -25,7 +25,7 @@ def client_lib():
     lib = c.CDLL(str(Path(os.environ['GAUSSHOME']) / 'lib/libpq.so'))
     ptr, string, num = c.c_void_p, c.c_char_p, c.c_int
     for name, restype, args in [
-        ('PQconnectdb', ptr, [string]), ('PQstatus', num, [ptr]),
+        ('PQconnectdbParams', ptr, [c.POINTER(string), c.POINTER(string), num]), ('PQstatus', num, [ptr]),
         ('PQerrorMessage', string, [ptr]), ('PQexec', ptr, [ptr, string]),
         ('PQresultStatus', num, [ptr]), ('PQntuples', num, [ptr]),
         ('PQnfields', num, [ptr]), ('PQgetvalue', string, [ptr, num, num]),
@@ -39,7 +39,12 @@ def client_lib():
 class DB:
     def __init__(self, app='pgadj_p0_monitor'):
         self.lib = client_lib()
-        self.conn = self.lib.PQconnectdb(b'connect_timeout=10')
+        # Some openGauss clients do not read PGPASSWORD automatically.
+        params = {b'connect_timeout': b'10'}
+        if os.getenv('PGPASSWORD'):
+            params[b'password'] = os.environ['PGPASSWORD'].encode()
+        strings = c.c_char_p * (len(params) + 1)
+        self.conn = self.lib.PQconnectdbParams(strings(*params), strings(*params.values()), 0)
         require(self.conn, 'libpq could not allocate connection')
         if self.lib.PQstatus(self.conn) != 0:
             error = self.error()
@@ -89,34 +94,35 @@ def check_snapshots(writer, refs):
             walk = f'SELECT pgadj_p0.walk({x[0]},1,{route})'
             change = f'SELECT pgadj_p0.replace_arc({r},{x[2]},17)'
             reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
-            require(reader.one(walk) == '2', 'bad seed')
+            require(reader.one(walk) == str(x[1]), 'bad seed')
             writer.query('BEGIN')
             writer.one(change)
-            require(writer.one(walk) == '3', 'own write missing')
-            require(reader.one(walk) == '2', 'dirty adjacency')
+            require(writer.one(walk) == str(x[2]), 'own write missing')
+            require(reader.one(walk) == str(x[1]), 'dirty adjacency')
             writer.query('ROLLBACK')
-            require(writer.one(walk) == '2', 'rollback failed')
+            require(writer.one(walk) == str(x[1]), 'rollback failed')
             writer.one(change)
-            require(reader.one(walk) == '2', 'repeatable-read snapshot changed')
+            require(reader.one(walk) == str(x[1]), 'repeatable-read snapshot changed')
             reader.query('COMMIT')
-            require(reader.one(walk) == '3', 'new snapshot failed')
+            require(reader.one(walk) == str(x[2]), 'new snapshot failed')
             writer.one(f'SELECT pgadj_p0.replace_arc({r},{x[1]},18)')
-            require(reader.one(walk) == '2', 'restore failed')
+            require(reader.one(walk) == str(x[1]), 'restore failed')
 
 
 def state(db, case):
     field = 'w191' if case == 'xd_far' else 'eid'
     if case == 'xd_far':
         case = 'xd'
-    kind, table, col = {'x1': (1, 'x1', 'vid'), 'xd': (2, 'xd', 'id'),
-                        'hot1': (3, 'dense', 'id'), 'hot32': (3, 'dense', 'id')}[case]
-    rows = db.query(f'SELECT pgadj_p0.ref({kind},{col},ctid),writes,peer,{field} '
-                    f'FROM pgadj_p0.{table} WHERE {col}<2147483647 ORDER BY {col}')
+    kind, table = {'x1': (1, 'x1'), 'xd': (2, 'xd'),
+                   'hot1': (3, 'dense'), 'hot32': (3, 'dense')}[case]
+    where = 'shard>0' if kind == 3 else 'flags=1'
+    rows = db.query(f'SELECT pgadj_p0.ref({kind},ctid),writes,peer,{field} '
+                    f'FROM pgadj_p0.{table} WHERE {where}')
     return {int(r): (int(w), int(peer), int(eid)) for r, w, peer, eid in rows}
 
 
 def references(db, n):
-    rows = db.query('SELECT x1ref,pgadj_p0.word(x1ref,4) FROM pgadj_p0.vertex ORDER BY vid')
+    rows = db.query('SELECT x1ref,pgadj_p0.word(x1ref,4) FROM pgadj_p0.person ORDER BY kid')
     require(len(rows) == n, 'unexpected node count')
     x, xd = zip(*[(int(a), int(b)) for a, b in rows])
     leaves = tuple(int(r[0]) for r in db.query(
@@ -124,7 +130,8 @@ def references(db, n):
     require(len(set(leaves)) == 32, 'dense directory aliases')
     refs = {'x1': x, 'xd': xd, 'hot32': leaves, 'hot1': leaves[:1]}
     for case in ['x1', 'xd', 'hot32']:
-        require(tuple(state(db, case)) == refs[case], case + ' row identity mismatch')
+        require(len(set(refs[case])) == len(refs[case]) and set(state(db, case)) == set(refs[case]),
+                case + ' row identity mismatch')
     return refs
 
 
@@ -163,7 +170,7 @@ def worker(ch, wid, refs):
                     elapsed = round((CLOCK() - t) * 1e6)
                     hist[elapsed] += 1
                     if read:
-                        require(result == (i+8) % n + 1, 'wrong 8-hop result')
+                        require(result == vertices[(i+8) % n], 'wrong 8-hop result')
                     else:
                         count, last, _, _ = totals.get(r, (0, 0, 0, 0))
                         require(result > last, 'non-increasing row counter')
@@ -285,7 +292,7 @@ def main():
             print(line, file=output, flush=True)
         version = db.one('SELECT version()')
         require('opengauss' in version.lower() and '7.0.0' in version, version)
-        require(db.one('SELECT count(*) FROM pgadj_p0.vertex') == '0', 'use a fresh P0 database')
+        require(db.one('SELECT count(*) FROM pgadj_p0.person') == '0', 'use a fresh P0 database')
         db.query(WAIT_SQL)
         undo(db)
         lsn(db)
@@ -294,7 +301,7 @@ def main():
         refs = references(db, args.nodes)
         check_snapshots(db, refs)
         record(dict(version=version, nodes=args.nodes, snapshot_check=True,
-                    dense_leaf_pages=len({(r >> 8) & 0x3fffff for r in refs['hot32']})))
+                    dense_leaf_pages=len({(r >> 16) & 0xffffffff for r in refs['hot32']})))
         try:
             for wid in range(max(levels)):
                 master, child = ctx.Pipe()

@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Destructive only to its own fixtures. Requires an empty, private P0 database."""
+import argparse
+import json
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
+from bench import DB, require
+
+
+def call(db, expr):
+    return db.one('SELECT pgadj_p0.' + expr)
+
+
+def expect_error(db, expr, reason):
+    try:
+        call(db, expr)
+    except RuntimeError as exc:
+        require(reason in str(exc), str(exc))
+    else:
+        raise RuntimeError('expected rejection of ' + expr)
+
+
+def graph(db):
+    """Independently match every physical slot against the business tables."""
+    people = {int(k): int(r) for k, r in db.query('SELECT kid,x1ref FROM pgadj_p0.person')}
+    live = set(people.values())
+    require(len(live) == len(people), 'aliased X1 in person')
+    edges = Counter()
+    for e, s, d in db.query('SELECT eid,src,dst FROM pgadj_p0.edge'):
+        s, d, e = int(s), int(d), int(e)
+        require(s in live and d in live and e > 0, 'dangling endpoint')
+        edges[s, d, e] += 1
+        if d != s:
+            edges[d, s, -e] += 1
+    actual = Counter()
+    seen = set()
+    rows = db.query('SELECT pgadj_p0.ref(1,ctid),peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
+                    'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0) FROM pgadj_p0.x1')
+    for row in rows:
+        r, *pairs, first = map(int, row)
+        require(r in live and first == pairs[0], 'X1 unreachable or wrong first hop')
+        seen.add(r)
+        empty = False
+        for peer, eid in zip(pairs[::2], pairs[1::2]):
+            if not peer and not eid:
+                empty = True
+            else:
+                require(not empty and peer in live and eid, 'broken or noncompact arc')
+                actual[r, peer, eid] += 1
+    require(seen == live and edges == actual, 'missing or unexpected directional arc')
+    return people, actual
+
+
+def check_edits(db):
+    db.query('BEGIN')
+    try:
+        for i in range(1, 9):
+            call(db, f"create_person({i},'v')")
+        for eid, (s, d) in enumerate([(1, 2), (2, 1), (1, 2), (1, 1), (3, 1)], 1):
+            require(call(db, f'add_edge({s},{d},{eid})') == 't', 'insert failed')
+        require(sum(graph(db)[1].values()) == 9, 'bad self loop or parallel edges')
+        db.query('SAVEPOINT full_row')
+        expect_error(db, 'add_edge(4,1,99)', 'inline capacity exceeded')
+        db.query('ROLLBACK TO SAVEPOINT full_row')
+        require(sum(graph(db)[1].values()) == 9, 'overflow left a half edge')
+        require(call(db, 'delete_person(2,true)') == 't', 'detach failed')
+        require(sum(graph(db)[1].values()) == 3, 'bad compacted adjacency')
+    finally:
+        db.query('ROLLBACK')
+    require(graph(db) == ({}, Counter()), 'rollback changed graph')
+
+
+def old_writer(reader, writer):
+    # A transaction with an obsolete snapshot must not resurrect a relationship.
+    for k in (90, 91):
+        call(writer, f"create_person({k},'old')")
+    reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+    try:
+        require(len(graph(reader)[0]) == 2, 'old snapshot setup')
+        call(writer, 'delete_person(91)')
+        try:
+            result = call(reader, 'add_edge(90,91,81)')
+        except RuntimeError as exc:
+            require(any(t in str(exc).lower() for t in
+                        ('serialize', 'concurrent', 'no rows', 'missing or immutable')), str(exc))
+        else:
+            require(result == 'f', 'stale writer accepted a deleted endpoint')
+    finally:
+        reader.query('ROLLBACK')
+    require(graph(writer)[1] == Counter(), 'stale edge became visible')
+    call(writer, 'delete_person(90)')
+
+
+def contention(holder, waiter, observer, rounds):
+    """Wait for a genuine lock wait in the server before resolving its blocker."""
+    pid = int(waiter.one('SELECT pg_backend_pid()'))
+    lock_sql = ("SELECT count(*) FROM pg_locks WHERE locktype='advisory' "
+                f"AND NOT granted AND pid={pid}")
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        for n in range(rounds):
+            src, dst = 2*n+1, 2*n+2
+            for kid in (src, dst):
+                call(holder, f"create_person({kid},'race')")
+            victim = src if n % 2 else dst
+            add = f'add_edge({src},{dst},{n+1})'
+            delete = f'delete_person({victim},true)'
+            first, second = (delete, add) if (n//2) % 2 == 0 else (add, delete)
+            rollback = (n//4) % 2 == 1
+            holder.query('BEGIN')
+            try:
+                require(call(holder, first) == 't', 'first mutation failed')
+                future = worker.submit(call, waiter, second)
+                until = time.monotonic() + 5
+                while observer.one(lock_sql) == '0':
+                    if future.done():
+                        raise RuntimeError(f'no wait for {second}: {future.result()}')
+                    require(time.monotonic() < until, 'advisory wait not observed')
+                    time.sleep(.01)
+                holder.query('ROLLBACK' if rollback else 'COMMIT')
+            except Exception:
+                holder.query('ROLLBACK')
+                raise
+            expected = 'f' if first == delete and not rollback else 't'
+            require(future.result(timeout=10) == expected, 'incorrect result after wait')
+            people, arcs = graph(observer)
+            survives = first == delete and rollback
+            require((victim in people) == survives and len(arcs) == (2 if survives else 0),
+                    'bad state after concurrent deletion')
+            for kid in (src, dst):
+                call(holder, f'delete_person({kid},true)')
+            require(graph(observer) == ({}, Counter()), 'race cleanup failed')
+    return rounds
+
+
+def create_batch(db, start, n):
+    count = db.one("SELECT count(pgadj_p0.create_person(i,'test-'||i)) "
+                   f"FROM generate_series({start},{start+n-1}) i")
+    require(int(count) == n, 'incomplete create batch')
+
+
+def reuse(writer, reader, timeout):
+    create_batch(writer, 1, 680)
+    # Each deleted X1 had an incoming or outgoing edge to a retained node.
+    writer.one('SELECT count(pgadj_p0.add_edge(i, i-150, i)) FROM generate_series(151,300) i')
+    writer.one('SELECT count(pgadj_p0.add_edge(i-300, i, i)) FROM generate_series(301,450) i')
+    expect_error(writer, 'delete_person(151)', 'person still has relationships')
+    reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+    before = graph(reader)
+    require(len(before[0]) == 680 and len(before[1]) == 600, 'bad seed')
+    retired = {r: k for k, r in before[0].items() if 151 <= k <= 450}
+    require(len(retired) == 300, 'bad retirement set')
+    pages = {r >> 16 for r in retired}
+    writer.query('BEGIN')
+    call(writer, 'delete_person(151,true)')
+    require(graph(reader) == before, 'dirty delete')
+    writer.query('ROLLBACK')
+    require(graph(writer) == before, 'detach rollback')
+    writer.one('SELECT count(pgadj_p0.delete_person(i,true)) FROM generate_series(151,450) i')
+    now, arcs = graph(writer)
+    require(len(now) == 380 and not arcs, 'detach leaked edges')
+    writer.query('VACUUM pgadj_p0.x1')
+    create_batch(writer, 1001, 140)
+    require(graph(reader) == before, 'old snapshot lost vertices or adjacency')
+    now, arcs = graph(writer)
+    require(not arcs and retired.keys().isdisjoint(now.values()), 'premature reuse')
+    same_pages = sum(k >= 1001 and r >> 16 in pages for k, r in now.items())
+    reader.query('COMMIT')
+    require(graph(reader) == (now, arcs), 'new snapshot differs')
+
+    # Ustore decides when to prune and where to insert. A matching page alone
+    # is not evidence. Require a new business key at the exact old RowPtr.
+    until = time.monotonic() + timeout
+    attempt = 0
+    while time.monotonic() < until:
+        # A recent delete can release payload bytes while retaining its
+        # RowPtr. Cycle a bounded batch to put pressure on those same pages.
+        # Only remove rows created by this test, never unrelated keys.
+        if attempt:
+            start = 1200+(attempt-1)*480
+            writer.one('SELECT count(pgadj_p0.delete_person(i,true)) '
+                       f'FROM generate_series({start},{start+479}) i')
+        time.sleep(.4)
+        writer.query('VACUUM pgadj_p0.x1')
+        create_batch(writer, 1200+attempt*480, 480)
+        attempt += 1
+        now, arcs = graph(reader)
+        require(not arcs and len(now) == 1000, 'stale adjacency or unexpected row count')
+        matches = [(r, k) for k, r in now.items() if r in retired]
+        if matches:
+            r, fresh = matches[0]
+            former = retired[r]
+            require(fresh >= 1200 and call(writer, f'add_edge(1,{former},991)') == 'f',
+                    'deleted key attached to replacement')
+            require(call(writer, f'delete_person({former},true)') == 'f', 'stale deletion')
+            require(call(writer, f'add_edge(1,{fresh},992)') == 't', 'new occupant not writable')
+            after, arcs = graph(reader)
+            require(after == now and arcs == Counter({(now[1], r, 992): 1, (r, now[1], -992): 1}),
+                    'replacement edge mismatch')
+            return dict(retired=len(retired), reused_while_reading=0, reused=len(matches),
+                        same_page_inserts_while_reading=same_pages,
+                        old_key=former, new_key=fresh, ctid=call(reader, f'pos({r})'),
+                        batches=attempt)
+    raise RuntimeError('no exact X1 reuse observed within timeout; check undo horizon and FSM')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--rounds', type=int, default=16)
+    parser.add_argument('--timeout', type=int, default=60)
+    args = parser.parse_args()
+    require(args.rounds >= 8 and args.timeout >= 1, 'expected >=8 rounds and a positive timeout')
+    with DB() as w, DB() as r, DB() as monitor:
+        version = w.one('SELECT version()')
+        require('opengauss' in version.lower() and '7.0.0' in version, version)
+        require(len({db.one('SELECT pg_backend_pid()') for db in (w, r, monitor)}) == 3,
+                'need three separate sessions')
+        for table in ('person', 'edge', 'x1', 'xd', 'dense'):
+            require(w.one(f'SELECT count(*) FROM pgadj_p0.{table}') == '0', 'use an empty test DB')
+        check_edits(w)
+        old_writer(r, w)
+        races = contention(w, r, monitor, args.rounds)
+        print(json.dumps(dict(blocked_races=races, result='PASS')), flush=True)
+        print(json.dumps(dict(**reuse(w, r, args.timeout), result='PASS')), flush=True)
+
+
+if __name__ == '__main__':
+    main()
