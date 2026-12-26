@@ -1,5 +1,5 @@
-/* Shared single-class slot pages. Normal builds own a new, unpublished
- * relation. Test-only concurrent allocator clients take the meta page lock. */
+/* Shared single-class slot pages. Live RXD writers claim individual slots
+ * under the data buffer lock. Only extending the pool requires page 0. */
 #include "rxd.h"
 #include "access/generic_xlog.h"
 #include "storage/lmgr.h"
@@ -112,8 +112,9 @@ pgadj_pool_size(Relation r,GraphHeader *expected)
     return n;
 }
 
-BlockNumber
-pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
+static BlockNumber
+append_page(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value,
+            const char *first,unsigned used)
 {
     GraphHeader h=pool->meta;
     Buffer b;
@@ -141,6 +142,13 @@ pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
         PageInit(p,BLCKSZ,0);
         ((PageHeader)p)->pd_lower=BLCKSZ;
         memcpy(header(p),&h,sizeof(h));
+        /* Publish the first RXD slot and the new length in one record.
+         * Once the page is visible, another allocator can fill it. */
+        if(first){
+            Assert(kind==RXD_PAGE && value==1 && used<=count);
+            memcpy(CELL(p,count,0),first,used);
+            s16(CELL(p,count,0)+8,1);
+        }
         p=GenericXLogRegisterBuffer(wal,b,0);
         header(p)->count=h.block;
         GenericXLogFinish(wal);
@@ -158,6 +166,12 @@ pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
     return h.block;
+}
+
+BlockNumber
+pool_add(Pool *pool,int kind,unsigned count,unsigned owner,uint64 value)
+{
+    return append_page(pool,kind,count,owner,value,NULL,0);
 }
 
 static bool
@@ -195,9 +209,8 @@ place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,
 
 #include "reuse.inc"
 
-/* Live writers serialize only reservations within a single physical pool.
- * A competing writer may have extended it since the owner scan began.
- * Private bulk builds already own the relation. */
+/* Dense also reserves consecutive ranges. RXD takes this lock only after
+ * exhausting its known pages. Private builds already own the relation. */
 void
 pool_reserve_begin(Pool *pool)
 {
@@ -213,7 +226,7 @@ pool_reserve_end(Pool *pool)
 }
 
 static GraphRef
-write_reserved(Pool *pool,const char *bytes,unsigned used)
+write_slot(Pool *pool,const char *bytes,unsigned used)
 {
     unsigned width=pool_width(used),k;
     GraphRef ref;
@@ -231,12 +244,28 @@ write_reserved(Pool *pool,const char *bytes,unsigned used)
     blk=pool->hints[k];
     if(pool->live && !blk) blk=pool->meta.count>12?pool->meta.count-11:1;
     else if(!pool->live && (!blk || pool->r->rd_createSubid==InvalidSubTransactionId)) blk=1;
-    for(;blk<=pool->meta.count;blk++){
-        CHECK_FOR_INTERRUPTS();
-        if(place(pool,blk,width,bytes,used,&ref)){
-            pool->hints[k]=blk;
-            return ref;
+    for(;;){
+        for(;blk<=pool->meta.count;blk++){
+            CHECK_FOR_INTERRUPTS();
+            if(place(pool,blk,width,bytes,used,&ref)){
+                pool->hints[k]=blk;
+                return ref;
+            }
         }
+        if(!pool->live || pool->meta.role!=RXD) break;
+
+        /* No data buffer locks are held here. Recheck after waiting for
+         * an extender, then probe any newly published pages outside the
+         * heavyweight lock before trying to extend again. */
+        pool_reserve_begin(pool);
+        if(blk<=pool->meta.count){
+            pool_reserve_end(pool);
+            continue;
+        }
+        blk=append_page(pool,RXD_PAGE,width,NSLOTS(width),1,bytes,used);
+        pool_reserve_end(pool);
+        pool->hints[k]=blk;
+        return (GraphRef){blk,0,1};
     }
     blk=pool_add(pool,pool->meta.role==RXD ? RXD_PAGE : DDIR_PAGE,width,NSLOTS(width),0);
     if(!place(pool,blk,width,bytes,used,&ref)) GUARD_ERROR("new slot page was full");
@@ -248,8 +277,9 @@ GraphRef
 pool_write(Pool *pool,const char *bytes,unsigned used)
 {
     GraphRef ref;
+    if(pool->meta.role==RXD) return write_slot(pool,bytes,used);
     pool_reserve_begin(pool);
-    ref=write_reserved(pool,bytes,used);
+    ref=write_slot(pool,bytes,used);
     pool_reserve_end(pool);
     return ref;
 }

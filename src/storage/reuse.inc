@@ -43,6 +43,8 @@ take_aux(Pool *p,int kind,unsigned width,unsigned *cell)
         GUARD_ERROR("auxiliary claim");
     if(!SPI_processed) return 0;
     block=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&nil));
+    if(!nil && p->meta.role==RXD && block>p->meta.count)
+        p->meta.count=pgadj_pool_size(p->r,&p->meta);
     if(nil || block<1 || block>p->meta.count) GUARD_ERROR("bad auxiliary block");
     slot=DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&nil));
     if(nil || (slot && !cell)) GUARD_ERROR("bad auxiliary position");

@@ -517,8 +517,8 @@ k_finish(KWrite *w)
         }
     }
     if(w->target==w->e){
-        /* Endpoint locks protect publication. RXD and Dense acquire
-         * separate pool locks lazily, only for actual reservations. */
+        /* Endpoint locks protect publication. RXD serializes extension
+         * only, while Dense also reserves consecutive block ranges. */
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
         k.xd.live=k.ds.live=true;
