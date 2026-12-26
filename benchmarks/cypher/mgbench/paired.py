@@ -119,6 +119,8 @@ def paired_execute(context, queries, workers):
     args = SimpleNamespace(num_workers=workers, validation=False, time_dependent_execution=0,
                            paired=True, vendor="paired-"+context.vendor_name, host=context.client_bolt_address,
                            port=int(cfg["port"]), warmup=queries[:warm], max_retries=4)
+    if context.vendor_name == "pgadj" and cfg.get("engine") == "opengauss":
+        args.vendor = "paired-opengauss"
     results, spans = execute_workload(batch,args)
     done = [len(x['durations']) for x in results]
     if not all(done) or sum(done) != len(batch):

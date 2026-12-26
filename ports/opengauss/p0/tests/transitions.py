@@ -9,7 +9,7 @@ def layout(db, key=1):
     row, = db.query('SELECT x1ref,xdref,(pgadj_p0.frame(x1ref))[3],'
                     '(pgadj_p0.frame(x1ref))[4] FROM pgadj_p0.person p '
                     'JOIN pgadj_p0.x1 x ON pgadj_p0.pos(p.x1ref)=x.ctid '
-                    f'WHERE kid={key}')
+                    f'WHERE p.kid={key}')
     return tuple(map(int, row))
 
 

@@ -24,6 +24,25 @@ SELECT * FROM pgadj.cypher('lb',
 - 仅对专用库管理员开放。加载进程内扩展需要与目标实例匹配的 openGauss 7.0.0 SDK。另需 **PostgreSQL 18 服务端头文件**，设置 PG18_INCLUDEDIR 或确保 pg_config 对应 18 版。仅用于语法树的独立 C 编译单元，不需要 PostgreSQL 运行实例或链接 PostgreSQL 库。Lite 的 SPI 与返回集合 ABI 位于 spi7.h 和 og7.h。
 - 在新安装的空库运行 `python3 tests/cypher.py`，验证 8 个会话竞争同一个 MERGE、旧快照、错误回滚、过滤、排序、计数与删除。该脚本保留部分数据。
 
+## P3-6 · mgbench GraphCRUD 端到端校验
+
+环境沿用下方部署说明。构建 mgbench 前先安装 [Python 依赖](../../../benchmarks/cypher/mgbench/requirements.txt)，准备与 [UPSTREAM](../../../benchmarks/cypher/mgbench/UPSTREAM) 对应的 Memgraph tests/mgbench 目录。使用新的构建目录，旧的 Python 驱动没有 openGauss 分支。这里的命令在 ports/opengauss/p0 下执行。
+
+```bash
+export MGBENCH="$PWD/../../../build/mgbench-og"
+mkdir -p "$(dirname "$MGBENCH")"
+bash ../../../benchmarks/cypher/mgbench/build.sh /path/to/memgraph/tests/mgbench "$MGBENCH"
+# 或用 build.sh --fetch "$MGBENCH" 从上游取固定版本
+# 在已安装 P3 的独立空图上运行，PGHOST / PGPORT / PGUSER / PGDATABASE 指向该实例
+python3 tests/graphcrud.py --vertices 320 --edges 3200 --distribution uniform \
+    --threads 1,4 --warmup 4 --count 16
+```
+
+- 由仓库的 mgbench GraphCrud 工作负载和 Python 多进程客户端实际运行 12 个 CRUD 查询、hot 和 mix。沿用 GraphCRUD 的参数生成、屏障、重试和逐请求结果检查。单端验证不需要运行 PostgreSQL 或 Neo4j。测试不包括另一个图模型上的 Demo。
+- 使用目标 openGauss 的 libpq，PQexecParams 将 Cypher 原文和 JSON 参数分别传给 pgadj.cypher。初始导入也使用 NC、EC 原始语句。时间窗口之外使用独立的存储解码器和 mgbench 的预期变更模型全量核对顶点、属性、边、双向邻接与物理引用。
+- 四种分布为 uniform、supernode、powerlaw、zipfian。每次使用新库。运行器创建独立的 og-graphcrud- 结果目录，保存 plan.json、driver.log、raw/ 下逐窗口 JSON 及核对成功后的 summary.json。原始 JSON 以 pgadj 为 vendor，摘要标识 openGauss。正式计数不包含导入和预热，预热写入计入最终图。
+- 这是小规模正确性运行器。串行 Cypher 导入和全量校验不适用于直接装载大图。扩大并发时需同时增加 warmup 和 count 到至少最大并发数，并留足独立写键和数据库连接数。额外的存储读接口用于时间窗口以外的核对。
+
 ## 四项能力
 
 | 项目 | 实现 | 验证 |

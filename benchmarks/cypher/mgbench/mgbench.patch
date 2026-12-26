@@ -175,17 +175,20 @@
          self._db = FalkorDB(host=host, port=port)
          self._graph = self._db.select_graph(FalkorDBClient.GRAPH_NAME)
 
-@@ -90,6 +91,9 @@
+@@ -90,6 +91,12 @@
          return Neo4jClient
      if vendor == "falkordb":
          return FalkorDBClient
++    if vendor == "paired-opengauss":
++        from og_client import OpenGaussClient
++        return OpenGaussClient
 +    if vendor in ("paired-pgadj", "paired-neo4j"):
 +        from paired import PgAdjClient, NeoClient
 +        return PgAdjClient if vendor == "paired-pgadj" else NeoClient
      if vendor == "postgresql":
          return PostgreSQLClient
      raise Exception(f"Unknown vendor {vendor} when running benchmarks with a Python client!")
-@@ -126,7 +130,8 @@
+@@ -126,7 +133,8 @@
 
 
  def execute_queries_task(
@@ -195,7 +198,7 @@
  ):
      # The method uses same set of arguments so it can be called with multiple workers with the same pattern
      # For this reason, in this function we will not use the following argumetns:
-@@ -142,26 +147,35 @@
+@@ -142,26 +150,35 @@
          "durations": [],
      }
 
@@ -246,7 +249,7 @@
 
          query_duration = query_time_end - query_time_start
          aggregate["durations"].append(query_duration)
-@@ -213,9 +222,12 @@
+@@ -213,9 +225,12 @@
      num_workers = args.num_workers
      validation = args.validation
      time_limit = args.time_dependent_execution
@@ -262,7 +265,7 @@
      durations = Array("d", [0.0] * num_workers)
 
      lock = Lock()
-@@ -228,6 +245,14 @@
+@@ -228,6 +248,14 @@
      elif time_limit > 0:
          task = execute_time_dependent_task
 
@@ -277,7 +280,7 @@
      processes = []
      for worker_id in range(num_workers):
          process = Process(
-@@ -244,6 +263,7 @@
+@@ -244,6 +266,7 @@
                  durations,
                  args.max_retries,
                  time_limit,
@@ -285,7 +288,7 @@
              ),
          )
          process.start()
-@@ -252,6 +272,10 @@
+@@ -252,6 +275,10 @@
      for process in processes:
          process.join()
 

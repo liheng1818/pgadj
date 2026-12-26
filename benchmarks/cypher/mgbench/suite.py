@@ -15,7 +15,7 @@ from fixture import prepare
 from plan import Plan, path_for, entry
 
 
-def measure(row, vendor, plan):
+def measure(row, vendor, plan, *, engine=None):
     build = Path(os.environ["MGBENCH"])
     port = os.environ["PGPORT" if vendor == 'pgadj' else "NEO_PORT"]
     op = row["op"]
@@ -34,6 +34,10 @@ def measure(row, vendor, plan):
             "--num-workers-for-benchmark",str(row['workers']),"--export-results",str(dest),
             "--no-load-query-counts","--no-save-query-counts","--cache-directory",".cache",*extra,
             "--vendor-specific","preloaded=1",f"plan={plan.fingerprint()}",f"port={port}",f"slot={row['slot']}",f"count={n}",f"warm={row['warm']}"]
+    if engine is not None:
+        if vendor != "pgadj" or engine != "opengauss":
+            raise ValueError("Invalid pgadj engine")
+        argv.append("engine=opengauss")
     saved = sys.argv
     try:
         sys.argv = argv

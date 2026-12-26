@@ -1,5 +1,7 @@
 # 用 mgbench 对比 pgadj 和 Neo4j
 
+openGauss 7.0.0 的单库端到端校验见 [P3 GraphCRUD](../../../ports/opengauss/p0/README.md#p3-6--mgbench-graphcrud-端到端校验)。该入口使用相同的 GraphCrud 工作负载、原始 Cypher、参数生成器和结果校验，使用 openGauss libpq 连接独立测试库。
+
 本目录给 [Memgraph mgbench](https://github.com/memgraph/memgraph/tree/d7762c23bccc7445a37620373b706a6672580bf0/tests/mgbench) 的 Python 客户端增加 pgadj 适配。使用上游的 `benchmark.py`、工作负载发现、查询生成、固定批次多进程执行、Realistic 调度及延迟统计。pgadj 通过 psycopg2 预备语句调用 `pgadj.cypher()`，Neo4j 使用 Python 驱动的 Bolt 会话。
 
 [上游 16 套负载与 168 个模板](UPSTREAM.md) 已接入双库入口，支持按路径选场景、分批导入、混合与定时测试、结果和最终图校验、资源采样、原版报告导出。用 `bash "$D/run.sh" --catalog` 查看目录，或用 `bash "$D/run.sh" "$WORK/check" upstream '*' --threads 1,4 --count 4` 运行默认小样本。真实数据、查询改写和依赖说明见上游指南。原生工具使用独立的 `--native` 入口。
