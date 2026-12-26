@@ -66,6 +66,40 @@ BEGIN
 END;
 $pack$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- Merge a depleted child with one adjacent sibling. All children below
+-- this stable shard are covered by the same exclusive shard lock.
+CREATE FUNCTION pgadj_p0.merge_children(x bigint, typ integer, slot_no integer,
+                                        items bigint[], changed integer)
+RETURNS bigint[] AS $merge$
+DECLARE
+    n integer := coalesce(array_length(items,1),0);
+    a bigint[];
+    b bigint[];
+    width_n integer;
+    combined bigint[];
+    entry bigint[];
+    pos_n integer;
+BEGIN
+    IF n<6 THEN RETURN items; END IF;
+    FOR j IN 0..1 LOOP
+        pos_n := changed-3*j;
+        IF pos_n<1 OR pos_n+5>n THEN CONTINUE; END IF;
+        a := pgadj_p0.dense_record(items[pos_n+2],x);
+        b := pgadj_p0.dense_record(items[pos_n+5],x);
+        IF a[1]<>b[1] OR a[1] NOT IN (-6,-7) OR a[3]<>typ OR b[3]<>typ OR
+           a[5]<>slot_no OR b[5]<>slot_no THEN RAISE EXCEPTION 'invalid siblings'; END IF;
+        width_n := CASE WHEN a[1]=-6 THEN 2 ELSE 3 END;
+        IF width_n*(a[4]+b[4])>80 THEN CONTINUE; END IF;
+        combined := pgadj_p0.subwords(a,9,8+width_n*a[4]::integer)
+                 || pgadj_p0.subwords(b,9,8+width_n*b[4]::integer);
+        entry := pgadj_p0.tree_page(x,typ,slot_no,a[1]::integer,combined,items[pos_n+2]);
+        PERFORM pgadj_p0.drop_blocks(x,ARRAY[items[pos_n+5]]);
+        RETURN pgadj_p0.subwords(items,1,pos_n-1) || entry || pgadj_p0.subwords(items,pos_n+6,n);
+    END LOOP;
+    RETURN items;
+END;
+$merge$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- Descend a single path. Each step returns zero, one or two high-key
 -- triples. Unchanged separators do not force a parent write.
 CREATE FUNCTION pgadj_p0.tree_edit(x bigint, typ integer, slot_no integer, addr bigint,
@@ -105,12 +139,18 @@ BEGIN
     ELSE
         pos_n := least(pos_n,limit_n-2);
         replacement := pgadj_p0.tree_edit(x,typ,slot_no,img[pos_n+2],packed,signed_id,removing,depth_n+1);
-        IF replacement=pgadj_p0.subwords(img,pos_n,pos_n+2) THEN
+        IF NOT removing AND replacement=pgadj_p0.subwords(img,pos_n,pos_n+2) THEN
             RETURN ARRAY[img[limit_n-2],img[limit_n-1],addr];
         END IF;
     END IF;
     items := pgadj_p0.subwords(img,9,pos_n-1) || replacement
              || pgadj_p0.subwords(img,pos_n+skip_n,limit_n);
+    IF tag=-7 AND removing THEN
+        items := pgadj_p0.merge_children(x,typ,slot_no,items,pos_n-8);
+        IF items=pgadj_p0.subwords(img,9,limit_n) THEN
+            RETURN ARRAY[img[limit_n-2],img[limit_n-1],addr];
+        END IF;
+    END IF;
     n := coalesce(array_length(items,1),0);
     IF n=0 THEN
         PERFORM pgadj_p0.drop_blocks(x,ARRAY[addr]);
@@ -212,6 +252,8 @@ RETURNS void AS $mutate$
 DECLARE
     img bigint[] := pgadj_p0.dense_record(dest,x);
     result_words bigint[];
+    root_img bigint[];
+    retired bigint[];
     counter integer;
     delta integer := CASE WHEN removing THEN -1 ELSE 1 END;
 BEGIN
@@ -240,8 +282,26 @@ BEGIN
         ELSIF array_length(result_words,1)=6 THEN
             result_words := pgadj_p0.tree_page(x,typ,img[5]::integer,-7,result_words);
             img[9] := result_words[3];
-        ELSIF array_length(result_words,1)<>3 THEN
+        ELSIF coalesce(array_length(result_words,1),0)<>3 THEN
             RAISE EXCEPTION 'invalid root update';
+        END IF;
+        IF removing AND img[4]>0 THEN
+            LOOP
+                root_img := pgadj_p0.dense_record(img[9],x);
+                EXIT WHEN root_img[1]<>-7 OR root_img[4]<>1;
+                PERFORM pgadj_p0.drop_blocks(x,ARRAY[img[9]]);
+                img[9] := root_img[11];
+            END LOOP;
+            IF img[4]<=40 THEN
+                -- The old head still points at the original root. Walk
+                -- from the replacement instead after collapsing levels.
+                PERFORM pgadj_p0.put_block(img,dest);
+                result_words := pgadj_p0.shard_words(x,dest);
+                retired := pgadj_p0.shard_words(x,dest,true);
+                PERFORM pgadj_p0.make_shard(x,typ,img[5]::integer,result_words,dest);
+                PERFORM pgadj_p0.drop_blocks(x,pgadj_p0.subwords(retired,2,array_length(retired,1)));
+                RETURN;
+            END IF;
         END IF;
     END IF;
     PERFORM pgadj_p0.put_block(img,dest);

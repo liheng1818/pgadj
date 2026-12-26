@@ -62,8 +62,9 @@ struct DenseCursor {
     Reader& reader;
     int64 owner;
     int filter, direction;
-    enum Mode { ARCS, FIRST, REFS, DIRECTORY, PAGES, COUNTS };
+    enum Mode { ARCS, FIRST, REFS, DIRECTORY, PAGES, COUNTS, GROUP_REFS };
     Mode mode;
+    bool refs() const { return mode==REFS || mode==GROUP_REFS; }
     bool foundType = false;
     Datum* values = nullptr;
     int used = 0, allocated = 0;
@@ -170,10 +171,10 @@ struct DenseCursor {
         if (node.type()!=t || node.w[4]!=ordinal ||
             (node.tag()!=LEAF && node.tag()!=INTERNAL))
             elog(ERROR,"pgadj: wrong Dense subtree");
-        if (mode==REFS) append(ref);
+        if (refs()) append(ref);
         for (int i=0;i<node.size() && !done();++i) {
             if (node.tag()==INTERNAL) tree(node.child(i),t,ordinal,depth+1);
-            else if (mode!=REFS) arc(node.a(i),node.b(i));
+            else if (!refs()) arc(node.a(i),node.b(i));
         }
     }
 
@@ -189,12 +190,12 @@ struct DenseCursor {
                 elog(ERROR,"pgadj: invalid Dense count");
         if (head.w[5]+head.w[6]+head.w[7]!=head.size())
             elog(ERROR,"pgadj: inconsistent Dense counts");
-        if (mode==REFS) append(ref);
+        if (refs()) append(ref);
         if (mode==COUNTS) {
             for (int k=0; k<3; ++k) counts[k]+=head.w[5+k];
         } else if (head.tag()==TREE) {
             tree(head.w[DHEAD],head.type(),int(head.w[4]));
-        } else if (mode!=REFS) {
+        } else if (!refs()) {
             for (int i=0;i<head.size() && !done();++i) arc(head.a(i),head.b(i));
         }
     }
@@ -215,6 +216,7 @@ struct DenseCursor {
                 return;
             }
             if (filter>=0 && b.type()!=filter) return;
+            if (mode==GROUP_REFS) append(ref);
             foundType = true;
             // Each physical shard is named by its lowest bucket. Aliases
             // no longer follow a common modulus after a partial split.
@@ -240,7 +242,7 @@ struct DenseCursor {
                 foundType = true;
                 if (mode==DIRECTORY) { append(b.a(i)); append(b.b(i)); }
                 else if (!b.b(i)) visit(b.group(i),depth+1,b.key(i));
-                else if (mode!=REFS) arc(b.a(i),b.b(i));
+                else if (!refs()) arc(b.a(i),b.b(i));
             }
         }
     }

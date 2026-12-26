@@ -236,7 +236,7 @@ extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
     Reader r;
     int64 x[16], owner=PG_GETARG_INT64(0);
     int mode=PG_GETARG_INT32(3);
-    if (mode<DenseCursor::ARCS || mode>DenseCursor::COUNTS)
+    if (mode<DenseCursor::ARCS || mode>DenseCursor::GROUP_REFS)
         elog(ERROR,"pgadj: invalid scan mode");
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
