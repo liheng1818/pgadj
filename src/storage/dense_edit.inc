@@ -43,6 +43,8 @@ retire_leaf(Pool *ds,BlockNumber blk)
         GUARD_ERROR("retirement queue");
     if(!SPI_processed) return 0;
     page=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&null));
+    /* The queue can contain a page appended after our pool was opened. */
+    if(!null && page>ds->meta.count) ds->meta.count=pgadj_pool_size(ds->r,&ds->meta);
     if(null || page<=0 || page==blk || page>ds->meta.count) GUARD_ERROR("bad recycled leaf");
     return page;
 }

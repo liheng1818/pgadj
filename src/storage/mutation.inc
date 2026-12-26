@@ -517,9 +517,8 @@ k_finish(KWrite *w)
         }
     }
     if(w->target==w->e){
-        /* A multi-page allocation needs consecutive block numbers. The
-         * short allocator lock ends before commit and WAL flush. */
-        LockPage(ctx->store,0,ExclusiveLock);
+        /* Endpoint locks protect publication. RXD and Dense acquire
+         * separate pool locks lazily, only for actual reservations. */
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
         k.xd.live=k.ds.live=true;
@@ -543,7 +542,6 @@ k_finish(KWrite *w)
     if(w->target==w->e){
         relation_close(k.xd.r,NoLock);
         relation_close(k.ds.r,NoLock);
-        UnlockPage(ctx->store,0,ExclusiveLock);
     }
     relation_close(ctx->store,NoLock);
 }
@@ -642,12 +640,9 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
             w.capacity=nkeys;
             w.bulk=palloc_array(CoverChange,nkeys);
         }
-    }else if(!vertex && w.mode==1 && !typed && !PG_ARGISNULL(5)){
-        Relation stage=table_open(PG_GETARG_OID(5),AccessShareLock);
-        shared=isTempNamespace(RelationGetNamespace(stage)) &&
-               stage->rd_rel->relkind==RELKIND_RELATION && RelationGetNumberOfBlocks(stage)<=1;
-        table_close(stage,NoLock);
     }
+    /* Staged imports supply explicit IDs. Serialize those with all native
+     * allocators, including single-page staging tables. */
     if(SPI_connect()!=SPI_OK_CONNECT) elog(ERROR,"cannot connect to SPI");
     /* Bound Cypher commands already hold the graph gate. Do not try
      * to upgrade it based on the size of an individual property batch. */
@@ -690,6 +685,20 @@ k_mutate(FunctionCallInfo fcinfo,ArrayType *typed,GDml *binding)
         stage=table_open(PG_GETARG_OID(5),AccessShareLock);
         if(!isTempNamespace(RelationGetNamespace(stage)) || stage->rd_rel->relkind!=RELKIND_RELATION)
             GUARD_ERROR("expected session temporary table");
+        /* Advance the allocator under the exclusive gate. Never move it
+         * backwards, even if the highest row was deleted or rolled back. */
+        {
+            char *seq=psprintf("%s_" INT64_FORMAT,vertex?"vid":"eid",w.gen);
+            char *name=psprintf("pgadj.%s",seq);
+            char *src=quote_qualified_identifier(get_namespace_name(RelationGetNamespace(stage)),
+                                                 RelationGetRelationName(stage));
+            char *sync=psprintf("SELECT setval('%s'::regclass,top,true) "
+                                 "FROM (SELECT max(%s) top FROM ONLY %s) t "
+                                 "WHERE top>coalesce(pg_sequence_last_value('%s'::regclass),0)",
+                                 name,vertex?"vid":"eid",src,name);
+            if(OidIsValid(get_relname_relid(seq,get_namespace_oid("pgadj",false))) &&
+               SPI_execute(sync,false,1)!=SPI_OK_SELECT) GUARD_ERROR("ID sequence advance failed");
+        }
         initStringInfo(&cols);
         for(int j=0;j<RelationGetDescr(heap)->natts;j++){
             Form_pg_attribute a=TupleDescAttr(RelationGetDescr(heap),j);

@@ -94,6 +94,16 @@ static void wlock_rows(Relation r,const char *key,Datum *ids,int n)
        SPI_processed!=(uint64)n) wretry();
 }
 
+static void wpromote(WPlan *p)
+{
+    Oid gt=TEXTOID;
+    bool z;
+    if(SPI_execute_with_args("SELECT pg_catalog.pg_try_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
+                             1,&gt,&p->graph,NULL,false,0)!=SPI_OK_SELECT ||
+       !DatumGetBool(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&z)) || z)
+        wretry();
+}
+
 static WTargets wprelock(WPlan *p,List *steps)
 {
     GQuery *q=p->q;
@@ -111,12 +121,7 @@ static WTargets wprelock(WPlan *p,List *steps)
         o=grun(q,w->read,o);
     }
     if(locks.large){
-        Oid gt=TEXTOID;
-        bool z;
-        if(SPI_execute_with_args("SELECT pg_catalog.pg_try_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
-                                 1,&gt,&p->graph,NULL,false,0)!=SPI_OK_SELECT ||
-           !DatumGetBool(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&z)) || z)
-            wretry();
+        wpromote(p);
     }else{
         wlock_rows(p->v,"vid",locks.vi,locks.nv);
         wlock_rows(p->e,"eid",locks.ei,locks.ne);

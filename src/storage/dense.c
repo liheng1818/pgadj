@@ -21,7 +21,7 @@ part(uint64 n,unsigned pages,unsigned i)
 /* Fill a new, unreachable page. Caller has the fresh relation locked.
  * New sibling links can name the next page before it is initialized. */
 static BlockNumber
-emit(Pool *ds,int kind,uint64 vid,unsigned tag,unsigned count,
+emit_reserved(Pool *ds,int kind,uint64 vid,unsigned tag,unsigned count,
      unsigned level,BlockNumber next,const char *bytes,unsigned len)
 {
     BlockNumber blk;
@@ -60,6 +60,19 @@ emit(Pool *ds,int kind,uint64 vid,unsigned tag,unsigned count,
     memcpy(PAYLOAD(p),bytes,len);
     GenericXLogFinish(wal);
     UnlockReleaseBuffer(b);
+    return blk;
+}
+
+/* Single-page copy-on-write edits release the allocator before
+ * publishing the directory or touching the other endpoint. */
+static BlockNumber
+emit(Pool *ds,int kind,uint64 vid,unsigned tag,unsigned count,
+     unsigned level,BlockNumber next,const char *bytes,unsigned len)
+{
+    BlockNumber blk;
+    pool_reserve_begin(ds);
+    blk=emit_reserved(ds,kind,vid,tag,count,level,next,bytes,len);
+    pool_reserve_end(ds);
     return blk;
 }
 
@@ -107,6 +120,8 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill,bool pack
     char payload[BODY];
     BlockNumber first;
     DenseGroup g={td,0,0,0,n};
+    /* A full tree relies on consecutive blocks at each level. */
+    pool_reserve_begin(ds);
     if(!n || np>MaxBlockNumber-ds->meta.count) GUARD_ERROR("Dense relation capacity exceeded");
     pages=np;
     g.first=first=ds->meta.count+1;
@@ -122,7 +137,7 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill,bool pack
             else adj_pack(payload+j*key,&ds->meta,&a);
             if(stride>key) memcpy(payload+k*key+j*8,&a.prop,8);
         }
-        if(emit(ds,DLEAF_PAGE,vid,td,k,packed ? SHORT_LEAF : 0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
+        if(emit_reserved(ds,DLEAF_PAGE,vid,td,k,packed ? SHORT_LEAF : 0,i+1<pages ? first+i+1 : 0,payload,k*stride)!=first+i)
             GUARD_ERROR("interleaved leaf build");
     }
     while(pages>1){
@@ -133,12 +148,13 @@ dense_build(Pool *ds,uint64 vid,unsigned td,Run *run,uint64 n,int fill,bool pack
             unsigned k=part(pages,parents,i);
             CHECK_FOR_INTERRUPTS();
             for(j=0;j<k;j++) upper(ds,cursor++,vid,td,level,payload+j*(w+8));
-            emit(ds,DINTERNAL_PAGE,vid,td,k,level+1,0,payload,k*(w+8));
+            emit_reserved(ds,DINTERNAL_PAGE,vid,td,k,level+1,0,payload,k*(w+8));
         }
         pages=parents;
         level++;
     }
     g.root=first;
+    pool_reserve_end(ds);
     return g;
 }
 

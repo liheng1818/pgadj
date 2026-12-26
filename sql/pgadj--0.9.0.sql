@@ -109,7 +109,8 @@ BEGIN
  SELECT count(*) INTO n FROM pg_trigger
  WHERE tgrelid IN (r.v,r.e) AND tgname='pgadj_frozen' AND tgenabled='A'
  AND tgfoid='pgadj._freeze()'::regprocedure AND tgtype=62;
- IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000'; END IF;
+ IF n<>2 THEN RAISE EXCEPTION 'pgadj: missing frozen guard' USING ERRCODE='55000',
+   DETAIL=format('SQL binding: generation %s, heaps %s and %s, matching triggers %s.',r.generation,r.v,r.e,n); END IF;
  IF check_indexes THEN
  PERFORM pgadj._validate(r.vi,r.graph_id,r.generation,4,r.v,r.layout,r.maxvid,r.cover,r.vertex_attr,r.node_include);
  PERFORM pgadj._validate(r.ei,r.graph_id,r.generation,5,r.e,r.layout,r.maxvid,r.cover,r.vertex_attr);
@@ -259,7 +260,7 @@ AS 'MODULE_PATHNAME','pgadj_dense_info' LANGUAGE C VOLATILE;
 
 CREATE FUNCTION pgadj._build(g text, h1 oid,h2 oid,keep_id bigint,fmt text,edge_type int DEFAULT 0,edge_property text DEFAULT NULL,vertex_property text DEFAULT NULL,attrs text[] DEFAULT '{}',reserve_vid bigint DEFAULT 0) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pgadj AS $$
-DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint; att int;
+DECLARE r pgadj.registry; h oid; obj oid; i int; q text; st oid[]; required int; vc bigint; vc_max bigint; att int;
 BEGIN
  IF NOT current_setting('is_superuser')::boolean THEN RAISE EXCEPTION 'pgadj administrator required'; END IF;
  IF g IS NULL OR g='' OR h1 IS NULL OR h2 IS NULL THEN RAISE EXCEPTION 'invalid graph'; END IF;
@@ -342,6 +343,16 @@ BEGIN
  END LOOP;
  r.node:=st[1];r.rxd:=st[2];r.dense:=st[3];
  IF r.layout>0 THEN
+    -- Each generation owns its allocators. Dropping the NODE store drops
+    -- both sequences. CACHE 1 also allows explicit staged IDs to advance
+    -- a sequence under the exclusive writer gate without stale ranges.
+    FOR i IN 1..2 LOOP
+      q:=format('pgadj.%I',(CASE WHEN i=1 THEN 'vid_' ELSE 'eid_' END)||r.generation);
+      EXECUTE format('CREATE SEQUENCE %s AS bigint CACHE 1 OWNED BY %s.marker',q,r.node::regclass);
+      EXECUTE format('SELECT max(%I) FROM ONLY %s',CASE WHEN i=1 THEN 'vid' ELSE 'eid' END,
+                     (CASE WHEN i=1 THEN h1 ELSE h2 END)::regclass) INTO vc_max;
+      IF vc_max>0 THEN PERFORM setval(q::regclass,vc_max,true); END IF;
+    END LOOP;
     r.vi:=pgadj._make_binding(h1,r.graph_id,r.generation,4,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr,r.node_include);
     r.ei:=pgadj._make_binding(h2,r.graph_id,r.generation,5,r.node,r.layout,r.maxvid,h1,r.rxd,r.dense,r.cover,r.vertex_attr,r.node_include);
     IF pgadj._validate(r.vi,r.graph_id,r.generation,4,h1,r.layout,r.maxvid,r.cover,r.vertex_attr,r.node_include)<>vc THEN

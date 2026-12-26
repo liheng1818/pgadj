@@ -27,8 +27,8 @@ static void
 check_heaps(Oid id,Oid freeze,StringInfo sig)
 {
     Relation rel=table_open(id,AccessShareLock);
-    TupleDesc desc=RelationGetDescr(rel);
-    TriggerDesc *tr=rel->trigdesc;
+    TupleDesc desc;
+    TriggerDesc *tr;
     bool guard=false;
     if(rel->rd_rel->relam!=HEAP_TABLE_AM_OID || rel->rd_rel->relrowsecurity ||
        RelationGetNamespace(rel)==PG_CATALOG_NAMESPACE ||
@@ -37,12 +37,21 @@ check_heaps(Oid id,Oid freeze,StringInfo sig)
        rel->rd_rel->relispartition || rel->rd_rel->relisshared ||
        has_superclass(id) || (has_subclass(id) && find_inheritance_children(id,NoLock)!=NIL))
         GUARD_ERROR("unsupported heap");
+    /* The catalog probes above may process relcache invalidations. A
+     * relation reference pins the relation, not its old trigger array.
+     * Borrow the descriptors only after the last catalog access. */
+    desc=RelationGetDescr(rel);
+    tr=rel->trigdesc;
     for(int i=0;tr && i<tr->numtriggers;i++){
         Trigger *t=&tr->triggers[i];
         if(!strcmp(t->tgname,"pgadj_frozen") && t->tgfoid==freeze &&
            t->tgtype==62 && t->tgenabled=='A') guard=true;
     }
-    if(!guard) GUARD_ERROR("missing frozen guard");
+    if(!guard)
+        ereport(ERROR,(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                       errmsg("pgadj: missing frozen guard"),
+                       errdetail("Native binding: relation %u, expected freeze function %u, triggers %d.",
+                                 id,freeze,tr?tr->numtriggers:0)));
     for(int i=0;i<desc->natts;i++){
         Form_pg_attribute a=TupleDescAttr(desc,i);
         appendStringInfo(sig,"%s%u/%d/%s/%u/%d/%c/%c/",sig->len?",":"",id,

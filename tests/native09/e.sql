@@ -20,7 +20,7 @@ SELECT pg_temp.expect(count(*)=1 AND bool_and((props='{"id":103,"score":3.25,"fl
 FROM pgadj.cypher('demo',$$MATCH (n:Person {id:103}) SET n += {alias:null,ok:true} RETURN properties(n)$$)
  AS t(props jsonb);
 SELECT pg_temp.expect((SELECT pgadj_props='{"flags":[1,2],"ok":true}' FROM person WHERE id=103)
- AND (SELECT since=2002 AND pgadj_props->>'weight'='2.5' FROM knows WHERE dst=3),'Heap is authoritative');
+ AND (SELECT since=2002 AND pgadj_props->>'weight'='2.5' FROM knows WHERE dst=(SELECT vid FROM person WHERE id=103)),'Heap is authoritative');
 ROLLBACK TO props;
 SELECT pg_temp.expect(count(*)=2,'property transaction rollback') FROM person;
 \echo PASS E mapped and dynamic properties, insert, filter, patch, reverse read, removal and rollback

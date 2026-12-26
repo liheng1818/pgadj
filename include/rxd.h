@@ -89,6 +89,8 @@ extern void pool_retire(Pool *,GraphRef,uint64);
 extern void pool_unlink(Pool *,GraphRef,GraphRef,uint64);
 extern void queue_aux(Pool *,int,unsigned,BlockNumber,unsigned);
 extern BlockNumber take_aux(Pool *,int,unsigned,unsigned *);
+extern void pool_reserve_begin(Pool *);
+extern void pool_reserve_end(Pool *);
 extern GraphRef pool_write(Pool *,const char *,unsigned);
 /* The returned RXD cell is valid only under the caller's shared buffer lock. */
 extern const char *pool_slot(Pool *,GraphRef,uint64,Buffer *,unsigned *);

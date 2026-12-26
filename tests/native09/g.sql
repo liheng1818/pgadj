@@ -8,7 +8,7 @@ SELECT pg_temp.expect(count(*)=1,'cycle, self-loop and parallel edge') FROM pgad
     CREATE (a)-[:KNOWS]->(b) CREATE (c)-[:KNOWS]->(a) CREATE (a)-[:KNOWS]->(a) RETURN a.id$$)
   AS t(id bigint);
 SELECT pg_temp.expect(count(*)=1,'preserve first binding across consecutive CREATE')
-FROM knows WHERE src=3 AND dst=1;
+FROM knows WHERE src=(SELECT vid FROM person WHERE id=103) AND dst=1;
 SELECT pg_temp.expect(count(*)=1 AND bool_and(hit AND NOT miss),'bound EXISTS with local WHERE')
 FROM pgadj.cypher('demo',$$MATCH (a:Person {id:101}),(b:Person {id:102})
   RETURN EXISTS { MATCH (a)-[:KNOWS]->(b) }, EXISTS { MATCH (a)-[:KNOWS]->(x) WHERE x.id=103 }$$)

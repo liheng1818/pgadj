@@ -195,8 +195,25 @@ place(Pool *pool,BlockNumber blk,unsigned width,const char *bytes,unsigned used,
 
 #include "reuse.inc"
 
-GraphRef
-pool_write(Pool *pool,const char *bytes,unsigned used)
+/* Live writers serialize only reservations within a single physical pool.
+ * A competing writer may have extended it since the owner scan began.
+ * Private bulk builds already own the relation. */
+void
+pool_reserve_begin(Pool *pool)
+{
+    if(!pool->live) return;
+    LockPage(pool->r,0,ExclusiveLock);
+    pool->meta.count=pgadj_pool_size(pool->r,&pool->meta);
+}
+
+void
+pool_reserve_end(Pool *pool)
+{
+    if(pool->live) UnlockPage(pool->r,0,ExclusiveLock);
+}
+
+static GraphRef
+write_reserved(Pool *pool,const char *bytes,unsigned used)
 {
     unsigned width=pool_width(used),k;
     GraphRef ref;
@@ -224,6 +241,16 @@ pool_write(Pool *pool,const char *bytes,unsigned used)
     blk=pool_add(pool,pool->meta.role==RXD ? RXD_PAGE : DDIR_PAGE,width,NSLOTS(width),0);
     if(!place(pool,blk,width,bytes,used,&ref)) GUARD_ERROR("new slot page was full");
     pool->hints[k]=blk;
+    return ref;
+}
+
+GraphRef
+pool_write(Pool *pool,const char *bytes,unsigned used)
+{
+    GraphRef ref;
+    pool_reserve_begin(pool);
+    ref=write_reserved(pool,bytes,used);
+    pool_reserve_end(pool);
     return ref;
 }
 

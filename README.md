@@ -6,6 +6,8 @@
 
 本版用于新建的 PostgreSQL 18 实验库，没有从旧 0.8 实例原地升级的脚本。已覆盖一部分 openCypher，尚未通过全量 TCK。
 
+[结构写并发优化与双会话验收](docs/structural-concurrency.md)（本地实验版，安装 SQL 有变化，请在新建的测试库中安装）。
+
 ## 默认构建
 
 使用 PostgreSQL 18 的 `pg_config`、PGXS 和相应编译工具链。在新的实验实例上安装。

@@ -1,6 +1,7 @@
 /* Volatile Cypher plans. Bind the entire statement first. Each mutation
  * consumes a materialized input, and opens a fresh reader after publication. */
 #include "executor/spi.h"
+#include "commands/sequence.h"
 #include "utils/json.h"
 #include "utils/numeric.h"
 #include "utils/snapmgr.h"
@@ -24,14 +25,18 @@ typedef struct WStep {
     List *creates,*updates,*oncreate,*deletes;
     bool merge,detach,returns;
 } WStep;
+typedef struct WNewLabel {
+    int64 id;
+    GLabel *label;
+} WNewLabel;
 typedef struct WPlan {
     GQuery *q;
     GDml binding;
     Datum graph;
-    int64 count[5],vid,eid,startv,starte;
-    bool allocated;
-    GLabel **newlabels;
-    int capacity;
+    int64 count[5],vid,eid;
+    bool allocated;  /* only for old graphs without sequences */
+    Oid vseq,eseq;
+    HTAB *newlabels;
     Relation v,e;
 } WPlan;
 
@@ -294,7 +299,7 @@ static char *wtable(Relation r)
     return quote_qualified_identifier(get_namespace_name(RelationGetNamespace(r)),RelationGetRelationName(r));
 }
 
-static void wallocate(WPlan *p)
+static void wlegacy_allocate(WPlan *p)
 {
     bool z;
     char *sql;
@@ -303,18 +308,41 @@ static void wallocate(WPlan *p)
                  "greatest(coalesce((SELECT max(eid) FROM %s),0),coalesce((SELECT eid FROM pgadj.write_ids WHERE generation=" INT64_FORMAT "),0)) FROM %s",
                  p->q->graph.generation,wtable(p->e),p->q->graph.generation,wtable(p->v));
     if(SPI_execute(sql,true,1)!=SPI_OK_SELECT || SPI_processed!=1) invalid("pgadj: id high water mark");
-    p->vid=p->startv=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&z));
-    p->eid=p->starte=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&z));
+    p->vid=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,1,&z));
+    p->eid=DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0],SPI_tuptable->tupdesc,2,&z));
     p->allocated=true;
+}
+
+/* Old graphs run only under the exclusive gate when creating entities.
+ * Never mix legacy high-water marks with a partial sequence pair. */
+static void wsequences(WPlan *p)
+{
+    Oid schema=get_namespace_oid("pgadj",false);
+    int64 gen=p->q->graph.generation;
+    p->vseq=get_relname_relid(psprintf("vid_" INT64_FORMAT,gen),schema);
+    p->eseq=get_relname_relid(psprintf("eid_" INT64_FORMAT,gen),schema);
+    gxneed(OidIsValid(p->vseq)==OidIsValid(p->eseq),"incomplete graph ID sequences");
+}
+
+static int64 wnext(WPlan *p,bool edge)
+{
+    Oid seq=edge?p->eseq:p->vseq;
+    int64 *id=edge?&p->eid:&p->vid;
+    if(OidIsValid(seq)) return nextval_internal(seq,true);
+    wlegacy_allocate(p);
+    gxneed(*id<PG_INT64_MAX,"graph ID overflow");
+    return ++*id;
 }
 
 static int wmatch_label(WPlan *p,const char *name,int64 id)
 {
     GLabel *l;
+    WNewLabel *entry;
     if(!*name || gxstr(name,"Entity")) return 0;
     l=glabel(p->q,name);
-    if(id>p->startv){
-        GLabel *actual=p->newlabels[id-p->startv-1];
+    entry=p->newlabels?hash_search(p->newlabels,&id,HASH_FIND,NULL):NULL;
+    if(entry){
+        GLabel *actual=entry->label;
         if(!wcontains(l,actual->ids[0]) || (l->filteratt && l!=actual)) return -1;
     }else{
         /* A type check must not bind the endpoint into the caller's slot 0. */
@@ -354,16 +382,15 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
         extra=glist(GMAP,x->props->n);
         extra.l->names=gxnew(char *,extra.l->cap);
     }
-    wallocate(p);
     memset(nulls,true,d->natts);
 #define ADDCOL(k,v) wput(d,values,nulls,get_attnum(RelationGetRelid(r),k),gint(v),false)
     if(x->type){
         GV a=q->env[x->left],b=q->env[x->right];
         GEdge *e=gxnew(GEdge,1);
         GType *t;
-        gxneed(a.tag==GNODE && b.tag==GNODE && p->eid<PG_INT64_MAX,"expected two vertices");
+        gxneed(a.tag==GNODE && b.tag==GNODE,"expected two vertices");
         t=wresolve(p,x->type->name,a.i,b.i);
-        id=++p->eid;
+        id=wnext(p,true);
         ADDCOL("src",a.i);ADDCOL("dst",b.i);ADDCOL("eid",id);ADDCOL("type_id",t->kind);
         *e=(GEdge){.id=id,.src=a.i,.dst=b.i,.kind=t->kind,.loaded=true,.null=true};
         if(x->props) for(int j=0;j<x->props->n;j++){
@@ -376,14 +403,14 @@ static int64 wnew(WPlan *p,WEntity *x,Datum *row)
         }
         if(x->slot>=0) q->env[x->slot]=(GV){.tag=GREL,.e=e};
     }else{
-        gxneed(p->vid<PG_INT64_MAX,"vertex id overflow");
-        id=++p->vid;
-        if(id-p->startv>p->capacity){
-            p->capacity=p->capacity?2*p->capacity:16;
-            p->newlabels=p->newlabels?repalloc_array(p->newlabels,GLabel *,p->capacity):
-                         gxnew(GLabel *,p->capacity);
+        WNewLabel *entry;
+        id=wnext(p,false);
+        if(!p->newlabels){
+            HASHCTL ctl={.keysize=sizeof(int64),.entrysize=sizeof(WNewLabel),.hcxt=q->root};
+            p->newlabels=hash_create("pgadj new vertex labels",16,&ctl,HASH_BLOBS|HASH_ELEM|HASH_CONTEXT);
         }
-        p->newlabels[id-p->startv-1]=x->label;
+        entry=hash_search(p->newlabels,&id,HASH_ENTER,NULL);
+        entry->label=x->label;
         ADDCOL("vid",id);ADDCOL("label_id",x->label->ids[0]);
         if(x->label->filteratt) wput(d,values,nulls,x->label->filteratt,gtext(x->label->filter),false);
         if(x->props) for(int j=0;j<x->props->n;j++){
@@ -707,6 +734,8 @@ static List *wcompile(WPlan *p,GQuery *q,GInfo *info,List *clauses,Datum *args)
     return steps;
 }
 
+#include "gx_write_struct.inc"
+
 /* The unified API returns typed rows, never the legacy summary envelope.
  * Form each row while the writer snapshot is valid. The finished tuples live
  * under the CustomScan, outside the lifetime of the SPI connection. */
@@ -740,7 +769,8 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
     GOutput *o=NULL;
     StringInfoData result;
     Oid type=TEXTOID;
-    bool returns=false,point;
+    bool returns=false,point,structure,counter;
+    int skip=-1;
     WTargets locks={0};
     admin_only();
     gxneed(!IsolationUsesXactSnapshot() && !XactReadOnly,"use a writable READ COMMITTED transaction");
@@ -749,8 +779,10 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
     if(SPI_connect()!=SPI_OK_CONNECT) invalid("pgadj: write SPI connection");
     q->info=info;
     if(!clauses) clauses=gp_parse(TextDatumGetCString(args[1]),q);
-    point=wshared_shape(clauses) && !wbulk_input(clauses,DatumGetJsonbP(args[2]));
-    if(SPI_execute_with_args(point?
+    counter=wcounter_create(clauses);
+    point=counter || (wshared_shape(clauses) && !wbulk_input(clauses,DatumGetJsonbP(args[2])));
+    structure=!point && wstructure(clauses);
+    if(SPI_execute_with_args((point || structure)?
                              "SELECT pg_catalog.pg_advisory_xact_lock_shared(1415009,pg_catalog.hashtext($1))":
                              "SELECT pg_catalog.pg_advisory_xact_lock(1415009,pg_catalog.hashtext($1))",
                              1,&type,args,NULL,false,0)!=SPI_OK_SELECT)
@@ -759,6 +791,13 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
     steps=wcompile(&p,q,info,clauses,args);
     p.v=table_open(q->graph.heap,RowExclusiveLock);
     p.e=table_open(q->graph.edges,RowExclusiveLock);
+    if(!point || counter) wsequences(&p);
+    if(counter && !OidIsValid(p.vseq)){
+        wpromote(&p);
+        steps=wreopen(&p,clauses,args,&o);
+        q=p.q;
+        point=false;
+    }
     if(point){
         instr_time start;
         INSTR_TIME_SET_CURRENT(start);
@@ -770,15 +809,23 @@ static void gx_run_write(Datum *args,TupleTableSlot *slot,GInfo *info,GQuery *ty
         p.binding.prelocked=!locks.large;
         gxneed(q->graph.heap==RelationGetRelid(p.v) && q->graph.edges==RelationGetRelid(p.e),
                "graph identity changed");
+    }else if(structure){
+        instr_time start;
+        INSTR_TIME_SET_CURRENT(start);
+        steps=wstruct_lock(&p,steps,clauses,args,&o,&skip);
+        q=p.q;
+        info->prelock_us+=welapsed(start);
     }
     foreach(cell,steps){
         WStep *w=lfirst(cell);
+        int index=foreach_current_index(cell);
+        if(index<skip) continue;
         if(w->merge && o && o->n>1){
             o=wmerge_rows(&p,w,o);
             returns=false;
             continue;
         }
-        if(w->read){
+        if(w->read && index!=skip){
             instr_time start;
             INSTR_TIME_SET_CURRENT(start);
             o=grun(q,w->read,o);
