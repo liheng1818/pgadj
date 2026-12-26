@@ -248,11 +248,19 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
     blk=pool->hints[k];
     if(pool->live && !blk) blk=pool->meta.count>12?pool->meta.count-11:1;
     else if(!pool->live && (!blk || pool->r->rd_createSubid==InvalidSubTransactionId)) blk=1;
+    if(pool->live && pool->meta.role==RXD){
+        BlockNumber spare=rxd_spare(pool,k);
+        if(spare && spare<blk && spare<=pool->meta.count){
+            bool ok=place(pool,spare,width,bytes,used,&ref);
+            rxd_note_page(pool,k,spare,ok,RX_BITMAP);
+            if(ok) return ref;
+        }
+    }
     for(;;){
         for(;blk<=pool->meta.count;blk++){
             CHECK_FOR_INTERRUPTS();
             if(place(pool,blk,width,bytes,used,&ref)){
-                if(pool->live && pool->meta.role==RXD) rxd_count(pool,k,RX_BITMAP,1);
+                if(pool->live && pool->meta.role==RXD) rxd_note_page(pool,k,blk,true,RX_BITMAP);
                 pool->hints[k]=blk;
                 return ref;
             }
@@ -269,7 +277,7 @@ write_slot(Pool *pool,const char *bytes,unsigned used)
         }
         blk=append_page(pool,RXD_PAGE,width,NSLOTS(width),1,bytes,used);
         pool_reserve_end(pool);
-        rxd_count(pool,k,RX_EXTEND,1);
+        rxd_note_page(pool,k,blk,true,RX_EXTEND);
         pool->hints[k]=blk;
         return (GraphRef){blk,0,1};
     }

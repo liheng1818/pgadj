@@ -27,6 +27,6 @@ src/access/program.o src/access/program.bc src/cypher/point.o src/cypher/point.b
 src/cypher/point.o src/cypher/point.bc: $(wildcard src/cypher/gx_*.inc)
 
 src/storage/dense.o src/storage/dense.bc: src/storage/dense_edit.inc
-src/storage/pool.o src/storage/pool.bc: src/storage/reuse.inc src/storage/rxd_stats.inc src/storage/rxd_shared.inc
+src/storage/pool.o src/storage/pool.bc: src/storage/reuse.inc src/storage/rxd_stats.inc src/storage/rxd_shared.inc src/storage/rxd_manager.inc
 src/storage/node.o src/storage/node.bc: src/storage/version.inc src/storage/mutation.inc src/storage/locator.inc src/storage/refresh.inc
 $(OBJS) $(OBJS:.o=.bc): include/graph.h include/rxd.h

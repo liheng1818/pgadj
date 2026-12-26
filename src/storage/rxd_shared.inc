@@ -5,6 +5,7 @@
 #include "storage/spin.h"
 
 #define RXD_BATCH 64
+#define RXD_LOW_WATER 16
 #define RXD_REVISIT 32
 #define RXD_LANES 4096
 typedef struct RxdCursor {
@@ -16,7 +17,7 @@ typedef struct RxdCursor {
 typedef struct RxdBatch {
     RxdCursor cursor;
     unsigned n;
-    ItemPointerData tids[RXD_BATCH];
+    ItemPointerData tids[RXD_BATCH+RXD_LOW_WATER];
 } RxdBatch;
 
 typedef struct RxdLane {
@@ -26,7 +27,9 @@ typedef struct RxdLane {
     unsigned width;
     uint64 events[RX_EVENTS];
     uint64 incarnation;
-    bool filling;
+    BlockNumber spare;
+    unsigned bypass;
+    bool filling,drain;
     RxdBatch batch;
 } RxdLane;
 typedef struct RxdShared {
@@ -47,7 +50,7 @@ rxd_shared(void)
     static RxdShared *shared;
     if(!shared){
         bool found;
-        shared=GetNamedDSMSegment("pgadj.rxd.1",sizeof(*shared),rxd_init,&found);
+        shared=GetNamedDSMSegment("pgadj.rxd.2",sizeof(*shared),rxd_init,&found);
     }
     return shared;
 }
@@ -70,7 +73,8 @@ rxd_lock(Pool *p,unsigned k)
         memset(l->events,0,sizeof(l->events));
         l->batch.n=0;
         l->batch.cursor=(RxdCursor){0};
-        l->filling=false;
+        l->spare=0;
+        l->filling=l->drain=false;
     }
     return l;
 }

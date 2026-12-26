@@ -31,12 +31,20 @@ typedef struct GraphRef {
     uint16 slot,gen;
 } GraphRef;
 StaticAssertDecl(sizeof(GraphRef)==8 && offsetof(GraphRef,gen)==6,"GraphRef format");
+/* Per-write scratch only. No reference to this batch is stored on disk. */
+#define RXD_RETIRE_MAX 32
+typedef struct RxdRetireBatch {
+    unsigned n;
+    BlockNumber blocks[RXD_RETIRE_MAX];
+    uint16 widths[RXD_RETIRE_MAX],cells[RXD_RETIRE_MAX];
+} RxdRetireBatch;
 typedef struct Pool {
     Relation r;
     GraphHeader meta;
     BlockNumber hints[XD_CLASSES];
     bool missed[XD_CLASSES];
     bool live;
+    RxdRetireBatch *retire;
 } Pool;
 typedef struct Route {
     GraphRef xd,dense;
@@ -87,6 +95,7 @@ extern void pool_open(Pool *,Oid,int,GraphHeader *,bool);
 extern bool pool_identity(Page,const GraphHeader *,BlockNumber);
 extern void pool_retire(Pool *,GraphRef,uint64);
 extern void pool_unlink(Pool *,GraphRef,GraphRef,uint64);
+extern void rxd_flush_retired(Pool *);
 extern void queue_aux(Pool *,int,unsigned,BlockNumber,unsigned);
 extern BlockNumber take_aux(Pool *,int,unsigned,unsigned *);
 extern void pool_reserve_begin(Pool *);

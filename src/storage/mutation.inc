@@ -124,6 +124,7 @@ typedef struct KBuild {
     Builder builder;
     KWrite *w;
     Pool xd,ds;
+    RxdRetireBatch retired;
     KOwner *owner;
     Record record;
     GraphRef old_xd,old_dir;
@@ -522,6 +523,7 @@ k_finish(KWrite *w)
         pool_open(&k.xd,w->xd,RXD,&ctx->meta,false);
         pool_open(&k.ds,w->ds,DENSE,&ctx->meta,false);
         k.xd.live=k.ds.live=true;
+        k.xd.retire=&k.retired;
     }
     if(hash_get_num_entries(w->owners)>=16 && (w->target==w->e || w->mode!=2)){
         k.vids=palloc_array(Datum,PUBLISH_MAX);
@@ -537,6 +539,7 @@ k_finish(KWrite *w)
         MemoryContextReset(work);
     }
     k_flush(&k);
+    if(w->target==w->e) rxd_flush_retired(&k.xd);
     MemoryContextDelete(work);
     index_close(k.vi,NoLock);
     if(w->target==w->e){

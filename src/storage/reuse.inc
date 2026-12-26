@@ -20,105 +20,7 @@ queue_aux(Pool *p,int kind,unsigned width,BlockNumber block,unsigned cell)
         GUARD_ERROR("auxiliary retirement");
 }
 
-/* The shared queue distributes each hint once per refill. The transactional
- * DELETE below remains authoritative even across VACUUM or backend exit. */
-static void
-rxd_refill(RxdBatch *h,Datum *args)
-{
-    static SPIPlanPtr plan;
-    Oid types[]={INT8OID,INT4OID,INT4OID,XID8OID,INT8OID,INT4OID};
-    if(!plan){
-        SPIPlanPtr q=SPI_prepare(
-            "SELECT ctid,retired,block,cell FROM pgadj.retired_aux "
-            "WHERE generation=$1 AND kind=$2 AND width=$3 "
-            "AND (retired,block,cell)>($4,$5,$6) "
-            "ORDER BY retired,block,cell LIMIT " CppAsString2(RXD_BATCH),6,types);
-        if(!q || SPI_keepplan(q)) GUARD_ERROR("RXD refill plan");
-        plan=q;
-    }
-    /* Seek past the previous batch using retired_class. Periodically wrap
-     * even under sustained growth so skipped rows cannot starve forever. */
-    if(h->cursor.batches>=RXD_REVISIT) h->cursor.batches=0;
-    for(;;){
-        args[3]=UInt64GetDatum(h->cursor.batches?h->cursor.retired:0);
-        args[4]=Int64GetDatum(h->cursor.batches?h->cursor.block:0);
-        args[5]=Int32GetDatum(h->cursor.batches?h->cursor.cell:0);
-        if(SPI_execute_plan(plan,args,NULL,true,0)!=SPI_OK_SELECT || SPI_processed>RXD_BATCH)
-            GUARD_ERROR("RXD refill");
-        if(SPI_processed || !h->cursor.batches) break;
-        SPI_freetuptable(SPI_tuptable);
-        h->cursor.batches=0;
-    }
-    if(SPI_processed){
-        unsigned n=SPI_processed;
-        TupleDesc d=SPI_tuptable->tupdesc;
-        HeapTuple last=SPI_tuptable->vals[n-1];
-        bool nil;
-        for(unsigned i=0;i<n;i++){
-            Datum tid=SPI_getbinval(SPI_tuptable->vals[i],d,1,&nil);
-            if(nil) GUARD_ERROR("missing RXD candidate");
-            h->tids[n-1-i]=*DatumGetItemPointer(tid);
-        }
-        h->cursor.retired=DatumGetUInt64(SPI_getbinval(last,d,2,&nil));
-        h->cursor.block=DatumGetInt64(SPI_getbinval(last,d,3,&nil));
-        h->cursor.cell=DatumGetInt32(SPI_getbinval(last,d,4,&nil));
-        h->n=n;
-        h->cursor.batches++;
-    }
-    SPI_freetuptable(SPI_tuptable);
-}
-
-/* Only the refill owner advances a lane cursor. Busy consumers use the
- * direct path. PG_CATCH clears ownership on cancellation or SPI error. */
-static bool
-rxd_pop(Pool *p,unsigned k,Datum *args,ItemPointerData *tid,RxdCursor *cursor)
-{
-    RxdLane *l=rxd_lock(p,k);
-    RxdBatch batch;
-    uint64 incarnation;
-    bool got;
-    *cursor=l->batch.cursor;
-    if(l->batch.n){
-        *tid=l->batch.tids[--l->batch.n];
-        SpinLockRelease(&l->mutex);
-        return true;
-    }
-    if(l->filling){
-        SpinLockRelease(&l->mutex);
-        return false;
-    }
-    l->filling=true;
-    incarnation=l->incarnation;
-    l->events[RX_REFILL]++;
-    SpinLockRelease(&l->mutex);
-
-    batch.cursor=*cursor;
-    batch.n=0;
-    PG_TRY();
-    {
-        rxd_refill(&batch,args);
-    }
-    PG_CATCH();
-    {
-        SpinLockAcquire(&l->mutex);
-        if(l->incarnation==incarnation) l->filling=false;
-        SpinLockRelease(&l->mutex);
-        PG_RE_THROW();
-    }
-    PG_END_TRY();
-    *cursor=batch.cursor;
-    got=batch.n>0;
-    if(got) *tid=batch.tids[--batch.n];
-    SpinLockAcquire(&l->mutex);
-    if(l->incarnation==incarnation){
-        l->batch.cursor=batch.cursor;
-        l->batch.n=batch.n;
-        memcpy(l->batch.tids,batch.tids,batch.n*sizeof(ItemPointerData));
-        l->filling=false;
-    }
-    SpinLockRelease(&l->mutex);
-    return got;
-}
+#include "rxd_manager.inc"
 
 /* A miss in a shared cache says nothing about the rest of the queue.
  * Probe another bounded slice of retired_class and lock just the winning
@@ -208,7 +110,9 @@ claim_rxd(Pool *p,unsigned k)
      * and fall back to free bitmap slots or extension when necessary. */
     for(int pass=0;pass<2;pass++){
         ItemPointerData tid;
-        if(!rxd_pop(p,k,args,&tid,&cursor)) break;
+        RxdOffer offer=rxd_pop(p,k,args,&tid,&cursor);
+        if(offer==RX_DRY) return false;
+        if(offer==RX_BUSY) break;
         args[3]=ItemPointerGetDatum(&tid);
         if(SPI_execute_plan(plan,args,NULL,false,0)!=SPI_OK_DELETE_RETURNING || SPI_processed>1)
             GUARD_ERROR("RXD claim");
@@ -294,13 +198,13 @@ pool_unlink(Pool *p,GraphRef prev,GraphRef next,uint64 vid)
        g16(CELL(BufferGetPage(b),width,prev.slot)+8)!=prev.gen) GUARD_ERROR("invalid superseded slot");
     UnlockReleaseBuffer(b);
     if(prev.gen<PG_UINT16_MAX){
-        queue_aux(p,kind,width,prev.block,prev.slot);
         if(kind==RXD_PAGE){
             unsigned k;
             for(k=0;k<XD_CLASSES && classes[k]!=width;k++);
             if(k==XD_CLASSES) GUARD_ERROR("unknown retired class");
+            rxd_retire(p,width,prev);
             rxd_count(p,k,RX_RETIRED,1);
-        }
+        }else queue_aux(p,kind,width,prev.block,prev.slot);
     }
 }
 
