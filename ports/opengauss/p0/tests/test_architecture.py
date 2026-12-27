@@ -32,7 +32,7 @@ class ArchitectureChecks(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(list(guard.matches(Path(name), text)))
 
-    def test_baseline_can_only_shrink(self):
+    def test_strict_even_without_git_or_a_baseline(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             port = root / "ports/opengauss/p0"
@@ -55,22 +55,13 @@ class ArchitectureChecks(unittest.TestCase):
             sql = port / "install.sql"
             body = "DO $old$\nBEGIN NULL; END;\n$old$;"
             sql.write_text(body)
-            baseline = tests / guard.BASELINE.name
-            baseline.write_text("".join(k + "\n" for k, _ in guard.inventory(root)))
             (tests / "fixture.sql").write_text("SELECT 1;")
-            check(0)
-            check(1, "--strict")
-            sql.write_text(body.replace("NULL", "PERFORM fn()"))
             check(1)
-            sql.write_text(body)
-            native.write_text("SPI_finish();\n" * 2)
-            check(1, "--prune")
-            native.write_text("SPI_connect();\n")
+            check(1, "--strict")
+            sql.unlink()
             check(1)
             native.unlink()
-            sql.unlink()
-            check(0, "--prune")
-            self.assertEqual(baseline.read_text(), "")
+            check(0)
             check(0, "--strict")
             source.write_text("SPI_connect();")
             check(1)

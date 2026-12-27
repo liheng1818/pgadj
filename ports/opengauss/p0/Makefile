@@ -11,8 +11,14 @@ check-env:
 	@grep 'DEF_GS_VERSION' "$(inc)/pg_config.h" | grep -qi 'opengauss.*7\.0\.0 ' || { echo "Requires openGauss 7.0.0 headers"; exit 1; }
 	@test -f "$(oginc)/access/ustore/knl_utuple.h" || { echo "Set OG_SRC to matching openGauss 7.0.0 server sources"; exit 1; }
 	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "Requires the SPQ-enabled 7.0.0 ABI"; exit 1; }
+.DELETE_ON_ERROR:
+define check-native-symbols
+	@symbols=$$(nm -DC --undefined-only "$@") || exit 1; \
+	if printf '%s\n' "$$symbols" | grep -E 'SPI_|raw_parser|plpgsql_'; then exit 1; fi
+endef
 pgadj_p0.so: Makefile $(wildcard engine/*.h) p0.cpp host.cpp og7.h dense.h cursor.h properties.h read.h plan.h write.h gateway.h $(wildcard match*.h) scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
+	$(check-native-symbols)
 install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
@@ -48,6 +54,7 @@ graph_plan.o: graph_plan.cpp graph_reader.h match_plan.inc match_api.h match.h p
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -c -o $@ $<
 pgadj_p0_plan.so: pgadj_p0.so graph_plan.o
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -Wno-write-strings -DPGADJ_GRAPH_PLAN -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
+	$(check-native-symbols)
 install-plan: pgadj_p0_plan.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
@@ -55,7 +62,7 @@ install-plan: pgadj_p0_plan.so
 # Runs from a checkout or an unpacked archive without a server installation.
 .PHONY: check-architecture
 check-architecture:
-	python3 -B tests/check_architecture.py
+	python3 -B tests/check_architecture.py --strict
 	python3 -B tests/test_architecture.py
 
 # Standalone, optional native API probes. No PG18 parser, Lite ABI shims or SPI.
@@ -63,7 +70,7 @@ check-architecture:
 probe: pgadj_p12.so
 pgadj_p12.so: engine/dml.h $(wildcard native/*.cpp native/*.h native/*.inc) Makefile | check-env
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ native/probe.cpp
-	@! nm -DC --undefined-only $@ | grep -E 'SPI_|raw_parser'
+	$(check-native-symbols)
 install-probe: probe
 	install -m 755 pgadj_p12.so "$(DESTDIR)$(lib)/pgadj_p12.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p12.so.new" "$(DESTDIR)$(lib)/pgadj_p12.so"

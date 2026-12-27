@@ -1,16 +1,13 @@
-"""Detect additions to the pre-V1 openGauss SQL dependencies, also in source ZIPs."""
+"""Require a native openGauss server implementation, including in source ZIPs."""
 import argparse
-from collections import Counter
-from hashlib import sha256
 from pathlib import Path
 import re
 import sys
 
-BASELINE = Path(__file__).with_name("legacy-sql.txt")
 ROOT = Path(__file__).resolve().parents[4]
 NATIVE = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".y", ".l"}
 
-# Match complete quoted SQL bodies, including modifications inside old functions.
+# Match complete quoted SQL bodies, including anonymous procedures.
 # Keep LANGUAGE C registrations, declarative DDL and grants out of the inventory.
 SQL = re.compile(r"""
     \b(?:AS|DO)\s+(?P<tag>\$\w*\$).*?(?P=tag)
@@ -66,34 +63,18 @@ def inventory(root):
     for path in sorted(sources(root)):
         name = path.relative_to(root).as_posix()
         for number, category, item in matches(path, path.read_text(encoding="utf-8")):
-            # Bind each exception to the file, exact spelling and occurrence count.
-            digest = sha256(item.encode()).hexdigest()[:24]
-            yield f"{name} {category} {digest}", f"{name}:{number}: {category}: {item.splitlines()[0][:96]}"
+            yield f"{name}:{number}: {category}: {item.splitlines()[0][:96]}"
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    mode = cli.add_mutually_exclusive_group()
-    mode.add_argument("--strict", action="store_true", help="require zero findings")
-    mode.add_argument("--prune", action="store_true", help="only remove resolved entries")
-    args = cli.parse_args()
-    old = Counter() if args.strict else Counter(BASELINE.read_text().splitlines())
-    current = Counter()
-    for key, message in inventory(ROOT):
-        current[key] += 1
-        if current[key] > old[key]:
-            print(message, file=sys.stderr)
-    added = sum((current - old).values())
-    removed = sum((old - current).values())
-    print(f"openGauss static checks: {sum(current.values())} findings, {added} unapproved, {removed} resolved")
-    if added:
-        return 1
-    if removed:
-        if not args.prune:
-            print("Review resolved dependencies, then run python3 tests/check_architecture.py --prune", file=sys.stderr)
-            return 1
-        BASELINE.write_text("".join(key + "\n" for key in sorted(current.elements())))
-    return 0
+    cli.add_argument("--strict", action="store_true", help="strict checks are always enabled")
+    cli.parse_args()
+    findings = list(inventory(ROOT))
+    for message in findings:
+        print(message, file=sys.stderr)
+    print(f"openGauss static checks: {len(findings)} findings")
+    return int(bool(findings))
 
 
 if __name__ == "__main__":
