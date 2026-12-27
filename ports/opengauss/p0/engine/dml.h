@@ -4,7 +4,7 @@
 // Shared by real storage writes and the P1-2 transactional regression suite.
 // Relation is already locked by the caller. Retain the lock until xact end.
 namespace graphDml {
-inline bool getTid(Relation rel,ItemPointerData tid,TupleTableSlot *slot)
+inline bool getTid(Relation rel,ItemPointerData tid,TupleTableSlot *slot,Snapshot view=GetActiveSnapshot())
 {
     if (!ItemPointerIsValid(&tid) ||
         ItemPointerGetBlockNumber(&tid)>=RelationGetNumberOfBlocks(rel)) return false;
@@ -12,7 +12,7 @@ inline bool getTid(Relation rel,ItemPointerData tid,TupleTableSlot *slot)
     UHeapTupleData tuple={};
     tuple.t_bucketId=InvalidBktId;
     tuple.disk_tuple=(UHeapDiskTuple)bytes;
-    return UHeapFetchRow(rel,&tid,GetActiveSnapshot(),slot,&tuple);
+    return UHeapFetchRow(rel,&tid,view,slot,&tuple);
 }
 
 struct WriteTarget {

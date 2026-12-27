@@ -240,6 +240,7 @@ struct Reader {
 #include "engine/projection.h"
 #include "engine/vertex.h"
 #include "engine/edge.h"
+#include "engine/change.h"
 #include "write.h"
 }
 
