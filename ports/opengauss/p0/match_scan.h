@@ -1,0 +1,72 @@
+// Execution-only state. No physical address or resolved parameter is cached
+// in a prepared plan. This file is compiled with the small Lite reader ABI.
+#include "match.h"
+#include <new>
+
+namespace {
+struct MatchMetrics {
+    int64 starts, arcs, expansions, matches, rejected, visits, duplicate, batches,
+          vertices, edges, hits, stopped, emitted, maxDepth;
+};
+struct SlotData {
+    Native *native;
+    int ntypes, types[MAX_TYPES];
+};
+struct StartNodes {
+    int64 *refs;
+    uint32 size, pos;
+
+    // Use ordinary typed predicates so that the host can choose the actual
+    // access path (including UBTree). Never assume property uniqueness.
+    void open(Native &n) {
+        Statement q;
+        q.add("SELECT a.x1ref FROM pgadj_p0.person a WHERE true");
+        n.constraints(q,SRC);
+        q.execute(true);
+        size=q.count;
+        if (size>0x3fffffffU/sizeof(int64)) elog(ERROR,"pgadj: too many start nodes");
+        if (size) refs=(int64*)palloc(sizeof(int64)*size);
+        for (uint32 i=0;i<size;i++) refs[i]=q.field(1,i).number;
+        q.clear();
+    }
+    bool next(int64 &ref) {
+        if (pos>=size) return false;
+        ref=refs[pos++];
+        return true;
+    }
+};
+
+struct MatchScan {
+    MatchProgram *p;
+    SlotData data[GM_SLOTS];
+    StartNodes seeds;
+    TupleDesc desc;
+    Result output;
+    MatchMetrics stats;
+    int64 values[GM_SLOTS];
+
+    void setup(Datum graph,Datum params) {
+        Oid type=25;
+        Query catalog;
+        catalog.run("SELECT vertex_label FROM pgadj_p0.graph_mapping WHERE graph_name=$1",
+                    true,1,&type,&graph);
+        if (catalog.count!=1) elog(ERROR,"pgadj: unknown graph");
+        const char *base=catalog.string(1);
+        if (desc->natts!=p->ncols) elog(ERROR,"pgadj: wrong number of graph columns");
+        for (int i=0;i<p->nslots;i++) {
+            GraphPlan &g=*p->slots[i].fields;
+            for (int k=0;k<g.nlabels[0];k++)
+                if (!strcmp(base,g.labels[0][k])) g.labels[0][k]=nullptr;
+            if (i==p->anchor) g.limit=p->limit;
+            if (g.ntests || g.limit.set) resolve_parameters(g,params);
+            if (i==p->anchor) p->limit=g.limit;
+            Native *n=new (palloc0(sizeof(Native))) Native{g,desc,output};
+            data[i].native=n;
+            n->metadata();
+        }
+        catalog.clear();
+        if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native);
+        stats.starts=seeds.size;
+    }
+};
+}

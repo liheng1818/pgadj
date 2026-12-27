@@ -52,6 +52,8 @@ static void resolve_parameters(GraphPlan &p,Datum json)
     if (p.eid.set && p.eid.literal<1) elog(ERROR,"pgadj: invalid eid");
 }
 
+#include "match_scan.h"
+
 static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,TupleDesc desc,bool physical)
 {
     auto out=static_cast<Result*>(MemoryContextAllocZero(context,sizeof(Result)));
