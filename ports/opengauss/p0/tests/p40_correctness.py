@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 
-from p40 import Session, graph, require, profile, report
+from p40 import Session, graph, require, profile, report, wait_for_locks
 
 
 def addr(db):
@@ -109,6 +109,33 @@ def reuse(w, r):
     raise RuntimeError('no exact reuse observed')
 
 
+def endpoint_races(writer, contender):
+    """Check both lock orders and both transaction outcomes on a real peer."""
+    drop = 'MATCH (v:V {kid:1}) DETACH DELETE v'
+    with Session() as monitor, ThreadPoolExecutor(max_workers=1) as pool:
+        pid = int(contender.one('SELECT pg_backend_pid()'))
+        for remove_first in (True, False):
+            for commit in (True, False):
+                writer.nodes(2)
+                writer.query('BEGIN')
+                try:
+                    if remove_first:
+                        writer.fetch_params(drop, {})
+                        job = pool.submit(contender.op, 'EC', s=1, t=2, v=17)
+                    else:
+                        writer.expect('EC', 1, 2, [17], 17)
+                        job = pool.submit(contender.fetch_params, drop, {})
+                    wait_for_locks(monitor, [pid], [job])
+                finally:
+                    writer.query('COMMIT' if commit else 'ROLLBACK')
+                survives = remove_first and not commit
+                require(job.result(timeout=15) == ([17] if survives else []), 'stale write after wait')
+                writer.verify([(1, 2, 17)] if survives else [])
+                require(set(graph(writer)[0]) == ({1, 2} if survives else {2}), 'wrong endpoints')
+                writer.clear_fixture()
+    report(test='delete versus create', orders=2, outcomes=2)
+
+
 def races(w, r):
     w.nodes(256)
     for k in range(2,131):
@@ -173,6 +200,7 @@ if __name__ == '__main__':
                 raise RuntimeError('physical key exposed to Cypher')
         writer.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
         movement(writer,reader)
+        endpoint_races(writer,reader)
         races(writer,reader)
         reuse(writer,reader)
         writer.query('ALTER TABLE pgadj_p0.edge DROP COLUMN payload')
