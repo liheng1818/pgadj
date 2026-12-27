@@ -191,74 +191,6 @@ struct Native {
                              p.order[i]<0 ? " DESC NULLS FIRST" : " ASC NULLS LAST");
         if (p.limit.set) { q.add(" LIMIT "); q.num(p.limit.literal); }
     }
-    void read() {
-        // A single match on an indexed business property can anchor the
-        // adjacency scan just like a kid. Use the original read snapshot.
-        // A non-unique match must keep all sources and parallel edges.
-        if (p.expand && !p.key.set) {
-            for (int i=0;i<p.ntests;i++) {
-                const Binding &test=p.tests[i];
-                if (owners[test.field]!=SRC || test.compare!=2) continue;
-                Statement seek;
-                seek.add("SELECT a.kid FROM pgadj_p0.person a WHERE true");
-                constraints(seek,SRC);
-                seek.add(" LIMIT 2");
-                seek.execute(true);
-                if (seek.count==1) {
-                    p.key.literal=seek.field(1).number;
-                    p.key.set=1;
-                }
-                seek.clear();
-                break;
-            }
-        }
-        Statement q;
-        projection(q);
-        if (!p.expand) q.add(" FROM pgadj_p0.person a WHERE true");
-        else {
-            // Anchored traversal starts at X1. Unanchored predicates can start
-            // at an edge UBTree. Both use the original statement snapshot.
-            bool fetch=!p.key.set;
-            for (int i=0;i<p.ntests;i++) fetch |= owners[p.tests[i].field]==REL;
-            for (int i=0;i<p.ncols;i++) fetch |= owners[p.out[i]]==REL;
-            q.add(" FROM ");
-            if (p.key.set) {
-                q.add("pgadj_p0.neighbors((SELECT x1ref FROM pgadj_p0.person WHERE kid=");
-                q.num(p.key.literal);
-                q.add("),");
-                if (p.ntypes==1) {
-                    q.add("coalesce((SELECT type_id FROM pgadj_p0.relationship_types WHERE type_name=");
-                    q.str(p.types[0]); q.add("),-1)");
-                } else q.add("-1");
-                q.add(p.reverse ? ",-1) " : ",1) ");
-                if (fetch) q.add("n JOIN pgadj_p0.edge e ON e.ctid=pgadj_p0.edge_tid(n.eid) ");
-            } else q.add("pgadj_p0.edge e ");
-            if (fetch) {
-                q.add("JOIN pgadj_p0.person a ON a.kid=pgadj_p0.word(");
-                q.add(p.reverse ? "e.dst" : "e.src");
-                q.add(",2) JOIN pgadj_p0.person b ON b.kid=pgadj_p0.word(");
-                q.add(p.reverse ? "e.src" : "e.dst");
-                q.add(",2) WHERE ");
-                q.add(p.reverse ? "e.dst=a.x1ref AND e.src=b.x1ref" : "e.src=a.x1ref AND e.dst=b.x1ref");
-            } else {
-                // The arc already has both the type and peer X1Ref.
-                q.add("e JOIN pgadj_p0.person b ON b.kid=pgadj_p0.word(e.neighbor,2) "
-                      "CROSS JOIN pgadj_p0.person a WHERE e.neighbor=b.x1ref");
-            }
-            if (p.ntypes) {
-                q.add(" AND e.rel_type IN (SELECT type_id FROM pgadj_p0.relationship_types WHERE type_name IN (");
-                for (int i=0;i<p.ntypes;i++) { if (i) q.add(","); q.str(p.types[i]); }
-                q.add("))");
-            }
-            if (p.peer.set) { q.add(" AND b.kid="); q.num(p.peer.literal); }
-            constraints(q,DST);
-            constraints(q,REL);
-        }
-        if (p.key.set) { q.add(" AND a.kid="); q.num(p.key.literal); }
-        constraints(q,SRC);
-        ordering(q);
-        capture(q,true);
-    }
     void returned(Scalar *handles=nullptr,uint32 n=0) {
         if (!p.ncols) return;
         Statement q;
@@ -476,7 +408,6 @@ struct Native {
     }
     void execute() {
         metadata();
-        if (p.action==READ_GRAPH) { read(); return; }
         Dml sql;
         sql.perform("SELECT pgadj_p0.check_writer()");
         if (p.action==NEW_NODE) {

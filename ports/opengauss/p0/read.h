@@ -26,13 +26,6 @@ struct Query {
         Datum d=SPI_getbinval(table->vals[i],table->tupdesc,col,&missing);
         return {missing ? 0 : DatumGetInt64(d),missing};
     }
-    char *string(int col,uint32 i=0) const
-    {
-        if (!table || i>=count) elog(ERROR,"pgadj: missing result");
-        char *s=SPI_getvalue(table->vals[i],table->tupdesc,col);
-        if (!s) elog(ERROR,"pgadj: null value");
-        return s;
-    }
     void clear() { if (table) SPI_freetuptable(table); table=nullptr; }
 };
 
@@ -41,6 +34,24 @@ struct Entity {
     Scalar ts;
     bool lookup(int64 key,bool read)
     {
+        if (read) {
+            Relation rel=graphRelation("person");
+            IndexAccess path={};
+            if (!path.open(rel,graphAtt(rel,"kid",INT8OID),2,Int64GetDatum(key)))
+                elog(ERROR,"pgadj: missing vertex UBTree");
+            path.seek(Int64GetDatum(key));
+            auto row=path.next();
+            bool found=row!=nullptr;
+            if (found) {
+                ref=DatumGetInt64(required(rel,row,graphAtt(rel,"x1ref",INT8OID)));
+                Datum value=uheap_getattr(row,graphAtt(rel,"ts",INT8OID),rel->rd_att,&ts.missing);
+                ts.number=ts.missing ? 0 : DatumGetInt64(value);
+            }
+            path.close();
+            relation_close(rel,AccessShareLock);
+            return found;
+        }
+        // The old delete operation still needs its post-lock write snapshot.
         Oid type=INT8_TYPE;
         Datum arg=Int64GetDatum(key);
         Query q;
@@ -130,43 +141,34 @@ struct PropertyBatch {
     Scalar values[N];
     void load(bool physical)
     {
-        // Keep the original keys for restoring traversal order. A native
-        // tid[] predicate lets Ustore fetch with the caller's MVCC snapshot.
-        ItemPointerData tids[N];
-        Datum args[N];
-        if (physical) {
-            for (int i=0;i<count;i++) {
-                tids[i]=edgePosition(DatumGetInt64(ids[i]));
-                args[i]=PointerGetDatum(&tids[i]);
+        Relation rel=graphRelation("edge");
+        int ts=graphAtt(rel,"ts",INT8OID);
+        IndexAccess path={};
+        TupleTableSlot *slot=nullptr;
+        if (physical) slot=MakeSingleTupleTableSlot(rel->rd_att,false,rel->rd_tam_ops);
+        else if (!path.open(rel,graphAtt(rel,"eid",INT8OID),2,ids[0]))
+            elog(ERROR,"pgadj: missing legacy edge UBTree");
+        for (int i=0;i<count;i++) {
+            UHeapTuple row=nullptr;
+            if (physical) {
+                auto tid=edgePosition(DatumGetInt64(ids[i]));
+                alignas(8) char bytes[BLCKSZ];
+                UHeapTupleData tuple={};
+                tuple.t_bucketId=InvalidBktId;
+                tuple.disk_tuple=(UHeapDiskTuple)bytes;
+                if (UHeapFetchRow(rel,&tid,GetActiveSnapshot(),slot,&tuple))
+                    row=(UHeapTuple)slot->tts_tuple;
+            } else {
+                path.seek(ids[i]);
+                row=path.next();
             }
+            if (!row) elog(ERROR,"pgadj: missing edge property row");
+            Datum v=uheap_getattr(row,ts,rel->rd_att,&values[i].missing);
+            values[i].number=values[i].missing ? 0 : DatumGetInt64(v);
         }
-        ArrayType *a=physical ? construct_array(args,count,27,sizeof(ItemPointerData),false,'s')
-                              : construct_array(ids,count,INT8_TYPE,sizeof(int64),true,'d');
-        Oid type=physical ? 1010 : 1016; // tid[] or int8[]
-        Datum arg=PointerGetDatum(a);
-        Query q;
-        q.run(physical ?
-              "SELECT pgadj_p0.edge_ref(ctid),ts FROM pgadj_p0.edge WHERE ctid=ANY($1)" :
-              "SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY($1)",true,1,&type,&arg);
-        if (q.count!=uint32(count)) elog(ERROR,"pgadj: missing edge property row");
-        // The property row only knows its TID. Match on the physical address
-        // under this snapshot, retaining full handles in the adjacency batch.
-        auto key=[&](int64 id) { return physical ? int64(uint64(id) & TID_MASK) : id; };
-        int index[2*N]={};
-        for (int i=0;i<count;i++) {
-            unsigned pos=unsigned(q.field(1,i).number)%(2*N);
-            while (index[pos]) pos=(pos+1)%(2*N);
-            index[pos]=i+1;
-        }
-        for (int i=0;i<count;i++) {
-            int64 id=key(DatumGetInt64(ids[i]));
-            unsigned pos=unsigned(id)%(2*N);
-            while (index[pos] && key(q.field(1,index[pos]-1).number)!=id) pos=(pos+1)%(2*N);
-            if (!index[pos]) elog(ERROR,"pgadj: adjacency and edge disagree");
-            values[i]=q.field(2,index[pos]-1);
-        }
-        q.clear();
-        pfree(a);
+        if (slot) ExecDropSingleTupleTableSlot(slot);
+        path.close();
+        relation_close(rel,AccessShareLock);
     }
 };
 

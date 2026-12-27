@@ -7,20 +7,23 @@ PG_FUNCTION_INFO_V1(p4_cypher);
 }
 
 namespace {
-#include "engine/parameters.h"
 #include "match_scan.h"
 
 static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,TupleDesc desc,bool physical)
 {
     auto out=static_cast<Result*>(MemoryContextAllocZero(context,sizeof(Result)));
     out->context=context;
-    if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: SPI_connect failed");
     Mapping mapping=graphMapping(PG_GETARG_DATUM(0),physical);
     GraphPlan p;
     og_bind(text_to_cstring(PG_GETARG_TEXT_P(1)),&mapping,&p);
     if (desc->natts!=(p.ncols ? p.ncols : 1))
         elog(ERROR,"pgadj: RETURN column count differs from record definition");
     resolve_parameters(p,PG_GETARG_DATUM(2));
+    if (p.action==READ_GRAPH && p.native)
+        elog(ERROR,"pgadj: unsupported read shape outside GraphMatch");
+    if (p.action!=READ_GRAPH) {
+        if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: SPI_connect failed");
+    }
     if (p.native) {
         Native exec={p,desc,*out};
         exec.execute();
@@ -36,7 +39,9 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     else execute_write(p,mapping.reltype,*out);
     out->finish();
     out->plan=nullptr;
-    if (SPI_finish()<0) elog(ERROR,"pgadj: SPI_finish failed");
+    if (p.action!=READ_GRAPH) {
+        if (SPI_finish()<0) elog(ERROR,"pgadj: SPI_finish failed");
+    }
     return out;
 }
 

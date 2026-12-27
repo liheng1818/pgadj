@@ -2,7 +2,6 @@
 // in a prepared plan. Each scan owns its bound state.
 
 namespace {
-#include "engine/access.h"
 struct SlotData {
     Native *native;
     int ntypes, types[MAX_TYPES];
