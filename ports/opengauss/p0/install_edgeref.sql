@@ -1,4 +1,4 @@
--- P4-0 only. Run with ON_ERROR_STOP in a NEW private database. Never
+-- EdgeRef v2 only. Run with ON_ERROR_STOP in a NEW private database. Never
 -- migrate a live graph or switch the interpretation of existing arcs.
 \ir install.sql
 BEGIN;
@@ -23,6 +23,14 @@ CREATE TABLE pgadj_p0.edge (
 ) WITH (storage_type=ustore);
 CREATE FUNCTION pgadj_p0.edge_ref(tid) RETURNS bigint
 AS '$libdir/pgadj_p0','p4_edge_ref' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE FUNCTION pgadj_p0.edge_ref(tid,bigint) RETURNS bigint
+AS '$libdir/pgadj_p0','p4_edge_ref' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE OR REPLACE FUNCTION pgadj_p0.bucket(bigint) RETURNS integer
+AS '$libdir/pgadj_p0','p4_bucket' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+CREATE OR REPLACE FUNCTION pgadj_p0.dense_route(bigint,integer,bigint) RETURNS bigint
+AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
+CREATE OR REPLACE FUNCTION pgadj_p0.route_probe(bigint,integer,bigint,integer) RETURNS bigint
+AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.edge_tid(bigint) RETURNS tid
 AS '$libdir/pgadj_p0','p4_edge_tid' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
@@ -38,9 +46,13 @@ DECLARE
     tids tid[];
 BEGIN
     SELECT array_agg(pgadj_p0.edge_tid(v)) INTO tids FROM unnest(incident) v;
-    RETURN QUERY DELETE FROM pgadj_p0.edge
-        WHERE ctid=ANY(tids) AND (src=x OR dst=x)
-        RETURNING pgadj_p0.edge_ref(ctid),src,dst,rel_type;
+    -- Return the original handle with its route, even after multiple moves.
+    RETURN QUERY WITH removed AS (
+        DELETE FROM pgadj_p0.edge WHERE ctid=ANY(tids) AND (src=x OR dst=x)
+        RETURNING ctid AS old_tid,src,dst,rel_type
+    )
+    SELECT h,src,dst,rel_type FROM removed JOIN unnest(incident) h
+        ON pgadj_p0.edge_tid(h)=old_tid;
 END;
 $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
@@ -48,12 +60,14 @@ $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
 -- Caller holds both lifetime locks and the exclusive directed pair lock
 -- from before the match, and has the UPDATE RETURNING result. No stale
--- edge handle is accepted from the application. A move can change the
--- shard and tree key. Serialize this rare path on the two owners only.
+-- edge handle is accepted from the application. The tree order can change.
 CREATE FUNCTION pgadj_p0.retarget(s bigint,d bigint,typ integer,prev bigint,nxt bigint)
 RETURNS void AS $move$
 BEGIN
     IF prev=nxt THEN RETURN; END IF;
+    IF pgadj_p0.bucket(prev)<>pgadj_p0.bucket(nxt) THEN
+        RAISE EXCEPTION 'EdgeRef relocation changed bucket';
+    END IF;
     PERFORM pgadj_p0.lock_ref(least(s,d),false);
     IF s<>d THEN PERFORM pgadj_p0.lock_ref(greatest(s,d),false); END IF;
     PERFORM pgadj_p0.replace_side(s,d,typ,prev,nxt);

@@ -146,6 +146,9 @@ struct PropertyBatch {
               "SELECT pgadj_p0.edge_ref(ctid),ts FROM pgadj_p0.edge WHERE ctid=ANY($1)" :
               "SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY($1)",true,1,&type,&arg);
         if (q.count!=uint32(count)) elog(ERROR,"pgadj: missing edge property row");
+        // The property row only knows its TID. Match on the physical address
+        // under this snapshot, retaining full handles in the adjacency batch.
+        auto key=[&](int64 id) { return physical ? int64(uint64(id) & TID_MASK) : id; };
         int index[2*N]={};
         for (int i=0;i<count;i++) {
             unsigned pos=unsigned(q.field(1,i).number)%(2*N);
@@ -153,9 +156,9 @@ struct PropertyBatch {
             index[pos]=i+1;
         }
         for (int i=0;i<count;i++) {
-            int64 id=DatumGetInt64(ids[i]);
+            int64 id=key(DatumGetInt64(ids[i]));
             unsigned pos=unsigned(id)%(2*N);
-            while (index[pos] && q.field(1,index[pos]-1).number!=id) pos=(pos+1)%(2*N);
+            while (index[pos] && key(q.field(1,index[pos]-1).number)!=id) pos=(pos+1)%(2*N);
             if (!index[pos]) elog(ERROR,"pgadj: adjacency and edge disagree");
             values[i]=q.field(2,index[pos]-1);
         }

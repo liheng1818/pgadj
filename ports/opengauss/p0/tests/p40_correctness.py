@@ -26,11 +26,12 @@ def grow(db, mode, s, d, ts, salt):
                         f'JOIN pgadj_p0.edge e ON {predicate} AND e.src={a} AND e.dst={b} '
                         f'AND e.rel_type=7 AND e.ts={ts}')[0]
     target = f'ctid=pgadj_p0.edge_tid({old})' if mode == 'B' else f'eid={old}'
-    ref = 'pgadj_p0.edge_ref(ctid)' if mode == 'B' else 'eid'
+    ref = f'pgadj_p0.edge_ref(ctid,{old})' if mode == 'B' else 'eid'
     new, next_tid = db.query("UPDATE pgadj_p0.edge SET payload=(SELECT string_agg(md5(i::text||"
                              f"':{salt}'),'') FROM generate_series(1,192) i) WHERE {target} "
                              f"AND src={a} AND dst={b} AND rel_type=7 AND ts={ts} RETURNING {ref},ctid")[0]
     if mode == 'B' and new != old:
+        require(int(new)>>48 == int(old)>>48, 'relocation changed stable bucket')
         db.query(f'SELECT pgadj_p0.retarget({a},{b},7,{old},{new})')
     require((old != new) == (mode == 'B' and tid != next_tid), 'unexpected reference change')
     return tid, next_tid

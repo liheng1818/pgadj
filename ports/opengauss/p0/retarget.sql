@@ -94,11 +94,6 @@ BEGIN
         END LOOP;
         IF img[1]<>-1 THEN RAISE EXCEPTION 'missing compact leaf'; END IF;
     ELSE
-        IF pgadj_p0.dense_route(x,typ,abs(nxt))<>dest THEN
-            PERFORM pgadj_p0.edit_side(x,other_x,prev,typ,true,true);
-            PERFORM pgadj_p0.edit_side(x,other_x,nxt,typ,false,true);
-            RETURN;
-        END IF;
         img := pgadj_p0.dense_record(dest,x);
         IF img[3]<>typ OR img[1] NOT IN (-3,-5) THEN RAISE EXCEPTION 'invalid shard'; END IF;
         IF img[1]=-5 THEN

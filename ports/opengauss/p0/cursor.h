@@ -29,7 +29,8 @@ struct NeighborCursor {
         if (!limit) return;
         if (type>=0 && root) {
             DenseCursor probe(reader,owner,DenseCursor::ARCS);
-            if (probe.route(root,type,1)) return;
+            // Only testing whether this type has a directory entry.
+            if (probe.route(root,type,0)) return;
             root=0;
         }
         reader.sparse(owner,row,sparse);

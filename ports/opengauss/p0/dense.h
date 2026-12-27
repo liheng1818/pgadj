@@ -113,9 +113,8 @@ struct DenseCursor {
 
     // Returns zero for a sparse type, -1 for a compact directory entry,
     // or a stable physical shard reference. No scan of the other shards.
-    int64 route(int64 root, int t, int64 eid, int purpose=0)
+    int64 route(int64 root, int t, int index, int purpose=0)
     {
-        int index = bucket(eid);
         bool requireGroup = false;
         for (int level=0; root && level<8; ++level) {
             DenseBlock block;

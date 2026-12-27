@@ -43,7 +43,7 @@ def bucket(eid):
     return (z ^ (z >> 31)) & 63
 
 
-def dense_pairs(blocks, owner, root):
+def dense_pairs(blocks, owner, root, physical=False):
     """Decode the raw Ustore columns without the extension's C++ reader."""
     pairs = []
     groups = set()
@@ -99,7 +99,8 @@ def dense_pairs(blocks, owner, root):
                 last = None
                 for peer, eid in zip(data[::2], data[1::2]):
                     other, actual = unpack(peer)
-                    require(t == actual and heads[bucket(eid)] == leaf, 'bad routing')
+                    slot = (abs(eid) >> 48) & 63 if physical else bucket(eid)
+                    require(t == actual and heads[slot] == leaf, 'bad routing')
                     if a[0] == -5:
                         key = (1 if other == owner else (2 if eid < 0 else 0), other, abs(eid))
                         require(last is None or last < key, 'unsorted leaf')
@@ -144,12 +145,13 @@ def graph(db):
     for e, s, d, t in db.query(f'SELECT {key},src,dst,rel_type FROM pgadj_p0.edge'):
         if physical:
             block, offset = map(int, e.strip('()').split(','))
-            e = (4 << 48) | (block << 16) | offset
+            e = (block << 16) | offset
         s, d, e = int(s), int(d), int(e)
         require(s in live and d in live and e > 0, 'dangling endpoint')
         edges[s, d, e, int(t)] += 1
         if d != s:
             edges[d, s, -e, int(t)] += 1
+    routes = {}
     actual = Counter()
     seen = set()
     xd = {int(r): words(payload) for r, payload in
@@ -170,7 +172,7 @@ def graph(db):
         else:
             require(frame[2] == 5 and frame[4:] == pairs, 'wrong X1 image')
         require(frame[:2] == [0, r] and len(pairs) == frame[2]*2, 'owner/capacity mismatch')
-        dense, types = dense_pairs(blocks, r, root)
+        dense, types = dense_pairs(blocks, r, root, physical)
         end = 2*frame[3]
         require(not any(pairs[end:]), 'nonempty spare slot')
         pairs = pairs[:end]
@@ -182,6 +184,12 @@ def graph(db):
         for peer, eid in zip(pairs[::2], pairs[1::2]):
             peer, rel_type = unpack(peer)
             require(peer in live and eid, 'broken or noncompact arc')
+            if physical:
+                handle = abs(eid)
+                require(handle >> 54 == 5, 'unexpected EdgeRef format')
+                tid = handle & ((1 << 48)-1)
+                require(routes.setdefault(tid, handle)==handle, 'route differs at two ends')
+                eid = tid if eid > 0 else -tid
             actual[r, peer, eid, rel_type] += 1
     require(not blocks, 'orphan Dense rows')
     require(not xd, 'orphan XD rows')

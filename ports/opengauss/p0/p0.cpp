@@ -13,6 +13,8 @@ PG_FUNCTION_INFO_V1(p1_type);
 PG_FUNCTION_INFO_V1(p0_tid);
 PG_FUNCTION_INFO_V1(p4_edge_ref);
 PG_FUNCTION_INFO_V1(p4_edge_tid);
+PG_FUNCTION_INFO_V1(p4_bucket);
+PG_FUNCTION_INFO_V1(p4_route);
 PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
 PG_FUNCTION_INFO_V1(p1_frame);
@@ -61,14 +63,21 @@ ItemPointerData position(int64 ref)
     return decodeTid(ref);
 }
 
-// The P4-0 fixture has one edge relation. Tag 4 never enters Reader's
-// store arrays. Incoming arcs negate the entire positive reference.
-constexpr int64 EDGE_TAG = int64(4) << STORE_SHIFT;
+// Positive magnitude: tag 5 (9 bits), stable bucket (6), Ustore TID (48).
+// Negate the entire reference for incoming arcs. Reject the old P4-0 tag.
+// Separate SQL bindings keep every positive bigint legal in the EID profile.
+constexpr unsigned TAG_SHIFT = STORE_SHIFT + 6;
+constexpr int64 EDGE_TAG = int64(5) << TAG_SHIFT;
 ItemPointerData edgePosition(int64 ref)
 {
-    if (kind(ref)!=4)
-        elog(ERROR,"pgadj: invalid EdgeRef tag");
+    if ((uint64(ref) >> TAG_SHIFT) != 5)
+        elog(ERROR,"pgadj: invalid EdgeRef tag, rebuild the graph index");
     return decodeTid(ref);
+}
+int edgeBucket(int64 ref)
+{
+    edgePosition(ref);
+    return kind(ref) & 63;
 }
 
 // An adjacency always targets X1, so its high 16 bits hold the type
@@ -234,7 +243,12 @@ extern "C" Datum p2_record(PG_FUNCTION_ARGS)
     PG_RETURN_ARRAYTYPE_P(construct_array(values,128,INT8_TYPE,sizeof(int64),true,'d'));
 }
 
-extern "C" Datum p2_route(PG_FUNCTION_ARGS)
+extern "C" Datum p4_bucket(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT32(edgeBucket(PG_GETARG_INT64(0)));
+}
+
+static Datum routeBucket(FunctionCallInfo fcinfo, int index)
 {
     Reader r;
     int64 x[16], owner=PG_GETARG_INT64(0);
@@ -243,9 +257,19 @@ extern "C" Datum p2_route(PG_FUNCTION_ARGS)
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
     DenseCursor cursor(r,owner,DenseCursor::ARCS,t);
-    int64 result=cursor.route(x[5],t,PG_GETARG_INT64(2),PG_NARGS()>3 ? PG_GETARG_INT32(3) : 0);
+    int64 result=cursor.route(x[5],t,index,PG_NARGS()>3 ? PG_GETARG_INT32(3) : 0);
     r.close();
     PG_RETURN_INT64(result);
+}
+
+extern "C" Datum p2_route(PG_FUNCTION_ARGS)
+{
+    return routeBucket(fcinfo,bucket(PG_GETARG_INT64(2)));
+}
+
+extern "C" Datum p4_route(PG_FUNCTION_ARGS)
+{
+    return routeBucket(fcinfo,edgeBucket(PG_GETARG_INT64(2)));
 }
 
 extern "C" Datum p2_shard_scan(PG_FUNCTION_ARGS)
@@ -383,8 +407,10 @@ extern "C" Datum p4_edge_ref(PG_FUNCTION_ARGS)
     auto t = reinterpret_cast<ItemPointer>(PG_GETARG_POINTER(0));
     if (!ItemPointerIsValid(t) || ItemPointerGetBlockNumber(t)==InvalidBlockNumber)
         elog(ERROR,"pgadj: invalid edge TID");
-    PG_RETURN_INT64(EDGE_TAG | (int64(ItemPointerGetBlockNumber(t))<<BLOCK_SHIFT)
-                    | ItemPointerGetOffsetNumber(t));
+    const int64 tid=(int64(ItemPointerGetBlockNumber(t))<<BLOCK_SHIFT) | ItemPointerGetOffsetNumber(t);
+    // Only new edges derive a bucket from their TID. Moves keep the old one.
+    const int route=PG_NARGS()==2 ? edgeBucket(PG_GETARG_INT64(1)) : bucket(tid);
+    PG_RETURN_INT64(EDGE_TAG | (int64(route)<<STORE_SHIFT) | tid);
 }
 
 extern "C" Datum p4_edge_tid(PG_FUNCTION_ARGS)

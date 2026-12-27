@@ -128,9 +128,9 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
         // scan for every pair. Collect matching handles once, then perform
         // the equivalent key/TID lookup in the very same SPI snapshot.
         matches.exec(p.physical_edges ?
-                     "SELECT pgadj_p0.edge_ref(ctid),ts FROM pgadj_p0.edge "
-                     "WHERE ctid=ANY(ARRAY(SELECT pgadj_p0.edge_tid(n.eid) "
-                     "FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n)) "
+                     "WITH handles AS (SELECT n.eid AS h FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n) "
+                     "SELECT h,ts FROM handles JOIN pgadj_p0.edge e ON e.ctid=pgadj_p0.edge_tid(h) "
+                     "WHERE e.ctid=ANY(ARRAY(SELECT pgadj_p0.edge_tid(h) FROM handles)) "
                      "AND src=$1 AND dst=$3 AND rel_type=$2 ORDER BY 1" :
                      "SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY(ARRAY(SELECT n.eid "
                      "FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n)) "
@@ -145,7 +145,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
             else if (p.value.set) {
                 if (p.physical_edges) {
                     sql.exec("UPDATE pgadj_p0.edge SET ts=$1 WHERE ctid=pgadj_p0.edge_tid($2) "
-                             "AND src=$3 AND dst=$4 AND rel_type=$5 RETURNING pgadj_p0.edge_ref(ctid)",
+                             "AND src=$3 AND dst=$4 AND rel_type=$5 RETURNING pgadj_p0.edge_ref(ctid,$2)",
                              {ts,id,val(a.ref),val(b.ref),typ});
                     if (sql.count!=1) sql.changed();
                     Scalar next=sql.field(1);
