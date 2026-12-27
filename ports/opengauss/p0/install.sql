@@ -27,12 +27,12 @@ CREATE TABLE pgadj_p0.person (
     kid bigint PRIMARY KEY, name text NOT NULL, x1ref bigint NOT NULL, ts bigint
 ) WITH (storage_type=ustore);
 CREATE TABLE pgadj_p0.edge (
-    eid bigint PRIMARY KEY CHECK (eid>0), src bigint NOT NULL, dst bigint NOT NULL,
+    src bigint NOT NULL, dst bigint NOT NULL,
     rel_type integer NOT NULL CHECK(rel_type BETWEEN 0 AND 65535), ts bigint
 ) WITH (storage_type=ustore);
 
 -- One mutable graph per database. Map its labels to the existing Ustore
--- projection and use the person(kid) and edge(eid) UBTrees for property seeks.
+-- projection and use the person(kid) UBTree for property seeks.
 CREATE TABLE pgadj_p0.graph_mapping (
     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
     graph_name text NOT NULL, vertex_label text NOT NULL, edge_label text NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE pgadj_p0.graph_mapping (
 ) WITH (storage_type=ustore);
 INSERT INTO pgadj_p0.graph_mapping(graph_name,vertex_label,edge_label,rel_type)
 VALUES ('lb','V','R',7);
-CREATE SEQUENCE pgadj_p0.cypher_eid;
+
 
 -- Fixed non-null words: flags=0 for mutable vertices, 1 for the isolated
 -- benchmark ring. Five inline arcs. Positive EID = outgoing, negative =
@@ -195,11 +195,11 @@ CREATE TABLE pgadj_p0.dense (
 -- Mutable Dense blocks share the fixed 128-word P0 relation, using negative
 -- record tags. Positions below are one-based. See dense.h for the reader.
 CREATE FUNCTION pgadj_p0.bucket(bigint) RETURNS integer
-AS '$libdir/pgadj_p0','p2_bucket' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
+AS '$libdir/pgadj_p0','p4_bucket' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.dense_record(bigint,bigint) RETURNS bigint[]
 AS '$libdir/pgadj_p0','p2_record' LANGUAGE C STABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.dense_route(bigint,integer,bigint) RETURNS bigint
-AS '$libdir/pgadj_p0','p2_route' LANGUAGE C STABLE STRICT NOT FENCED;
+AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.scan_words(bigint,integer,integer,integer) RETURNS bigint[]
 AS '$libdir/pgadj_p0','p2_scan' LANGUAGE C STABLE STRICT NOT FENCED;
 
@@ -277,106 +277,6 @@ $dir$ LANGUAGE plpgsql VOLATILE STRICT;
 
 -- One-time graph. Insert from the tail so every hop points at an existing
 -- node. Node 1 owns the hot directory. Its 32 leaves have independent TIDs.
-CREATE FUNCTION pgadj_p0.seed(n integer) RETURNS integer AS $seed$
-DECLARE
-    i integer;
-    t tid;
-    root_ref bigint;
-    xref bigint;
-    dref bigint;
-    tail_x1 bigint;
-    tail_xd bigint;
-    prev bigint := 0;
-    cols text := 'shard,writes,peer,eid';
-    vals text := '0';
-BEGIN
-    IF n IS NULL OR n < 2 OR n > 1000000 THEN
-        RAISE EXCEPTION 'P0 fixture requires 2..1000000 vertices';
-    END IF;
-    LOCK TABLE pgadj_p0.person IN EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM pgadj_p0.person) THEN
-        RAISE EXCEPTION 'P0 fixture already initialized';
-    END IF;
-    FOR i IN REVERSE n..1 LOOP
-        IF i=1 THEN
-            FOR j IN 1..32 LOOP
-                INSERT INTO pgadj_p0.dense(shard,peer) VALUES(j,prev) RETURNING ctid INTO t;
-                vals := vals || ',' || pgadj_p0.ref(3,t);
-                IF j>=4 THEN cols := cols || ',w' || j; END IF;
-            END LOOP;
-            EXECUTE 'INSERT INTO pgadj_p0.dense(' || cols || ') VALUES(' || vals || ') RETURNING ctid' INTO t;
-            root_ref := pgadj_p0.ref(3,t);
-        END IF;
-        INSERT INTO pgadj_p0.xd(payload)
-            VALUES(ARRAY[1::bigint,0,prev,0] || array_fill(0::bigint,ARRAY[188])) RETURNING ctid INTO t;
-        dref := pgadj_p0.ref(2,t);
-        INSERT INTO pgadj_p0.x1(flags,xdref,dense_root,peer)
-            VALUES(1,dref,coalesce(root_ref,0),prev) RETURNING ctid INTO t;
-        xref := pgadj_p0.ref(1,t);
-        INSERT INTO pgadj_p0.person VALUES(i,'bench-'||i,xref);
-        IF i=n THEN
-            tail_x1 := xref;
-            tail_xd := dref;
-        END IF;
-        prev := xref;
-    END LOOP;
-    -- Close the ring for arbitrarily long reads.
-    UPDATE pgadj_p0.x1 SET peer=prev WHERE ctid=pgadj_p0.pos(tail_x1) RETURNING ctid INTO t;
-    IF NOT FOUND OR pgadj_p0.ref(1,t)<>tail_x1 THEN
-        RAISE EXCEPTION 'X1 moved while closing the ring';
-    END IF;
-    UPDATE pgadj_p0.xd SET payload[3]=prev WHERE ctid=pgadj_p0.pos(tail_xd) RETURNING ctid INTO t;
-    IF NOT FOUND OR pgadj_p0.ref(2,t)<>tail_xd THEN
-        RAISE EXCEPTION 'XD moved while closing the ring';
-    END IF;
-    RETURN n;
-END;
-$seed$ LANGUAGE plpgsql VOLATILE;
-
--- One operation replaces one physical adjacency pair, never whole-graph EC.
--- No fetch/modify/store of a stale counter. UPDATE owns locking and recheck.
--- An unexpected relocation aborts the caller's transaction before publication.
-CREATE FUNCTION pgadj_p0.replace_arc(r bigint, destination bigint, new_eid bigint,
-                                      split_eid boolean DEFAULT false)
-RETURNS bigint AS $update$
-DECLARE
-    k integer := r >> 48;
-    target tid := pgadj_p0.pos(r);
-    actual tid;
-    total bigint;
-BEGIN
-    IF new_eid <= 0 OR (destination >> 48) <> 1 THEN
-        RAISE EXCEPTION 'invalid edge or target';
-    END IF;
-    IF pgadj_p0.word(destination,0)<>1 THEN
-        RAISE EXCEPTION 'replace_arc requires a fixed benchmark target';
-    END IF;
-    IF split_eid AND k<>2 THEN
-        RAISE EXCEPTION 'split layout is for XD only';
-    END IF;
-    IF k=1 THEN
-        UPDATE pgadj_p0.x1 SET writes=writes+1,peer=destination,eid=new_eid
-            WHERE ctid=target AND flags=1 RETURNING ctid,writes INTO actual,total;
-    ELSIF k=2 AND split_eid THEN
-        -- Control: exactly the same logical write with EID at the other end.
-        UPDATE pgadj_p0.xd SET payload[2]=payload[2]+1,payload[3]=destination,payload[192]=new_eid
-            WHERE ctid=target AND payload[1]=1 RETURNING ctid,payload[2] INTO actual,total;
-    ELSIF k=2 THEN
-        UPDATE pgadj_p0.xd SET payload[2]=payload[2]+1,payload[3]=destination,payload[4]=new_eid
-            WHERE ctid=target AND payload[1]=1 RETURNING ctid,payload[2] INTO actual,total;
-    ELSIF k=3 THEN
-        UPDATE pgadj_p0.dense SET writes=writes+1,peer=destination,eid=new_eid
-            WHERE ctid=target AND shard BETWEEN 1 AND 32 RETURNING ctid,writes INTO actual,total;
-    ELSE
-        RAISE EXCEPTION 'not a mutable P0 reference';
-    END IF;
-    IF NOT FOUND OR actual IS NULL OR actual <> target THEN
-        RAISE EXCEPTION 'P0 reference stale or tuple moved, transaction must abort';
-    END IF;
-    RETURN total;
-END;
-$update$ LANGUAGE plpgsql VOLATILE STRICT;
-
 CREATE FUNCTION pgadj_p0.check_writer()
 RETURNS void AS '$libdir/pgadj_p0','p13_check_writer' LANGUAGE C VOLATILE NOT FENCED;
 
@@ -426,19 +326,6 @@ BEGIN
 END;
 $guard$ LANGUAGE plpgsql VOLATILE STRICT;
 
--- Handle-dependent operations shared by the two installation profiles.
-CREATE FUNCTION pgadj_p0.edge_type_at(edge_key bigint, s bigint, d bigint)
-RETURNS integer AS '$libdir/pgadj_p0','p13_eid_type' LANGUAGE C STABLE STRICT NOT FENCED;
-
-CREATE FUNCTION pgadj_p0.detach_rows(x bigint, incident bigint[])
-RETURNS TABLE(edge_key bigint,source_ref bigint,target_ref bigint,typ integer)
-AS $rows$
-BEGIN
-    RETURN QUERY DELETE FROM pgadj_p0.edge
-        WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type;
-END;
-$rows$ LANGUAGE plpgsql VOLATILE STRICT;
-
 -- Call only with both vertex lifetimes protected and endpoints resolved
 -- after waiting. The Cypher writer can reuse those exact references.
 CREATE FUNCTION pgadj_p0.lock_routes(s bigint,d bigint,edge_key bigint,typ integer,deleting boolean)
@@ -459,32 +346,6 @@ BEGIN
                  CASE WHEN s<=d THEN right_shard ELSE left_shard END];
 END;
 $routes$ LANGUAGE plpgsql VOLATILE STRICT;
-
--- The snapshots in these VOLATILE functions must advance after a wait.
--- No physical lock upgrade. Order all keys within each class before DML:
--- lifetime, owner, physical shard, then edge row. Null type means delete.
-CREATE FUNCTION pgadj_p0.lock_pair(src_key bigint, dst_key bigint, edge_key bigint, typ integer)
-RETURNS bigint[] AS $pair$
-DECLARE
-    s bigint;
-    d bigint;
-    deleting boolean := typ IS NULL;
-BEGIN
-    PERFORM pgadj_p0.check_writer();
-    PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
-    IF src_key<>dst_key THEN
-        PERFORM pg_advisory_xact_lock_shared(greatest(src_key,dst_key));
-    END IF;
-    s := (SELECT x1ref FROM pgadj_p0.person WHERE kid=src_key);
-    d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
-    IF s IS NULL OR d IS NULL THEN RETURN NULL; END IF;
-    IF typ IS NULL THEN
-        typ := pgadj_p0.edge_type_at(edge_key,s,d);
-        IF typ IS NULL THEN RETURN NULL; END IF;
-    END IF;
-    RETURN pgadj_p0.lock_routes(s,d,edge_key,typ,deleting);
-END;
-$pair$ LANGUAGE plpgsql VOLATILE;
 
 -- A mutable X1 has either its inline pairs or exactly one XDRef.
 -- Within an XD size class only the XD payload changes. On migration insert
@@ -660,51 +521,6 @@ BEGIN
 END;
 $side$ LANGUAGE plpgsql VOLATILE STRICT;
 
-CREATE FUNCTION pgadj_p0.add_edge(src_key bigint, dst_key bigint, edge_key bigint, edge_type integer DEFAULT 1)
-RETURNS boolean AS $add$
-DECLARE
-    endpoints bigint[];
-    s bigint;
-    d bigint;
-BEGIN
-    IF edge_key<=0 THEN RAISE EXCEPTION 'expected positive EID'; END IF;
-    endpoints := pgadj_p0.lock_pair(src_key,dst_key,edge_key,edge_type);
-    IF endpoints IS NULL THEN RETURN false; END IF;
-    s := endpoints[1];
-    d := endpoints[2];
-    INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type) VALUES(edge_key,s,d,edge_type);
-    IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false,endpoints[5]=0); END IF;
-    PERFORM pgadj_p0.edit_side(s,d,edge_key,edge_type,false,endpoints[4]=0);
-    IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,edge_type,false,endpoints[5]=0); END IF;
-    RETURN true;
-END;
-$add$ LANGUAGE plpgsql VOLATILE STRICT;
-
--- Match both directed endpoints as well as the EID. Negative signs are
--- internal to incoming adjacency, including when a peer has parallel edges.
-CREATE FUNCTION pgadj_p0.delete_edge(src_key bigint, dst_key bigint, edge_key bigint)
-RETURNS boolean AS $remove$
-DECLARE
-    endpoints bigint[];
-    s bigint;
-    d bigint;
-    e record;
-BEGIN
-    endpoints := pgadj_p0.lock_pair(src_key,dst_key,edge_key,NULL);
-    IF endpoints IS NULL THEN RETURN false; END IF;
-    s := endpoints[1];
-    d := endpoints[2];
-    FOR e IN DELETE FROM pgadj_p0.edge
-        WHERE eid=edge_key AND src=s AND dst=d AND rel_type=endpoints[3] RETURNING rel_type LOOP
-        IF d<s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
-        PERFORM pgadj_p0.edit_side(s,d,edge_key,e.rel_type,true);
-        IF d>s THEN PERFORM pgadj_p0.edit_side(d,s,-edge_key,e.rel_type,true); END IF;
-        RETURN true;
-    END LOOP;
-    RETURN false;
-END;
-$remove$ LANGUAGE plpgsql VOLATILE STRICT;
-
 CREATE FUNCTION pgadj_p0.delete_person(person_key bigint, detach boolean DEFAULT false)
 RETURNS boolean AS $delete$
 DECLARE
@@ -776,7 +592,3 @@ $delete$ LANGUAGE plpgsql VOLATILE STRICT;
 \ir maintenance.sql
 \ir traversal.sql
 \ir cypher.sql
-
-REVOKE ALL ON ALL TABLES IN SCHEMA pgadj_p0 FROM PUBLIC;
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA pgadj_p0 FROM PUBLIC;
-COMMIT;

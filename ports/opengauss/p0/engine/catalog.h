@@ -46,7 +46,7 @@ static void visitRows(Relation r,F visit)
     tableam_scan_end(scan);
 }
 
-static Mapping graphMapping(Datum graph,bool physical)
+static Mapping graphMapping(Datum graph)
 {
     Relation r=graphRelation("graph_mapping");
     int name=graphAtt(r,"graph_name",TEXTOID),vertex=graphAtt(r,"vertex_label",TEXTOID);
@@ -56,7 +56,7 @@ static Mapping graphMapping(Datum graph,bool physical)
         if (!DatumGetBool(DirectFunctionCall2(texteq,graph,required(r,t,name)))) return;
         if (map.vertex) elog(ERROR,"pgadj: ambiguous graph");
         map={TextDatumGetCString(required(r,t,vertex)),TextDatumGetCString(required(r,t,edge)),
-             DatumGetInt32(required(r,t,type)),physical};
+             DatumGetInt32(required(r,t,type))};
     });
     relation_close(r,AccessShareLock);
     if (!map.vertex) elog(ERROR,"pgadj: unknown graph");

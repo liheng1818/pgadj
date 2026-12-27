@@ -30,8 +30,7 @@ static Field column(Scope *s,Owner owner,const char *key) {
     if (owner==SRC && eq(key,"ts")) return SOURCE_TS;
     if (owner==DST && eq(key,"kid")) return PEER_KEY;
     if (owner==REL && eq(key,"ts")) return REL_TS;
-    if (!p->physical_edges && owner==REL && eq(key,"eid")) return REL_ID;
-    need(p->physical_edges && !eq(key,"eid") && !eq(key,"x1ref") &&
+    need(!eq(key,"x1ref") &&
          !eq(key,"src") && !eq(key,"dst") && !eq(key,"rel_type") && !eq(key,"labels"),
          "unmapped property");
     p->native=1;
@@ -116,7 +115,7 @@ static void set_property(GraphPlan *p,Field f,Node *n) {
     need(f==REL_TS || f==SOURCE_TS || f>=EXTRA,"immutable key");
     need(p->nwrites<MAX_PROPS,"too many properties");
     for (int i=0;i<p->nwrites;i++) need(p->writes[i].field!=f,"duplicate assignment");
-    Input in=p->physical_edges ? typed_value(n) : value(n);
+    Input in=typed_value(n);
     if (f==REL_TS || f==SOURCE_TS) {
         if (in.null_value || in.text) p->native=1;
         p->value=in;
@@ -139,15 +138,12 @@ static void props(Scope *s,Node *n,Input *key,bool creating,bool rel) {
         if (!rel && eq(name,"kid")) {
             need(!key->set,"duplicate kid");
             *key=value(expr);
-        } else if (rel && !p->physical_edges && creating && eq(name,"eid")) {
-            need(!p->eid.set,"duplicate eid");
-            p->eid=value(expr);
         } else {
             Owner o=rel ? REL : key==&p->key ? SRC : DST;
             Field f=column(s,o,name);
             if (creating) set_property(p,f,expr);
             else {
-                need(p->physical_edges,"unsupported or repeated property");
+
                 condition(p,f,expr,2);
             }
         }
@@ -165,7 +161,7 @@ static void vertex(Scope *s,Node *node,bool peer,bool creating) {
     }
     for (int j=0;j<MAX_LABELS;j++) {
         if (!labels[j] || eq(labels[j],s->map->vertex)) continue;
-        need(s->p->physical_edges,"unmapped vertex label");
+
         for (int i=0;i<j;i++) need(!eq(labels[i],labels[j]),"duplicate label");
         s->p->labels[peer][s->p->nlabels[peer]++]=labels[j];
         s->p->native=1;
@@ -173,7 +169,7 @@ static void vertex(Scope *s,Node *node,bool peer,bool creating) {
     need(!peer || !eq(v->name,s->source),"repeated endpoint variable");
     if (peer) s->peer=v->name;
     else s->source=v->name;
-    if (!peer && !v->name && s->p->physical_edges) s->source="";
+    if (!peer && !v->name) s->source="";
     props(s,v->props,peer ? &s->p->peer : &s->p->key,creating,false);
 }
 static void predicate(Scope *s,Node *n) {
@@ -183,7 +179,7 @@ static void predicate(Scope *s,Node *n) {
         foreach(c,((BoolExpr *)n)->args) predicate(s,lfirst(c));
         return;
     }
-    if (s->p->physical_edges && IsA(n,NullTest)) {
+    if (IsA(n,NullTest)) {
         NullTest *test=(NullTest *)n;
         need(s->p->ntests<MAX_PROPS,"too many conditions");
         s->p->native=1;
@@ -197,20 +193,14 @@ static void predicate(Scope *s,Node *n) {
     const char *op=strVal(linitial(e->name));
     Field f=property(s,e->lexpr);
     Input *key=f==SOURCE_KEY ? &s->p->key : f==PEER_KEY ? &s->p->peer : NULL;
-    if (key && (eq(op,"=") || !s->p->physical_edges)) {
+    if (key && eq(op,"=")) {
         need(eq(op,"=") && !key->set,"invalid or duplicate key equality");
         *key=value(e->rexpr);
         return;
     }
     int cmp=eq(op,"<") ? 1 : eq(op,"=") ? 2 : eq(op,"<=") ? 3 :
             eq(op,">") ? 4 : eq(op,"<>") ? 5 : eq(op,">=") ? 6 : 0;
-    if (s->p->physical_edges) condition(s->p,f,e->rexpr,cmp);
-    else {
-        need(cmp && !s->p->filter.set,"expected one numeric comparison");
-        s->p->tested=f;
-        s->p->filter=value(e->rexpr);
-        s->p->compare=cmp;
-    }
+    condition(s->p,f,e->rexpr,cmp);
 }
 static void pattern(Scope *s,Node *node,bool create,bool merge) {
     GraphPlan *p=s->p;
@@ -233,16 +223,11 @@ static void pattern(Scope *s,Node *node,bool create,bool merge) {
     need(list_length(r->types)<=MAX_TYPES,"too many relationship types");
     ListCell *type;
     foreach(type,r->types) p->types[p->ntypes++]=strVal(lfirst(type));
-    if (p->ntypes!=1 || !eq(r->label,s->map->relation)) {
-        need(p->physical_edges,"unmapped relationship or direction");
-        p->native=1;
-    }
-    need(!merge || !r->props || p->physical_edges,"MERGE by properties requires EdgeRef");
     p->reverse=r->dir==CYPHER_REL_DIR_LEFT;
     if (create) {
         cypher_node *a=linitial(parts), *b=llast(parts);
         need(!a->props && !b->props && !a->label && !b->label,"unexpected endpoint properties");
-        if (!merge && p->physical_edges && !s->source && !a->name && !b->name) {
+        if (!merge && !s->source && !a->name && !b->name) {
             // Two distinct new vertices, even though neither has a name.
             s->source=s->peer="";
             p->native=p->create_pair=1;
@@ -276,8 +261,7 @@ static void pattern(Scope *s,Node *node,bool create,bool merge) {
 }
 static void assign(Scope *s,cypher_set *set) {
     GraphPlan *p=s->p;
-    need(!s->assigned && (p->physical_edges || (!set->is_remove && list_length(set->items)==1)),
-         "invalid SET");
+    need(!s->assigned,"invalid SET");
     if (p->action==READ_GRAPH) p->action=p->expand ? CHANGE_EDGE : CHANGE_NODE;
     need(p->action==NEW_NODE || p->action==NEW_EDGE || p->action==CHANGE_NODE ||
          p->action==CHANGE_EDGE || p->action==MERGE_EDGE,"invalid SET target");
@@ -294,7 +278,7 @@ static void assign(Scope *s,cypher_set *set) {
 static void remember(Scope *s,cypher_with *w) {
     // Identity projection preserves the current binding. A predicate here
     // applies before RETURN, including any following LIMIT.
-    if (s->p->physical_edges && !s->p->expand && list_length(w->items)==(s->pair ? 2 : 1)) {
+    if (!s->p->expand && list_length(w->items)==(s->pair ? 2 : 1)) {
         ResTarget *a=linitial(w->items);
         need(!w->distinct && !w->order_by && !w->skip && !w->limit && !a->name,
              "invalid WITH binding");
@@ -332,7 +316,7 @@ static void project(Scope *s,cypher_return *ret) {
         } else if (IsA(r->val,FuncCall)) {
             FuncCall *fn=(FuncCall *)r->val;
             const char *fnname=list_length(fn->funcname)==1 ? strVal(linitial(fn->funcname)) : NULL;
-            if (p->physical_edges && fnname && (!pg_strcasecmp(fnname,"labels") ||
+            if (fnname && (!pg_strcasecmp(fnname,"labels") ||
                                                 !pg_strcasecmp(fnname,"type"))) {
                 need(!fn->agg_star && !fn->agg_distinct && !fn->agg_filter && !fn->over &&
                      !fn->agg_order && list_length(fn->args)==1,"invalid metadata function");
@@ -341,7 +325,7 @@ static void project(Scope *s,cypher_return *ret) {
                 f=o==REL ? TYPE_NAME : o==SRC ? SOURCE_LABELS : PEER_LABELS;
                 p->native=1;
             } else {
-                need((p->expand || p->physical_edges) && p->action==READ_GRAPH && list_length(ret->items)==1 &&
+                need(p->action==READ_GRAPH && list_length(ret->items)==1 &&
                      list_length(fn->funcname)==1 && !pg_strcasecmp(strVal(linitial(fn->funcname)),"count") &&
                      !fn->agg_distinct && !fn->agg_filter && !fn->over && !fn->agg_order &&
                      (fn->agg_star || (list_length(fn->args)==1 && eq(name_of(linitial(fn->args)),p->expand ? s->edge : s->source))),
@@ -349,7 +333,7 @@ static void project(Scope *s,cypher_return *ret) {
                 if (!p->expand) p->native=1;
                 f=DEGREE;
             }
-        } else if (p->physical_edges && IsA(r->val,ColumnRef)) {
+        } else if (IsA(r->val,ColumnRef)) {
             Owner o=owner_of(s,name_of(r->val));
             f=o==SRC ? SOURCE_OBJECT : o==DST ? PEER_OBJECT : REL_OBJECT;
             p->native=1;
@@ -374,9 +358,9 @@ static void project(Scope *s,cypher_return *ret) {
 }
 void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     LabelSyntax labels={0};
-    List *ast=og_parse(catalog->physical_edges ? label_syntax(query,&labels) : query);
+    List *ast=og_parse(label_syntax(query,&labels));
     memset(p,0,sizeof(*p));
-    p->physical_edges=catalog->physical_edges;
+    p->native=1;
     p->repeat=1;
     bool unwind=false;
     Scope s={.map=catalog,.p=p,.labels=&labels};
@@ -394,7 +378,7 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
                 // Bounded range with an invariant CREATE body. typed_value
                 // rejects any reference to the iterator in the property map.
                 ResTarget *target=((cypher_unwind *)n)->target;
-                need(p->physical_edges && i==0 && list_length(ast)==3 &&
+                need(i==0 && list_length(ast)==3 &&
                      is_ag_node(lsecond(ast),cypher_create) && IsA(target->val,FuncCall),
                      "expected UNWIND range(...) AS var CREATE (...)");
                 FuncCall *fn=(FuncCall *)target->val;
@@ -441,16 +425,6 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
             need(!eq(labels.edit.names[i],catalog->vertex),"base label is immutable");
             p->edited[p->edit_count++]=labels.edit.names[i];
         }
-    }
-    if (p->expand && p->action!=READ_GRAPH)
-        for (int i=0;i<p->ncols;i++)
-            if (p->out[i]==SOURCE_TS || (p->out[i]>=EXTRA && p->props[p->out[i]-EXTRA].owner!=REL)) {
-                need(p->physical_edges,"endpoint projection requires EdgeRef");
-                p->native=1;
-            }
-    if (!p->key.set || (p->expand && p->action!=READ_GRAPH && !p->peer.set)) {
-        need(p->physical_edges,"missing vertex kid");
-        p->native=1;
     }
     need(!unwind || (p->action==NEW_NODE && !p->key.set && s.source && !*s.source),
          "UNWIND requires an anonymous CREATE without kid");

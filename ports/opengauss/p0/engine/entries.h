@@ -126,7 +126,7 @@ Datum p13_create_person(PG_FUNCTION_ARGS)
 
 extern "C" {
 PG_FUNCTION_INFO_V1(p13_edge_type);
-PG_FUNCTION_INFO_V1(p13_eid_type);
-Datum p13_edge_type(PG_FUNCTION_ARGS) { return edgeTypeAt(fcinfo,true); }
-Datum p13_eid_type(PG_FUNCTION_ARGS) { return edgeTypeAt(fcinfo,false); }
+
+Datum p13_edge_type(PG_FUNCTION_ARGS) { return edgeTypeAt(fcinfo); }
+
 }

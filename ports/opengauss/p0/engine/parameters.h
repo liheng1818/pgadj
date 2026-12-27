@@ -32,15 +32,10 @@ static void resolve_parameters(GraphPlan &p,Datum json)
         for (int i=0;i<p.ntests;i++) resolve(p.tests[i].input);
         for (int i=0;i<p.nwrites;i++) resolve(p.writes[i].input);
     }
-    Input *inputs[]={&p.key,&p.peer,&p.value,&p.eid,&p.limit,&p.filter};
+    Input *inputs[]={&p.key,&p.peer,&p.limit,&p.filter};
     for (auto input:inputs) {
-        if (!input->param || (p.native && input==&p.value)) continue;
+        if (!input->param) continue;
         auto v=lookup(input->param);
-        if (p.physical_edges && input==&p.value && v->type==jbvNull) {
-            p.native=1;
-            p.writes[0].input.null_value=1;
-            continue;
-        }
         if (v->type!=jbvNumeric) elog(ERROR,"pgadj: missing or non-integer parameter $%s",input->param);
         const char *value=jsonText(*v);
         char *end=nullptr;
@@ -49,5 +44,5 @@ static void resolve_parameters(GraphPlan &p,Datum json)
         if (errno || end==value || *end) elog(ERROR,"pgadj: expected bigint for $%s",input->param);
     }
     if (p.limit.set && p.limit.literal<0) elog(ERROR,"pgadj: negative LIMIT");
-    if (p.eid.set && p.eid.literal<1) elog(ERROR,"pgadj: invalid eid");
+
 }

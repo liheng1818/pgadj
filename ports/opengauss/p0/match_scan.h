@@ -114,7 +114,7 @@ struct MatchScan {
     }
 
     void setup(Datum graph,Datum params) {
-        batch->base=graphMapping(graph,true).vertex;
+        batch->base=graphMapping(graph).vertex;
         if (desc->natts!=p->visible) elog(ERROR,"pgadj: wrong number of graph columns");
         for (int i=0;i<p->nslots;i++) {
             GraphPlan &g=*p->slots[i].fields;

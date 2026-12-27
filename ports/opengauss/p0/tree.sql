@@ -5,7 +5,7 @@ CREATE FUNCTION pgadj_p0.shard_words(bigint,bigint,boolean DEFAULT false) RETURN
 AS '$libdir/pgadj_p0','p2_shard_scan' LANGUAGE C STABLE STRICT NOT FENCED;
 -- Purpose 1 returns the GROUP, 2 probes whether a split needs an X lock.
 CREATE FUNCTION pgadj_p0.route_probe(bigint,integer,bigint,integer) RETURNS bigint
-AS '$libdir/pgadj_p0','p2_route' LANGUAGE C STABLE STRICT NOT FENCED;
+AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.subwords(bigint[],integer,integer) RETURNS bigint[]
 AS '$libdir/pgadj_p0','p13_slice' LANGUAGE C IMMUTABLE STRICT NOT FENCED;

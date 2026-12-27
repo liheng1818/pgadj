@@ -20,7 +20,7 @@ static int match_slot(MatchProgram *p,const char *name,MatchKind kind) {
     s->name=name;
     s->kind=kind;
     s->fields=palloc0(sizeof(GraphPlan));
-    s->fields->native=s->fields->physical_edges=1;
+    s->fields->native=1;
     return p->nslots++;
 }
 static Field match_field(MatchSlot *s,const char *name) {

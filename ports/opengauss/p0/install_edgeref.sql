@@ -1,36 +1,10 @@
+\ir install.sql
 -- EdgeRef v2 only. Run with ON_ERROR_STOP in a NEW private database. Never
 -- migrate a live graph or switch the interpretation of existing arcs.
-\ir install.sql
-BEGIN;
-LOCK TABLE pgadj_p0.person, pgadj_p0.edge, pgadj_p0.x1, pgadj_p0.xd,
-           pgadj_p0.dense IN ACCESS EXCLUSIVE MODE;
-DO $empty$
-BEGIN
-    IF EXISTS (SELECT 1 FROM pgadj_p0.person) OR EXISTS (SELECT 1 FROM pgadj_p0.edge)
-        OR EXISTS (SELECT 1 FROM pgadj_p0.x1) OR EXISTS (SELECT 1 FROM pgadj_p0.xd)
-        OR EXISTS (SELECT 1 FROM pgadj_p0.dense) THEN
-        RAISE EXCEPTION 'EdgeRef requires a fresh install';
-    END IF;
-END;
-$empty$;
-DROP FUNCTION pgadj_p0.add_edge(bigint,bigint,bigint,integer);
-DROP FUNCTION pgadj_p0.delete_edge(bigint,bigint,bigint);
-DROP SEQUENCE pgadj_p0.cypher_eid;
-DROP TABLE pgadj_p0.edge;
-CREATE TABLE pgadj_p0.edge (
-    src bigint NOT NULL, dst bigint NOT NULL,
-    rel_type integer NOT NULL CHECK(rel_type BETWEEN 0 AND 65535), ts bigint
-) WITH (storage_type=ustore);
 CREATE FUNCTION pgadj_p0.edge_ref(tid) RETURNS bigint
 AS '$libdir/pgadj_p0','p4_edge_ref' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.edge_ref(tid,bigint) RETURNS bigint
 AS '$libdir/pgadj_p0','p4_edge_ref' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
-CREATE OR REPLACE FUNCTION pgadj_p0.bucket(bigint) RETURNS integer
-AS '$libdir/pgadj_p0','p4_bucket' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
-CREATE OR REPLACE FUNCTION pgadj_p0.dense_route(bigint,integer,bigint) RETURNS bigint
-AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
-CREATE OR REPLACE FUNCTION pgadj_p0.route_probe(bigint,integer,bigint,integer) RETURNS bigint
-AS '$libdir/pgadj_p0','p4_route' LANGUAGE C STABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.edge_tid(bigint) RETURNS tid
 AS '$libdir/pgadj_p0','p4_edge_tid' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
@@ -112,12 +86,7 @@ BEGIN
 END;
 $move$ LANGUAGE plpgsql VOLATILE STRICT;
 
-CREATE OR REPLACE FUNCTION pgadj.cypher(graph_name text, query_text text, parameters jsonb DEFAULT '{}'::jsonb)
-RETURNS SETOF record AS '$libdir/pgadj_p0','p4_cypher'
-LANGUAGE C VOLATILE STRICT NOT FENCED
-SET search_path = pg_catalog, pgadj_p0;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA pgadj_p0 FROM PUBLIC;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA pgadj_p0 FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION pgadj.cypher(text,text,jsonb) FROM PUBLIC;
 COMMIT;

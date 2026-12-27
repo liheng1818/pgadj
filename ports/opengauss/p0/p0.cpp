@@ -27,9 +27,9 @@ PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
 PG_FUNCTION_INFO_V1(p1_frame);
 PG_FUNCTION_INFO_V1(p1_edit);
-PG_FUNCTION_INFO_V1(p2_bucket);
+
 PG_FUNCTION_INFO_V1(p2_record);
-PG_FUNCTION_INFO_V1(p2_route);
+
 PG_FUNCTION_INFO_V1(p2_scan);
 PG_FUNCTION_INFO_V1(p2_neighbors);
 PG_FUNCTION_INFO_V1(p2_profile);
@@ -243,11 +243,6 @@ struct Reader {
 #include "write.h"
 }
 
-extern "C" Datum p2_bucket(PG_FUNCTION_ARGS)
-{
-    PG_RETURN_INT32(bucket(PG_GETARG_INT64(0)));
-}
-
 extern "C" Datum p13_check_writer(PG_FUNCTION_ARGS)
 {
     checkGraphWriter();
@@ -288,11 +283,6 @@ static Datum routeBucket(FunctionCallInfo fcinfo, int index)
     int64 result=cursor.route(x[5],t,index,PG_NARGS()>3 ? PG_GETARG_INT32(3) : 0);
     r.close();
     PG_RETURN_INT64(result);
-}
-
-extern "C" Datum p2_route(PG_FUNCTION_ARGS)
-{
-    return routeBucket(fcinfo,bucket(PG_GETARG_INT64(2)));
 }
 
 extern "C" Datum p4_route(PG_FUNCTION_ARGS)

@@ -344,7 +344,7 @@ struct Native {
         if (p.create_pair) {
             VertexInsert vertices={};
             GraphPlan empty={};
-            empty.physical_edges=true;
+
             for (auto key:{&p.key,&p.peer}) {
                 key->literal=vertices.reserve(*key);
                 key->set=1;

@@ -102,7 +102,7 @@ struct VertexInsert {
             if (!DatumGetBool(DirectFunctionCall1(pg_try_advisory_xact_lock_int8,
                                                   Int64GetDatum(candidate)))) continue;
             Entity entity;
-            if (!entity.lookup(candidate,true)) return candidate;
+            if (!entity.lookup(candidate)) return candidate;
         }
         elog(ERROR,"pgadj: cannot allocate a free vertex key");
         return 0;
@@ -116,7 +116,7 @@ struct VertexInsert {
         person.set("kid",INT8OID,Int64GetDatum(key));
         person.set("x1ref",INT8OID,Int64GetDatum(ref));
         if (name) person.set("name",TEXTOID,CStringGetTextDatum(name));
-        if (p.physical_edges) {
+        {
             Datum labels[MAX_LABELS];
             int n=0;
             for (auto label:p.labels[SRC]) if (label) labels[n++]=CStringGetTextDatum(label);
@@ -131,8 +131,7 @@ struct VertexInsert {
             auto rel=person.target.rel;
             auto record=(UHeapTuple)person.row->tts_tuple;
             Projection project={};
-            if (p.physical_edges) project.init(rel,false,base);
-            else project.rel=rel;
+            project.init(rel,false,base);
             Reader reader;
             auto old=MemoryContextSwitchTo(result->context);
             result->size=1;
