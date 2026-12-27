@@ -128,6 +128,7 @@ void describeMatch(ExtensiblePlanState *node,List*,ExplainState *es)
     total.add(s->now);
     ExplainPropertyLong("Group and order disk KB",total.spillKB,es);
     ExplainPropertyLong("UBTree starts",total.seeks,es);
+    ExplainPropertyLong("Edge UBTree starts",total.edgeSeeks,es);
     ExplainPropertyLong("Ustore scans",total.scans,es);
     for (int i=0;i<p.nsteps;i++) {
         auto m=total.steps[i];

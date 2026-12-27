@@ -2,6 +2,7 @@
 from collections import Counter
 from cypher import cypher
 from test_db import DB, require
+from graph_match import enable, graph_plan, match
 
 CREATE = ('MATCH (x:V {kid:1}),(y:V {kid:$t}) '
           'CREATE (x)-[e:R]->(y) SET e.ts=$t RETURN e.ts')
@@ -26,6 +27,13 @@ def check(db):
     for k in range(1,135):
         require(cypher(db,CREATE,t=k)==[(str(k),)], 'edge create')
     verify(db,134)
+    db.query("CREATE INDEX native13_ts ON pgadj_p0.edge USING ubtree(ts)")
+    enable(db)
+    for pattern in ['(a)-[e:R]->(b)', '(b)<-[e:R]-(a)']:
+        query=match(f"MATCH {pattern} WHERE e.ts>=120 RETURN a.kid,b.kid ORDER BY b.kid",
+                    "a bigint,b bigint")
+        graph_plan(db,query,"Edge UBTree starts: 1")
+        require(db.query(query)==[('1',str(k)) for k in range(120,135)],'edge anchor or direction')
     x=db.one("SELECT x1ref FROM pgadj_p0.person WHERE kid=1")
     require(db.one(f"SELECT pgadj_p0.degree_counts({x},7)")=='{133,0,1}', 'wrong loop count')
     require(int(db.one("SELECT count(*) FROM pgadj_p0.dense"))>0, 'not dense')

@@ -4,8 +4,8 @@ struct MatchDemand {
     int terminal, nfetch, order[GM_SLOTS];
     RefSet endpoints;
     void bind(const MatchProgram &p) {
-        // Identity suppression precedes property I/O. SQL DISTINCT on the
-        // projected VALUES remains necessary for non-unique properties.
+        // Identity suppression precedes property I/O. DISTINCT on the
+        // projected values remains necessary for non-unique properties.
         terminal=p.distinct && !p.aggregate ? p.cols[0].slot : -1;
         if (terminal>=0 && p.slots[terminal].kind!=GM_VERTEX) terminal=-1;
         bool wanted[GM_SLOTS]={};

@@ -8,18 +8,57 @@ struct SlotData {
 };
 #include "match_expand.h"
 
+#include "engine/refs.h"
 struct StartNodes {
     int64 *refs;
     uint32 size, pos;
 
-    void open(Native &n,MatchMetrics &stats) {
+    uint32 capacity;
+    void push(int64 ref) {
+        if (size==capacity) {
+            if (capacity>=1U<<26) elog(ERROR,"pgadj: too many start nodes");
+            capacity=capacity ? capacity*2 : 64;
+            refs=(int64*)(refs ? repalloc(refs,capacity*sizeof(int64)) : palloc(capacity*sizeof(int64)));
+        }
+        refs[size++]=ref;
+    }
+
+    // A fixed first edge with an indexed predicate may supply candidate
+    // owners. Never use that scan to traverse a hop or deduplicate paths.
+    bool edgeSeeds(const MatchProgram &p,MatchMetrics &stats) {
+        if (!p.nsteps || p.steps[0].search!=GM_FIXED || !p.steps[0].direction) return false;
+        auto &step=p.steps[0];
+        auto g=p.slots[step.edge].fields;
+        if (!g->ntests) return false;
+        auto rel=graphRelation("edge");
+        Filter filter={};
+        filter.bind(rel,*g);
+        IndexAccess path={};
+        bool ok=path.start(rel,filter);
+        if (ok) {
+            int att=graphAtt(rel,step.direction>0 ? "src" : "dst",INT8OID);
+            RefSet seen={};
+            ++stats.edgeSeeks;
+            while (auto row=path.next()) {
+                CHECK_FOR_INTERRUPTS();
+                int64 ref=DatumGetInt64(required(rel,row,att));
+                if (seen.add(ref)) push(ref);
+            }
+            if (seen.keys) pfree(seen.keys);
+            path.close();
+        }
+        relation_close(rel,AccessShareLock);
+        return ok;
+    }
+
+    void open(Native &n,const MatchProgram &p,MatchMetrics &stats) {
         auto r=graphRelation("person");
         int ref=graphAtt(r,"x1ref",INT8OID);
         Filter filter={};
         filter.bind(r,n.p);
         if (!filter.empty) {
             IndexAccess path={};
-            uint32 capacity=0;
+
             MemoryContext owner=CurrentMemoryContext;
             auto scratch=AllocSetContextCreate(owner,"pgadj predicate",ALLOCSET_DEFAULT_SIZES);
             auto emit=[&](UHeapTuple row) {
@@ -28,25 +67,13 @@ struct StartNodes {
                 MemoryContextSwitchTo(owner);
                 MemoryContextReset(scratch);
                 if (!keep) return;
-                if (size==capacity) {
-                    if (capacity>=1U<<26) elog(ERROR,"pgadj: too many start nodes");
-                    capacity=capacity ? capacity*2 : 64;
-                    refs=(int64*)(refs ? repalloc(refs,capacity*sizeof(int64)) : palloc(capacity*sizeof(int64)));
-                }
-                refs[size++]=DatumGetInt64(required(r,row,ref));
+                push(DatumGetInt64(required(r,row,ref)));
             };
-            for (int pass=0;pass<2 && !path.index;pass++) {
-                for (int j=0;j<filter.count;j++) {
-                    auto &t=filter.tests[j];
-                    if ((t.cmp==2)!=(pass==0)) continue;
-                    if (path.open(r,t.att,t.cmp,t.arg)) { path.seek(t.arg); break; }
-                }
-            }
-            if (path.index) {
+            if (path.start(r,filter)) {
                 ++stats.seeks;
                 while (auto row=path.next()) { CHECK_FOR_INTERRUPTS(); emit(row); }
                 path.close();
-            } else {
+            } else if (filter.count || filter.nlabels || !edgeSeeds(p,stats)) {
                 ++stats.scans;
                 visitRows(r,emit);
             }
@@ -120,7 +147,7 @@ struct MatchScan {
                 }
             });
         }
-        if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native,stats);
+        if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native,*p,stats);
         stats.starts=seeds.size;
     }
     #include "match_stream.h"

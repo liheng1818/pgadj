@@ -139,6 +139,17 @@ struct IndexAccess {
         list_free(ids);
         return false;
     }
+    bool start(Relation r,const Filter &filter) {
+        if (filter.empty) return false;
+        for (int pass=0;pass<2;pass++) {
+            for (int j=0;j<filter.count;j++) {
+                auto &t=filter.tests[j];
+                if ((t.cmp==2)!=(pass==0)) continue;
+                if (open(r,t.att,t.cmp,t.arg)) { seek(t.arg); return true; }
+            }
+        }
+        return false;
+    }
     void seek(Datum value) {
         key.sk_argument=value;
         index_rescan(scan,&key,1,nullptr,0);
