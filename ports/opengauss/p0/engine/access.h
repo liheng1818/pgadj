@@ -51,13 +51,14 @@ struct Filter {
     Datum labels[MAX_LABELS];
     bool empty;
 
-    void bind(Relation r,const GraphPlan &g) {
-        for (int i=0;i<g.nlabels[SRC];++i) if (g.labels[SRC][i]) {
+    void bind(Relation r,const GraphPlan &g,const Owner *owners=nullptr,Owner target=SRC) {
+        if (target!=REL) for (int i=0;i<g.nlabels[target];++i) if (g.labels[target][i]) {
             labelsAtt=graphAtt(r,"labels",TEXTARRAYOID);
-            labels[nlabels++]=CStringGetTextDatum(g.labels[SRC][i]);
+            labels[nlabels++]=CStringGetTextDatum(g.labels[target][i]);
         }
         for (int i=0;i<g.ntests;i++) {
             auto &b=g.tests[i];
+            if (owners && owners[b.field]!=target) continue;
             Test &t=tests[count++];
             t.att=propertyAtt(r,g,b.field);
             auto a=TupleDescAttr(r->rd_att,t.att-1);
@@ -110,7 +111,7 @@ struct IndexAccess {
     IndexScanDesc scan;
     ScanKeyData key;
 
-    bool open(Relation r,int att,int cmp,Datum value) {
+    bool open(Relation r,int att,int cmp,Datum value,Snapshot view=GetActiveSnapshot()) {
         static const int strategy[]={0,1,3,2,5,0,4};
         if (cmp<=0 || cmp>6 || !strategy[cmp]) return false;
         auto a=TupleDescAttr(r->rd_att,att-1);
@@ -129,7 +130,7 @@ struct IndexAccess {
                     index=idx;
                     ScanKeyEntryInitialize(&key,0,1,strategy[cmp],InvalidOid,a->attcollation,
                                            get_opcode(op),value);
-                    scan=index_beginscan(r,index,GetActiveSnapshot(),1,0);
+                    scan=index_beginscan(r,index,view,1,0);
                     list_free(ids);
                     return true;
                 }

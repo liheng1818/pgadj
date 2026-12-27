@@ -108,7 +108,7 @@ struct VertexInsert {
         return 0;
     }
 
-    void create(const GraphPlan &p,int64 key,const char *name,int floor,
+    int64 create(const GraphPlan &p,int64 key,const char *name,int floor,
                 TupleDesc desc=nullptr,Result *result=nullptr,const char *base=nullptr) {
         int64 ref=insertX1(key,floor);
         InsertRow person={};
@@ -156,5 +156,6 @@ struct VertexInsert {
             MemoryContextSwitchTo(old);
         }
         person.target.close();
+        return ref;
     }
 };

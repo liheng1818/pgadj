@@ -36,9 +36,9 @@ static Datum required(Relation rel,UHeapTuple tuple,int att)
 }
 
 template<class F>
-static void visitRows(Relation r,F visit)
+static void visitRows(Relation r,F visit,Snapshot view=GetActiveSnapshot())
 {
-    auto scan=tableam_scan_begin(r,GetActiveSnapshot(),0,nullptr);
+    auto scan=tableam_scan_begin(r,view,0,nullptr);
     while (auto tuple=tableam_scan_getnexttuple(scan,ForwardScanDirection)) {
         CHECK_FOR_INTERRUPTS();
         visit((UHeapTuple)tuple);
