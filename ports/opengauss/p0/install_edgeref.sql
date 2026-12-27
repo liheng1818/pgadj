@@ -44,6 +44,8 @@ BEGIN
 END;
 $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
+\ir retarget.sql
+
 -- Caller holds both lifetime locks and the exclusive directed pair lock
 -- from before the match, and has the UPDATE RETURNING result. No stale
 -- edge handle is accepted from the application. A move can change the
@@ -54,10 +56,8 @@ BEGIN
     IF prev=nxt THEN RETURN; END IF;
     PERFORM pgadj_p0.lock_ref(least(s,d),false);
     IF s<>d THEN PERFORM pgadj_p0.lock_ref(greatest(s,d),false); END IF;
-    PERFORM pgadj_p0.edit_side(s,d,prev,typ,true,true);
-    IF s<>d THEN PERFORM pgadj_p0.edit_side(d,s,-prev,typ,true,true); END IF;
-    PERFORM pgadj_p0.edit_side(s,d,nxt,typ,false,true);
-    IF s<>d THEN PERFORM pgadj_p0.edit_side(d,s,-nxt,typ,false,true); END IF;
+    PERFORM pgadj_p0.replace_side(s,d,typ,prev,nxt);
+    IF s<>d THEN PERFORM pgadj_p0.replace_side(d,s,typ,-prev,-nxt); END IF;
 END;
 $move$ LANGUAGE plpgsql VOLATILE STRICT;
 

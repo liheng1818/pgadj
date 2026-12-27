@@ -130,7 +130,8 @@ BEGIN
         IF r=0 THEN
             INSERT INTO pgadj_p0.dense VALUES($ddl$||vals||$ddl$) RETURNING ctid INTO actual;
         ELSE
-            IF r >> 48 <> 3 OR img[1] IN (-1,-4) THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
+            -- Compact leaf references may change in place under the exclusive owner lock.
+            IF r >> 48 <> 3 OR img[1]=-4 THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
             UPDATE pgadj_p0.dense SET $ddl$||assignments||$ddl$
                 WHERE ctid=pgadj_p0.pos(r) AND writes=img[2]
                   AND (shard=img[1] OR (shard IN (-3,-5) AND img[1] IN (-3,-5)))
