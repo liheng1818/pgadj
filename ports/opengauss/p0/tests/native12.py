@@ -8,6 +8,15 @@ def register(db, name, args, returns, mode='STABLE'):
     db.query(f"REVOKE EXECUTE ON FUNCTION pgadj_p12.{name}({args}) FROM PUBLIC")
 
 
+def expect_error(db, sql, reason):
+    try:
+        db.query(sql)
+    except Exception as exc:
+        require(reason in str(exc).lower(), str(exc))
+    else:
+        raise RuntimeError('unexpected success: ' + sql)
+
+
 def check(db):
     register(db, 'abi', '', 'oid')
     require(db.one("SELECT pgadj_p12.abi() = 'pgadj_p12.vertex'::regclass") == 't', 'target ABI')
@@ -41,6 +50,17 @@ def check(db):
         pgadj_p12.payload(ctid,kid) IS NOT DISTINCT FROM payload AND
         pgadj_p12.payload(ctid,kid+100) IS NULL""") == '4','TID and owner verification')
     print('P1-2-3 PASS Ustore, UBTree unique/nonunique/range, labels and TID')
+
+    register(db,'add','bigint,bigint,text,text[]','tid','VOLATILE')
+    tid = db.one("SELECT pgadj_p12.add(12,31,'new','{V,Book}')")
+    require(db.query("SELECT ctid, payload FROM pgadj_p12.vertex WHERE kid=12") == [(tid,'new')],tid)
+    require(db.one("SELECT pgadj_p12.seek(2,31,'Book')") == '12','insert secondary key')
+    require(db.one("SELECT pgadj_p12.seek(1,12,'')") == '12','insert primary key')
+    expect_error(db, "SELECT pgadj_p12.add(13,-1,'bad','{V}')", 'check constraint')
+    expect_error(db, "SELECT pgadj_p12.add(12,32,'duplicate','{V}')", 'duplicate key')
+    require(db.one("SELECT pgadj_p12.seek(2,32,'')") == '', 'rejected index entry')
+    require(db.one("SELECT count(*) FROM pgadj_p12.vertex") == '5','rejected rows')
+    print('P1-2-4 PASS native insert, TID, both indexes, check and unique constraints')
 
 
 def run(db):
