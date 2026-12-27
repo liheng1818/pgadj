@@ -182,6 +182,8 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
     return true;
 }
 
+#include "match_opt.inc"
+
 MatchProgram *og_match(const char *query) {
     LabelSyntax labels={0};
     List *ast=og_parse(label_syntax(query,&labels));
@@ -197,5 +199,6 @@ MatchProgram *og_match(const char *query) {
     }
     match_where(p,m->where);
     if (!match_return(p,lsecond(ast))) return NULL;
+    optimize_match(p);
     return p;
 }

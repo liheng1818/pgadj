@@ -55,6 +55,12 @@ struct MatchScan {
     MatchMetrics stats;
     int64 values[GM_SLOTS];
 
+    bool candidate(Reader &reader) {
+        return p->nsteps && p->steps[0].search==GM_BFS
+            ? frontier.next(reader,*p,seeds,data,values,stats)
+            : walk.next(reader,*p,seeds,data,values,stats);
+    }
+
     void setup(Datum graph,Datum params) {
         Oid type=25;
         Query catalog;
