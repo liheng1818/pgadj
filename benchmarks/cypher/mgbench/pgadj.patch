@@ -229,22 +229,26 @@
      metadata.Append(ret.first);
      results = ret.second;
      duration = timer.Elapsed().count();
-@@ -481,6 +544,14 @@
+@@ -481,6 +544,18 @@
    summary["duration"] = duration;
    summary["metadata"] = metadata.Export();
    summary["results"] = BoltRecordsToJSONStrings(results);
 +  if (FLAGS_preloaded && pgadj::setting("PGADJ_VALIDATE_OBJECTS", "0") == "1") {
 +    auto objects = nlohmann::json::array();
 +    for (const auto &row : results) {
-+      if (row.size() != 1) throw std::runtime_error("Expected a single graph value");
-+      objects.push_back(FLAGS_pgadj && row[0].IsString() ? nlohmann::json::parse(row[0].ValueString()) : GraphValue(row[0]));
++      auto cells = nlohmann::json::array();
++      for (const auto &cell : row) {
++        cells.push_back(FLAGS_pgadj && cell.IsString() ? nlohmann::json::parse(cell.ValueString()) : GraphValue(cell));
++      }
++      if (cells.size() == 1) objects.push_back(cells.at(0));
++      else objects.push_back(std::move(cells));
 +    }
 +    summary["objects"] = std::move(objects);
 +  }
    summary["num_workers"] = FLAGS_num_workers;
 
    (*stream) << summary.dump() << '\n';
-@@ -504,11 +575,14 @@
+@@ -504,11 +579,14 @@
  int main(int argc, char **argv) {
    gflags::ParseCommandLineFlags(&argc, &argv, true);
 
@@ -261,7 +265,7 @@
    spdlog::info("Usessl: {} ", FLAGS_use_ssl);
    spdlog::info("Num of worker: {}", FLAGS_num_workers);
    spdlog::info("Max retries: {}", FLAGS_max_retries);
-@@ -538,9 +612,14 @@
+@@ -538,9 +616,14 @@
    }
 
    auto const dbs = memgraph::utils::Split(FLAGS_databases, ",");
@@ -279,7 +283,7 @@
    if (!FLAGS_queries_json) {
      // Load simple queries.
      std::string query;
-@@ -551,7 +630,7 @@
+@@ -551,7 +634,7 @@
          queries.clear();
          continue;
        }
@@ -288,7 +292,7 @@
      }
    } else {
      // Load advanced queries.
-@@ -575,12 +654,20 @@
+@@ -575,12 +658,20 @@
        MG_ASSERT(query.is_string() && param.is_object(),
                  "The query must be a string and the parameters must be a "
                  "dictionary!");
@@ -369,7 +373,7 @@
 
      realistic_workload_res = {
          COUNT: ret[COUNT],
-@@ -612,7 +630,8 @@
+@@ -612,7 +634,8 @@
          )[0]
 
          usage_workload = vendor.stop_db(rss_db)

@@ -64,7 +64,7 @@ taskset -c 96-191 python3 benchmark.py "${common[@]}" --vendor-name neo4j --data
 - `pgadj.cypher` 返回 record。用 `PGADJ_TYPES` 指明一批查询统一的返回列，如 `bigint,bigint`，无 RETURN 时保留一个 bigint 占位列。返回模式不同的查询分开执行。复合类型按文本读取，跨库验证优先使用标量。两边 preloaded 模式均只尝试一次，执行失败时终止，避免重复提交。
 - 补丁同时修正上游定时模式多线程启动时间和输入循环下标的竞争。完整上游工作负载、其他厂商入口和报告工具仍在原目录。旧版本测试结果只供历史参考。
 
-## Pokec Small 验收
+## Pokec Small 原生 68 项验收
 
 在空库执行 install_edgeref.sql（已包含 properties.sql），使用默认映射 lb。下载上游的
 [pokec_small_import.cypher](https://s3.eu-west-1.amazonaws.com/deps.memgraph.io/dataset/pokec/benchmark/pokec_small_import.cypher)。用原文件导入空 Neo4j 库并建立 User.id 索引。
@@ -95,8 +95,10 @@ python3 "$ADAPTER/validate_pair.py" "$MG" "$CLIENT" --port 17742 --include-write
 | P0-0 | 9 | 单跳邻居、年龄过滤、更新属性和新增边 |
 | P0-1 | 8 | 节点对象、WITH 传递、按属性查点和单跳 LIMIT |
 | P0-2 | 8 | 匿名节点、匿名端点、关系对象、多标签属性和 UNWIND |
+| P1-1 定长 | 26 | 2 至 5 跳、端点过滤、闭环关系对象和混合方向 |
+| P1-1 变长 | 17 | 1 至 2、3、4、5 跳，按终点去重，过滤及完整节点投影 |
 
-完整清单见 [pokec_cases.py](pokec_cases.py)。这些是 25 个上游路径，部分路径共用查询形式。
+完整清单见 [pokec_cases.py](pokec_cases.py)。68 个上游路径中，部分路径共用查询形式。
 需要单独计时时，按 cases.jsonl 的 types 为每个模板设置 PGADJ_TYPES。
 
 P0-1 通过 JSONB 返回节点对象。labels 只含业务标签，properties 排除 SQL NULL、
@@ -104,7 +106,24 @@ kid、labels 和 x1ref。key 是单独的图内定位键。测试使用 --fixtur
 pokec_small_import.cypher（默认为当前目录），按多重集比对，LIMIT 1 在合法
 邻居集合内分别验证。结构化输出仅由验收脚本启用，不改变计时工作线程。
 
-### 本地验证记录
+P1-1 默认执行 57 个只读模板，共 228 组参数。加上 11 个写入模板为 239 组。
+返回两列的用例使用 `bigint,jsonb`，闭环三列使用 `jsonb,jsonb,jsonb`。
+校验模式保留各列的原始类型。无序 LIMIT 分别检验两边返回的节点能否通过合法路径抵达。
+长模式中最后一跳方向反转，同一条边不得来回使用。
+
+如需观察宿主执行计划，请先按 [P1-1 说明](../../../ports/opengauss/p0/P1-1.md)
+安装计划版并执行 graph_plan.sql。运行客户端前设置 `export PGADJ_GRAPH_PLAN=1`，
+使每个 pgadj 会话在第一次规划前显式注册钩子。默认构建和 PostgreSQL 版本不设置此变量。
+重新应用补丁时使用原始、未打补丁的上游目录。构建校验会拒绝旧版补丁和混合版本。
+
+### 本地 68 项验证记录
+
+[逐项结果与参数摘要](../../../ports/opengauss/p0/results/pokec-small-p1-1.json)
+记录了原生模板、每组行数、实测计划和验证范围。两库分别在同一初始图之上先读后写。
+本地使用上游工作负载和 get_queries 生成输入，分别交给真实的 openGauss 单用户后端
+和 Neo4j Bolt 服务。完整的 C++ 客户端与正常服务模式还需在具备相应环境的机器上联测。
+
+### 历史 P0 验证记录
 
 [逐项结果与输入摘要](../../../ports/opengauss/p0/results/pokec-small-p0.json) 记录了
 25 个上游模板的 67 次抽样。使用 openGauss Lite 7.0.0 的单用户后端和 Neo4j

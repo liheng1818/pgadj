@@ -68,6 +68,12 @@ class Session {
     db_.reset(PQconnectdbParams(keys, vals, 0));
     if (!db_) throw std::runtime_error("libpq connection allocation failed");
     if (PQstatus(db_.get()) != CONNECTION_OK) throw std::runtime_error(PQerrorMessage(db_.get()));
+    // Register the optional openGauss plan provider before the first plan.
+    if (setting("PGADJ_GRAPH_PLAN", "0") == "1") {
+      Result init{PQexec(db_.get(), "SELECT pgadj_p0.enable_graph_expand()"), PQclear};
+      if (!init || PQresultStatus(init.get()) != PGRES_TUPLES_OK)
+        throw std::runtime_error(PQerrorMessage(db_.get()));
+    }
   }
 
   // Materialize the same scalar rows for normal runs and --validation.

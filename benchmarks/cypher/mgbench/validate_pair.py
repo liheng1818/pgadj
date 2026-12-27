@@ -1,12 +1,13 @@
 """Integration check using upstream Pokec and the C++ validation mode."""
 import argparse
+from collections import Counter
 import os
 from pathlib import Path
 import shutil
 import sys
 
 from pokec_audit import verify_state
-from pokec_cases import READS, samples
+from pokec_cases import CASES, READS, samples
 from pokec_check import Oracle
 
 
@@ -39,15 +40,17 @@ def main():
         parser.error('Add gsql and cypher-shell to PATH for post-write verification')
     oracle = Oracle(args.fixture)
     pg, neo = client('pgadj'), client('neo4j')
-    passed = set()
+    passed = Counter()
     rows = 0
     cases = sorted(samples(args.source), key=lambda c: c['kind'] not in READS)
+    expected = Counter({path: 4 if kind in READS else 1 for path, kind in CASES.items()
+                        if args.include_writes or kind in READS})
+    selected = [case for case in cases if args.include_writes or case['kind'] in READS]
+    if Counter(case['path'] for case in selected) != expected:
+        raise SystemExit('Incomplete or duplicate upstream query samples')
     if args.include_writes:
         verify_state(args, [], oracle.nodes)
-    for case in cases:
-        kind = case['kind']
-        if kind not in READS and not args.include_writes:
-            continue
+    for case in selected:
         os.environ['PGADJ_TYPES'] = case['types']
         os.environ['PGADJ_VALIDATE_OBJECTS'] = '1'
         query = (case['query'], case['params'])
@@ -57,10 +60,12 @@ def main():
             raise SystemExit(f"Different inputs for {case['path']}")
         oracle.check(case, left["objects"], right["objects"])
         rows += len(left['results'])
-        passed.add(case['path'])
+        passed[case['path']] += 1
+    if passed != expected:
+        raise SystemExit('Not all selected samples completed')
     if not rows:
         raise SystemExit('No result rows. Check both Pokec Small imports.')
-    print(f'Matched inputs and results for {len(passed)} templates, {rows} rows.')
+    print(f'Matched inputs and results for {len(passed)} templates, {sum(passed.values())} inputs, {rows} rows.')
     if args.include_writes:
         verify_state(args, cases, oracle.nodes)
         print('Verified writes and both adjacency directions.')
