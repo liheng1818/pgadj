@@ -16,3 +16,4 @@ Datum p12_abi(PG_FUNCTION_ARGS)
     PG_RETURN_OID(oid);
 }
 }
+#include "params.inc"

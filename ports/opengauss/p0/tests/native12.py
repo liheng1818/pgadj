@@ -13,6 +13,18 @@ def check(db):
     require(db.one("SELECT pgadj_p12.abi() = 'pgadj_p12.vertex'::regclass") == 't', 'target ABI')
     print('P1-2-1 PASS header ABI, Ustore relation, tuple descriptor and snapshot')
 
+    db.query("""CREATE TABLE pgadj_p12.kinds(a bigint,b integer,c boolean,d numeric(7,2),
+              e text,f varchar(8),g date,h jsonb,i integer[],j integer) WITH (storage_type=ustore)""")
+    register(db, 'params', 'jsonb', 'text')
+    db.query("SET datestyle='ISO, YMD'")
+    row = db.one("""SELECT pgadj_p12.params('{"a":9007199254740993,"b":-7,"c":true,
+                "d":123.45,"e":"张三","f":"short","g":"2026-12-27","h":{"x":1},
+                "i":[3,null,-2],"j":null}'::jsonb)""")
+    require(sorted(row.strip(';').split(';')) == [
+        'a=9007199254740993','b=-7','c=t','d=123.45','e=张三','f=short',
+        'g=2026-12-27','h={"x": 1}','i={3,NULL,-2}','j=NULL'], row)
+    print('P1-2-2 PASS catalog, JSONB and typed values')
+
 
 def run(db):
     db.query('CREATE SCHEMA pgadj_p12')
