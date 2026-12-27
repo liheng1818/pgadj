@@ -50,29 +50,27 @@ struct Native {
         owners[PEER_OBJECT]=owners[PEER_LABELS]=DST;
         for (int f=0;f<EXTRA;f++) casts[f]="int8";
         if (!p.nprops) return;
-        Query q;
-        q.run("SELECT (a.attrelid='pgadj_p0.edge'::regclass)::int8,a.attname,"
-              "quote_ident(a.attname),quote_ident(t.typname),t.oid::int8,(t.typcategory='A')::int8 "
-              "FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid=a.atttypid "
-              "WHERE a.attrelid IN ('pgadj_p0.person'::regclass,'pgadj_p0.edge'::regclass) "
-              "AND a.attnum>0 AND NOT a.attisdropped AND t.typnamespace=11 AND t.typtype='b' "
-              "AND t.typcategory IN ('N','B','S','D','T','A','I','V','U','C')",true);
+        Relation vertices=nullptr,edges=nullptr;
         for (int i=0;i<p.nprops;i++) {
             Property prop=p.props[i];
             int f=EXTRA+i;
             owners[f]=prop.owner;
-            for (uint32 j=0;j<q.count;j++) {
-                if ((prop.owner==REL)==bool(q.field(1,j).number) && !strcmp(q.string(2,j),prop.name)) {
-                    names[f]=pstrdup(q.string(3,j));
-                    casts[f]=pstrdup(q.string(4,j));
-                    oids[f]=q.field(5,j).number;
-                    arrays[f]=q.field(6,j).number;
-                    break;
-                }
-            }
-            if (!names[f]) elog(ERROR,"pgadj: unmapped property %s",prop.name);
+            Relation &r=prop.owner==REL ? edges : vertices;
+            if (!r) r=graphRelation(prop.owner==REL ? "edge" : "person");
+            auto a=TupleDescAttr(r->rd_att,graphAtt(r,prop.name)-1);
+            auto tuple=SearchSysCache1(TYPEOID,ObjectIdGetDatum(a->atttypid));
+            if (!HeapTupleIsValid(tuple)) elog(ERROR,"pgadj: unknown column type");
+            auto type=(Form_pg_type)GETSTRUCT(tuple);
+            if (type->typnamespace!=PG_CATALOG_NAMESPACE || type->typtype!='b' ||
+                !strchr("NBSDTAIVUC",type->typcategory)) elog(ERROR,"pgadj: unmapped property %s",prop.name);
+            names[f]=pstrdup(quote_identifier(NameStr(a->attname)));
+            casts[f]=pstrdup(quote_identifier(NameStr(type->typname)));
+            oids[f]=a->atttypid;
+            arrays[f]=type->typcategory=='A';
+            ReleaseSysCache(tuple);
         }
-        q.clear();
+        if (vertices) relation_close(vertices,AccessShareLock);
+        if (edges) relation_close(edges,AccessShareLock);
     }
     // Graph objects use the declared native columns. Never include a physical
     // reference or a SQL NULL in the Cypher property map.

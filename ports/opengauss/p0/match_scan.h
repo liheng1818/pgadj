@@ -58,12 +58,7 @@ struct MatchScan {
     }
 
     void setup(Datum graph,Datum params) {
-        Oid type=25;
-        Query catalog;
-        catalog.run("SELECT vertex_label FROM pgadj_p0.graph_mapping WHERE graph_name=$1",
-                    true,1,&type,&graph);
-        if (catalog.count!=1) elog(ERROR,"pgadj: unknown graph");
-        const char *base=catalog.string(1);
+        const char *base=graphMapping(graph,true).vertex;
         if (desc->natts!=p->visible) elog(ERROR,"pgadj: wrong number of graph columns");
         for (int i=0;i<p->nslots;i++) {
             GraphPlan &g=*p->slots[i].fields;
@@ -80,25 +75,20 @@ struct MatchScan {
             data[i].native=n;
             n->metadata();
         }
-        catalog.clear();
         bool types=false;
         for (int j=0;j<p->nsteps;j++)
             types |= p->slots[p->steps[j].edge].fields->ntypes!=0;
         if (types) {
-            Query ids;
-            ids.run("SELECT type_name,type_id::int8 FROM pgadj_p0.relationship_types",true);
-            for (uint32 j=0;j<ids.count;j++) {
-                const char *name=ids.string(1,j);
+            visitTypes([&](const char *name,int id) {
                 for (int k=0;k<p->nsteps;k++) {
                     SlotData &d=data[p->steps[k].edge];
                     GraphPlan &g=d.native->p;
                     for (int t=0;t<g.ntypes;t++) if (!strcmp(name,g.types[t])) {
-                        d.types[d.ntypes++]=ids.field(2,j).number;
+                        d.types[d.ntypes++]=id;
                         break;
                     }
                 }
-            }
-            ids.clear();
+            });
         }
         if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native);
         stats.starts=seeds.size;

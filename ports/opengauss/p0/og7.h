@@ -29,3 +29,4 @@
 static_assert(BLCKSZ==8192 && sizeof(ItemPointerData)==6 && sizeof(UHeapTupleData)==72 &&
     offsetof(UHeapTupleData,disk_tuple)==64 && offsetof(UHeapDiskTupleData,t_hoff)==10 &&
     T_FunctionScan==126 && offsetof(ScanState,ss_ScanTupleSlot)==192, "unsupported openGauss ABI");
+#include "catalog/pg_namespace.h"

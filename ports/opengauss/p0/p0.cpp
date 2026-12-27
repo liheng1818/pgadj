@@ -228,6 +228,7 @@ struct Reader {
 
 #include "dense.h"
 #include "cursor.h"
+#include "engine/catalog.h"
 #include "read.h"
 #include "write.h"
 }

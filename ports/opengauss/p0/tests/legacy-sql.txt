@@ -1,12 +1,6 @@
 ports/opengauss/p0/gateway.h spi 0555b37801fd6f972a63054c
 ports/opengauss/p0/gateway.h spi 5db71dcb71913eaa514fc63f
 ports/opengauss/p0/gateway.h spi 5db71dcb71913eaa514fc63f
-ports/opengauss/p0/gateway.h sql-text 08ba2813c18123d83927e237
-ports/opengauss/p0/gateway.h sql-text 802de495f17f2fd840563278
-ports/opengauss/p0/gateway.h sql-text c99c90081271e75a45142879
-ports/opengauss/p0/gateway.h wrapper 188fe741cfdfcadaa5efd195
-ports/opengauss/p0/gateway.h wrapper 5c8b24f18a6d07eac567c16b
-ports/opengauss/p0/gateway.h wrapper f96011356e95f4aa8e6cbdc5
 ports/opengauss/p0/graph_plan.sql sql 0273e8dc9d5b474d958060ad
 ports/opengauss/p0/graph_plan.sql sql 937b8f8b7d5259fe36d2cb60
 ports/opengauss/p0/install.sql sql 0273e8dc9d5b474d958060ad
@@ -80,13 +74,9 @@ ports/opengauss/p0/match_batch.h sql-text 95466bbf96ec60ce74ba52e2
 ports/opengauss/p0/match_batch.h sql-text 969f67ff09aba2d7e05ba0f8
 ports/opengauss/p0/match_batch.h wrapper 5a2c536d89a486f282305104
 ports/opengauss/p0/match_batch.h wrapper 70173b8401d14fab21d5dd5c
-ports/opengauss/p0/match_scan.h sql-text 39b1a4b31059fa8a96f0f81c
 ports/opengauss/p0/match_scan.h sql-text 85fa78fb596f24f9ca9d8a2b
-ports/opengauss/p0/match_scan.h sql-text ad1a10a984cd85812b85a431
 ports/opengauss/p0/match_scan.h wrapper 5a2c536d89a486f282305104
 ports/opengauss/p0/match_scan.h wrapper 70173b8401d14fab21d5dd5c
-ports/opengauss/p0/match_scan.h wrapper 9302583200370a194e424d36
-ports/opengauss/p0/match_scan.h wrapper f96011356e95f4aa8e6cbdc5
 ports/opengauss/p0/match_stream.h spi 2922c321be12518db1f93bc7
 ports/opengauss/p0/match_stream.h spi 297f539007b0c9adb0ba838b
 ports/opengauss/p0/match_stream.h spi 40e4c5d0b26dda533abae577
@@ -105,7 +95,6 @@ ports/opengauss/p0/properties.h sql-text 269778319f52a0783891d655
 ports/opengauss/p0/properties.h sql-text 3e3775e2c6e880e625a09224
 ports/opengauss/p0/properties.h sql-text 4b904ad114a25849ec9c1a25
 ports/opengauss/p0/properties.h sql-text 58162b0eb7faeb89f53220e5
-ports/opengauss/p0/properties.h sql-text 5d199b1b6272c21b07ed10c7
 ports/opengauss/p0/properties.h sql-text 704aaced211e91a623598632
 ports/opengauss/p0/properties.h sql-text 76bc404f451d205e15b3288a
 ports/opengauss/p0/properties.h sql-text 859fdd71269ea9dc3a498f2d
@@ -142,7 +131,6 @@ ports/opengauss/p0/properties.h wrapper 8c3c9c59a080f5dbb5b0eed5
 ports/opengauss/p0/properties.h wrapper 900fe1dbcf99ba66dbf703f6
 ports/opengauss/p0/properties.h wrapper b607ebf177e083731a74af46
 ports/opengauss/p0/properties.h wrapper d47f1278846b59f00b00a11f
-ports/opengauss/p0/properties.h wrapper d747d32aa6876768fd7606f6
 ports/opengauss/p0/properties.h wrapper df2109f89a08bd3be419631f
 ports/opengauss/p0/properties.h wrapper f3a96dbf099445b1abc0571e
 ports/opengauss/p0/properties.h wrapper f3a96dbf099445b1abc0571e
