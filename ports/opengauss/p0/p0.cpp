@@ -1,5 +1,8 @@
 #include <initializer_list>
 #include <climits>
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+#include <time.h>
+#endif
 #include "og7.h"
 #include "spi7.h"
 #include "utils/array.h"

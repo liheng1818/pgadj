@@ -423,6 +423,27 @@ BEGIN
 END;
 $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- Call only with both vertex lifetimes protected and endpoints resolved
+-- after waiting. The Cypher writer can reuse those exact references.
+CREATE FUNCTION pgadj_p0.lock_routes(s bigint,d bigint,edge_key bigint,typ integer,deleting boolean)
+RETURNS bigint[] AS $routes$
+DECLARE
+    left_shard bigint;
+    right_shard bigint := 0;
+BEGIN
+    left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key,deleting);
+    IF s<>d THEN right_shard := pgadj_p0.guard_route(greatest(s,d),typ,edge_key,deleting); END IF;
+    IF least(left_shard,right_shard)>0 AND left_shard<>right_shard THEN
+        PERFORM pgadj_p0.lock_ref(least(left_shard,right_shard),false);
+    END IF;
+    IF greatest(left_shard,right_shard)>0 THEN
+        PERFORM pgadj_p0.lock_ref(greatest(left_shard,right_shard),false);
+    END IF;
+    RETURN ARRAY[s,d,typ::bigint,CASE WHEN s<=d THEN left_shard ELSE right_shard END,
+                 CASE WHEN s<=d THEN right_shard ELSE left_shard END];
+END;
+$routes$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- The snapshots in these VOLATILE functions must advance after a wait.
 -- No physical lock upgrade. Order all keys within each class before DML:
 -- lifetime, owner, physical shard, then edge row. Null type means delete.
@@ -432,8 +453,6 @@ DECLARE
     s bigint;
     d bigint;
     deleting boolean := typ IS NULL;
-    left_shard bigint;
-    right_shard bigint := 0;
 BEGIN
     PERFORM pgadj_p0.check_writer();
     PERFORM pg_advisory_xact_lock_shared(least(src_key,dst_key));
@@ -447,16 +466,7 @@ BEGIN
         typ := pgadj_p0.edge_type_at(edge_key,s,d);
         IF typ IS NULL THEN RETURN NULL; END IF;
     END IF;
-    left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key,deleting);
-    IF s<>d THEN right_shard := pgadj_p0.guard_route(greatest(s,d),typ,edge_key,deleting); END IF;
-    IF least(left_shard,right_shard)>0 AND left_shard<>right_shard THEN
-        PERFORM pgadj_p0.lock_ref(least(left_shard,right_shard),false);
-    END IF;
-    IF greatest(left_shard,right_shard)>0 THEN
-        PERFORM pgadj_p0.lock_ref(greatest(left_shard,right_shard),false);
-    END IF;
-    RETURN ARRAY[s,d,typ::bigint,CASE WHEN s<=d THEN left_shard ELSE right_shard END,
-                 CASE WHEN s<=d THEN right_shard ELSE left_shard END];
+    RETURN pgadj_p0.lock_routes(s,d,edge_key,typ,deleting);
 END;
 $pair$ LANGUAGE plpgsql VOLATILE;
 

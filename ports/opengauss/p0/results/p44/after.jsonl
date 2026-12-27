@@ -1,0 +1,25 @@
+{"clients": 1, "count": 128, "iteration": 1, "mean_ms": 5.586, "mode": "B", "op": "EU", "p99_ms": 16.816, "tps": 178.13}
+{"clients": 1, "iteration": 1, "mode": "B", "moved": 0, "wal_per_update": 304.3, "wide": false}
+{"clients": 1, "count": 128, "iteration": 2, "mean_ms": 3.515, "mode": "B", "op": "EU", "p99_ms": 6.715, "tps": 283.48}
+{"clients": 1, "iteration": 2, "mode": "B", "moved": 0, "wal_per_update": 302.8, "wide": false}
+{"clients": 1, "count": 128, "iteration": 3, "mean_ms": 6.07, "mode": "B", "op": "EU", "p99_ms": 18.019, "tps": 164.13}
+{"clients": 1, "iteration": 3, "mode": "B", "moved": 0, "wal_per_update": 303.6, "wide": false}
+{"clients": 4, "count": 128, "iteration": 1, "mean_ms": 10.012, "mode": "B", "op": "EU", "p99_ms": 21.107, "tps": 382.28}
+{"clients": 4, "iteration": 1, "mode": "B", "moved": 0, "wal_per_update": 304.8, "wide": false}
+{"clients": 4, "count": 128, "iteration": 2, "mean_ms": 11.527, "mode": "B", "op": "EU", "p99_ms": 33.27, "tps": 326.75}
+{"clients": 4, "iteration": 2, "mode": "B", "moved": 0, "wal_per_update": 310.2, "wide": false}
+{"clients": 4, "count": 128, "iteration": 3, "mean_ms": 10.338, "mode": "B", "op": "EU", "p99_ms": 20.086, "tps": 375.22}
+{"clients": 4, "iteration": 3, "mode": "B", "moved": 0, "wal_per_update": 308.1, "wide": false}
+{"clients": 1, "count": 128, "iteration": 1, "mean_ms": 7.759, "mode": "B", "op": "EU", "p99_ms": 24.624, "tps": 128.54}
+{"clients": 1, "iteration": 1, "mode": "B", "moved": 128, "wal_per_update": 827.7, "wide": true}
+{"clients": 1, "count": 128, "iteration": 2, "mean_ms": 5.556, "mode": "B", "op": "EU", "p99_ms": 10.687, "tps": 179.35}
+{"clients": 1, "iteration": 2, "mode": "B", "moved": 128, "wal_per_update": 825.4, "wide": true}
+{"clients": 1, "count": 128, "iteration": 3, "mean_ms": 5.455, "mode": "B", "op": "EU", "p99_ms": 13.01, "tps": 182.75}
+{"clients": 1, "iteration": 3, "mode": "B", "moved": 128, "wal_per_update": 825.9, "wide": true}
+{"clients": 4, "count": 128, "iteration": 1, "mean_ms": 14.737, "mode": "B", "op": "EU", "p99_ms": 74.739, "tps": 265.72}
+{"clients": 4, "iteration": 1, "mode": "B", "moved": 128, "wal_per_update": 839.7, "wide": true}
+{"clients": 4, "count": 128, "iteration": 2, "mean_ms": 12.256, "mode": "B", "op": "EU", "p99_ms": 56.49, "tps": 305.73}
+{"clients": 4, "iteration": 2, "mode": "B", "moved": 128, "wal_per_update": 839.4, "wide": true}
+{"clients": 4, "count": 128, "iteration": 3, "mean_ms": 21.915, "mode": "B", "op": "EU", "p99_ms": 96.968, "tps": 174.68}
+{"clients": 4, "iteration": 3, "mode": "B", "moved": 128, "wal_per_update": 834.0, "wide": true}
+{"result": "PASS"}

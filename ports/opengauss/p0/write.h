@@ -65,12 +65,13 @@ static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
 
 // The source and destination in a left-arrow query are reversed only for
 // storage. Projection variables still mean the original query endpoints.
-static void change_adjacency(Scalar src,Scalar dst,Scalar eid,Scalar type,Scalar ts,
-                             bool deleting,bool physical=false)
+static Scalar change_adjacency(Scalar src,Scalar dst,Scalar handle,Scalar type,Scalar ts,
+                               bool deleting,bool physical)
 {
     Dml sql;
-    sql.exec("SELECT pgadj_p0.lock_pair($1,$2,$3,$4::integer)",
-             {src,dst,eid,{type.number,deleting}});
+    // src and dst are the X1 references resolved after the pair lock.
+    sql.exec("SELECT pgadj_p0.lock_routes($1,$2,$3,$4::integer,$5=1)",
+             {src,dst,handle,type,val(deleting)});
     int64 endpoints[5];
     bool missing=false;
     Datum d=SPI_getbinval(sql.table->vals[0],sql.table->tupdesc,1,&missing);
@@ -84,22 +85,34 @@ static void change_adjacency(Scalar src,Scalar dst,Scalar eid,Scalar type,Scalar
     Scalar s=val(endpoints[0]),t=val(endpoints[1]);
     if (deleting)
         sql.exec(physical ?
-                 "DELETE FROM pgadj_p0.edge WHERE ctid=pgadj_p0.edge_tid($1) AND src=$2 AND dst=$3 AND rel_type=$4" :
+                 "DELETE FROM pgadj_p0.edge WHERE ctid=pgadj_p0.edge_tid($1) AND src=$2 AND dst=$3 AND rel_type=$4 RETURNING ts" :
                  "DELETE FROM pgadj_p0.edge WHERE eid=$1 AND src=$2 AND dst=$3 AND rel_type=$4",
-                 {eid,s,t,type});
+                 {handle,s,t,type});
     else if (!physical)
         sql.exec("INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type,ts) VALUES($1,$2,$3,$4::integer,$5)",
-                 {eid,s,t,type,ts});
+                 {handle,s,t,type,ts});
+    if (physical && deleting && sql.count==1) ts=sql.field(1);
     if (deleting || !physical) sql.changed();
     auto side=[&](bool inbound) {
         sql.perform("SELECT pgadj_p0.edit_side($1,$2,$3,$4::integer,$5=1,$6=0)",
-                    {inbound?t:s,inbound?s:t,val(inbound ? -eid.number : eid.number),
+                    {inbound?t:s,inbound?s:t,val(inbound ? -handle.number : handle.number),
                      type,val(deleting),val(endpoints[inbound?4:3])});
     };
     if (t.number<s.number) side(true);
     side(false);
     if (t.number>s.number) side(true);
+    return ts;
 }
+
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+// Opt-in development build only. Never log keys or property values.
+static double edge_clock_us()
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return double(t.tv_sec)*1e6 + double(t.tv_nsec)*1e-3;
+}
+#endif
 
 static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result &out)
 {
@@ -118,24 +131,31 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
     sql.perform(p.action==NEW_EDGE ?
         "SELECT pg_advisory_xact_lock_shared($1::integer,$2::integer)" :
         "SELECT pg_advisory_xact_lock($1::integer,$2::integer)",{first,second});
-    Entity a,b;
-    if (!a.lookup(src.number,false) || !b.lookup(dst.number,false)) return;
+    // One fresh snapshot after both lifetime locks and the pair lock.
+    sql.exec("SELECT a.x1ref,b.x1ref FROM pgadj_p0.person a,pgadj_p0.person b "
+             "WHERE a.kid=$1 AND b.kid=$2",{src,dst});
+    if (!sql.count) { sql.clear(); return; }
+    Scalar s=sql.field(1), d=sql.field(2);
+    sql.clear();
     if (p.action!=NEW_EDGE) {
-        // A fresh SPI snapshot after the pair lock also handles contended
-        // MERGE. Match every existing parallel edge, not only the first.
         Dml matches;
-        // A join against the set-returning function can choose a full edge
-        // scan for every pair. Collect matching handles once, then perform
-        // the equivalent key/TID lookup in the very same SPI snapshot.
-        matches.exec(p.physical_edges ?
-                     "WITH handles AS (SELECT n.eid AS h FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n) "
-                     "SELECT h,ts FROM handles JOIN pgadj_p0.edge e ON e.ctid=pgadj_p0.edge_tid(h) "
-                     "WHERE e.ctid=ANY(ARRAY(SELECT pgadj_p0.edge_tid(h) FROM handles)) "
-                     "AND src=$1 AND dst=$3 AND rel_type=$2 ORDER BY 1" :
-                     "SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY(ARRAY(SELECT n.eid "
+        // SET validates the TID, both owners and type in UPDATE itself.
+        // DELETE RETURNING supplies the pre-delete value. Do not fetch and
+        // sort the same heap rows first. Plain MERGE still needs the old ts.
+        const bool handlesOnly=p.physical_edges && (p.value.set || p.action==DROP_EDGE);
+        const char *matchSql;
+        if (handlesOnly)
+            matchSql="SELECT n.eid FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n";
+        else if (p.physical_edges)
+            matchSql="SELECT pgadj_p0.edge_ref(ctid),ts FROM pgadj_p0.edge "
+                     "WHERE ctid=ANY(ARRAY(SELECT pgadj_p0.edge_tid(n.eid) "
                      "FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n)) "
-                     "AND src=$1 AND dst=$3 AND rel_type=$2 ORDER BY 1",
-                     {val(a.ref),typ,val(b.ref)});
+                     "AND src=$1 AND dst=$3 AND rel_type=$2";
+        else
+            matchSql="SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY(ARRAY(SELECT n.eid "
+                     "FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n)) "
+                     "AND src=$1 AND dst=$3 AND rel_type=$2 ORDER BY 1";
+        matches.exec(matchSql,{s,typ,d});
         // Directed pairs can have multiple parallel edges. Lock the full
         // set in physical order once before the first adjacency edit. Pure
         // in-place property updates never request either structural lock.
@@ -146,7 +166,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
             for (uint32 j=0;j<matches.count;++j) keys[j]=Int64GetDatum(matches.field(1,j).number);
             auto refs=construct_array(keys,matches.count,INT8_TYPE,sizeof(int64),true,'d');
             Oid types[]={INT8_TYPE,INT8_TYPE,INT8_TYPE,1016};
-            Datum args[]={Int64GetDatum(a.ref),Int64GetDatum(b.ref),Int64GetDatum(type),PointerGetDatum(refs)};
+            Datum args[]={Int64GetDatum(s.number),Int64GetDatum(d.number),Int64GetDatum(type),PointerGetDatum(refs)};
             sql.run("SELECT pgadj_p0.lock_existing($1,$2,$3::integer,$4)",false,4,types,args);
             sql.clear();
             pfree(refs);
@@ -157,25 +177,40 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
         for (uint32 i=0;i<matches.count;i++) {
             Scalar id=matches.field(1,i);
             fields[REL_ID]=id;
-            fields[REL_TS]=matches.field(2,i);
+            if (!handlesOnly) fields[REL_TS]=matches.field(2,i);
             if (p.action==DROP_EDGE)
-                change_adjacency(src,dst,id,typ,fields[REL_TS],true,p.physical_edges);
+                fields[REL_TS]=change_adjacency(s,d,id,typ,fields[REL_TS],true,p.physical_edges);
             else if (p.value.set) {
                 if (p.physical_edges) {
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+                    double start=edge_clock_us();
+#endif
                     sql.exec("UPDATE pgadj_p0.edge SET ts=$1 WHERE ctid=pgadj_p0.edge_tid($2) "
                              "AND src=$3 AND dst=$4 AND rel_type=$5 RETURNING pgadj_p0.edge_ref(ctid,$2)",
-                             {ts,id,val(a.ref),val(b.ref),typ});
+                             {ts,id,s,d,typ});
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+                    double updated=edge_clock_us();
+#endif
                     if (sql.count!=1) sql.changed();
                     Scalar next=sql.field(1);
                     sql.clear();
-                    if (next.number!=id.number) {
+                    bool moved=next.number!=id.number;
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+                    double checked=edge_clock_us();
+#endif
+                    if (moved) {
                         guardParallel();
                         sql.perform("SELECT pgadj_p0.retarget($1,$2,$3::integer,$4,$5)",
-                                    {val(a.ref),val(b.ref),typ,id,next});
+                                    {s,d,typ,id,next});
                     }
+#ifdef PGADJ_PROFILE_EDGE_UPDATE
+                    double repair=moved ? edge_clock_us()-checked : 0;
+                    elog(NOTICE,"pgadj EU update_returning_us=%.2f check_us=%.2f repair_us=%.2f moved=%d",
+                         updated-start,checked-updated,repair,int(moved));
+#endif
                 } else {
                     sql.exec("UPDATE pgadj_p0.edge SET ts=$1 WHERE eid=$2 AND src=$3 AND dst=$4",
-                             {ts,id,val(a.ref),val(b.ref)});
+                             {ts,id,s,d});
                     sql.changed();
                 }
                 fields[REL_TS]=ts;
@@ -190,7 +225,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
         // Both endpoint lifetimes and the pair are already protected. An
         // unpublished insert is private until both sides have been installed.
         sql.exec("INSERT INTO pgadj_p0.edge(src,dst,rel_type,ts) VALUES($1,$2,$3::integer,$4) "
-                 "RETURNING pgadj_p0.edge_ref(ctid)",{val(a.ref),val(b.ref),typ,ts});
+                 "RETURNING pgadj_p0.edge_ref(ctid)",{s,d,typ,ts});
         if (sql.count!=1) elog(ERROR,"pgadj: missing inserted edge");
         id=sql.field(1);
         sql.clear();
@@ -203,7 +238,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
             sql.clear();
         } while (sql.count);
     }
-    change_adjacency(src,dst,id,typ,ts,false,p.physical_edges);
+    change_adjacency(s,d,id,typ,ts,false,p.physical_edges);
     fields[REL_TS]=ts;
     fields[REL_ID]=id;
     out.emit(fields);

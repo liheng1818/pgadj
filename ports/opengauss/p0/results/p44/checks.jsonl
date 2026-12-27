@@ -1,0 +1,13 @@
+{"moves": 10, "test": "sparse", "unchanged_layout": true}
+{"result": "PASS"}
+{"detach": true, "snapshot": true, "stable_route": true, "test": "tree"}
+{"detach": true, "snapshot": true, "stable_route": true, "test": "compact"}
+{"result": "PASS"}
+{"detach": true, "incoming": false, "rollback": 4, "same_shard_wait": true, "simultaneous": 8}
+{"detach": true, "incoming": true, "rollback": 4, "same_shard_wait": true, "simultaneous": 8}
+{"result": "PASS"}
+{"mode": "B"}
+{"loop": true, "moves": [["(0,1)", "(0,134)"], ["(0,131)", "(0,135)"], ["(0,132)", "(0,136)"], ["(0,6)", "(0,137)"]], "parallel_edges": true, "rollback": true, "snapshot": true, "test": "relocation"}
+{"blocked": 8, "expected_edges": 165, "growths": 80, "shared_source": 1, "test": "concurrency", "workers": 8}
+{"batch": 1, "former": 352, "replacement": 952, "retired": 400, "reused": 38, "reused_while_reading": 0, "seconds": 4.09, "test": "reuse", "tid": "(2,2)"}
+{"mode": "B", "result": "PASS"}

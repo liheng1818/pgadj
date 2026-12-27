@@ -1,0 +1,18 @@
+{
+  "engine": "openGauss",
+  "workload": "graphcrud",
+  "windows": 28,
+  "timed": 448,
+  "warmup": 112,
+  "retries": 0,
+  "distribution": "uniform",
+  "threads": [
+    1,
+    4
+  ],
+  "upstream": "d7762c23bccc7445a37620373b706a6672580bf0",
+  "vertices": 256,
+  "edges": 1370,
+  "adjacency": 2740,
+  "result": "PASS"
+}
