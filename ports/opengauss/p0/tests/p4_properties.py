@@ -74,6 +74,7 @@ def nodes(db):
     reject(db, 'MATCH (n:Person {kid:1}) SET n.kid=22 RETURN n.kid')
     reject(db, 'MATCH (n:Person {kid:1}) SET n.age=1,n.age=2 RETURN n.kid')
     require(len(graph(db)[0])==2,'failed statement left a vertex')
+    require(db.one('SELECT count(*) FROM pgadj_p0.x1') == '2', 'failed statement left an orphan X1')
 
 
 PAIR = 'MATCH (a:Person {kid:1}),(b:Person {kid:2}) '

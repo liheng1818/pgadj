@@ -3,6 +3,7 @@
 #include "postgres.h"
 #include "fmgr.h"
 #include "funcapi.h"
+#include "rewrite/rewriteHandler.h"
 #include "miscadmin.h"
 #include "access/tableam.h"
 #include "access/ustore/knl_uheap.h"

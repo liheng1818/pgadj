@@ -91,7 +91,6 @@ struct StartNodes {
 #include "match_walk.h"
 #include "match_frontier.h"
 #include "match_trace.h"
-#include "engine/projection.h"
 #include "match_batch.h"
 #include "match_demand.h"
 #include "match_upper.h"

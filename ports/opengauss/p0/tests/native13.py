@@ -1,5 +1,6 @@
 """Native Dense lifecycle on a disposable, empty EdgeRef installation."""
 from collections import Counter
+import json
 from cypher import cypher
 from test_db import DB, require
 from graph_match import enable, graph_plan, match
@@ -20,9 +21,33 @@ def verify(db, expected):
     require(cypher(db,COUNT) == [(str(expected),)], 'wrong Cypher count')
 
 
+def vertices(db):
+    db.query("ALTER TABLE pgadj_p0.person ADD COLUMN score numeric(6,2) DEFAULT 12.50")
+    db.query("CREATE UNIQUE INDEX native13_name ON pgadj_p0.person USING ubtree(name)")
+    db.query("BEGIN")
+    try:
+        cmd = """SELECT * FROM pgadj.cypher('lb',$q$CREATE (n:V:Team {kid:4,name:'test'})
+                 RETURN n,labels(n),n.score$q$) AS t(obj jsonb,l text[],s numeric)"""
+        [(obj, labels, score)] = db.query(cmd)
+        require(labels == '{V,Team}' and score == '12.50', 'default value or labels')
+        require(json.loads(obj)['properties'] == {'name':'test','score':12.5}, 'projected row')
+        require(cypher(db, 'CREATE (n:V {kid:5,ts:$ts}) RETURN n.ts', ts=37) == [('37',)],
+                'typed parameter')
+        cypher(db, 'UNWIND range(1,100) AS i CREATE (:V)')
+        require(db.one("SELECT count(DISTINCT kid) FROM pgadj_p0.person") == '102', 'batch keys')
+        require(db.one("SELECT count(*) FROM pgadj_p0.x1") == '102', 'missing X1')
+    finally:
+        db.query("ROLLBACK")
+    for name in ['person','x1']:
+        require(db.one(f"SELECT count(*) FROM pgadj_p0.{name}") == '0', 'rollback left '+name)
+    db.query("DROP INDEX pgadj_p0.native13_name")
+    db.query("ALTER TABLE pgadj_p0.person DROP COLUMN score")
+
+
 def check(db):
     for name in ['person','edge','x1','xd','dense']:
         require(db.one(f'SELECT count(*) FROM pgadj_p0.{name}')=='0', 'requires an empty EdgeRef graph')
+    vertices(db)
     db.query("SELECT count(pgadj_p0.create_person(i,'V')) FROM generate_series(1,135)i")
     for k in range(1,135):
         require(cypher(db,CREATE,t=k)==[(str(k),)], 'edge create')

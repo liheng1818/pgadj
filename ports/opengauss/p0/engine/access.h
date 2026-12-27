@@ -1,6 +1,6 @@
 #pragma once
 
-static Datum typedInput(Oid type,const Input &input)
+static Datum typedInput(Oid type,const Input &input,int32 typmod=-1)
 {
     Oid inputOid,param;
     getTypeInputInfo(type,&inputOid,&param);
@@ -23,13 +23,13 @@ static Datum typedInput(Oid type,const Input &input)
             if (JsonbIteratorNext(&iter,&v,true)!=WJB_ELEM) elog(ERROR,"pgadj: malformed array");
             if ((missing[i]=v.type==jbvNull)) continue;
             const char *str=v.type==jbvString ? pnstrdup(v.string.val,v.string.len) : jsonText(v);
-            values[i]=OidInputFunctionCall(inputOid,const_cast<char*>(str),param,-1);
+            values[i]=OidInputFunctionCall(inputOid,const_cast<char*>(str),param,typmod);
         }
         return PointerGetDatum(construct_md_array(values,missing,1,&n,&lower,elem,len,byval,align));
     }
     const char *value=input.json && (type==JSONBOID || type==JSONOID) ? input.json : input.text;
     if (!value) value=psprintf(INT64_FORMAT,input.literal);
-    return OidInputFunctionCall(inputOid,const_cast<char*>(value),param,-1);
+    return OidInputFunctionCall(inputOid,const_cast<char*>(value),param,typmod);
 }
 
 static int propertyAtt(Relation r,const GraphPlan &g,Field field)

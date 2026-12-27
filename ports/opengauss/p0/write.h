@@ -35,18 +35,7 @@ static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
 {
     Dml sql;
     Scalar key=fields[SOURCE_KEY], ts={p.value.literal,!p.value.set};
-    if (p.action==NEW_NODE) {
-        lockKey(key.number,false);
-        sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
-                 "RETURNING pgadj_p0.ref(1,ctid)",{key});
-        Scalar x=sql.field(1);
-        sql.clear();
-        sql.exec(p.physical_edges ? "INSERT INTO pgadj_p0.person(kid,x1ref,ts) VALUES($1,$2,$3)" :
-                 "INSERT INTO pgadj_p0.person(kid,name,x1ref,ts) "
-                 "SELECT $1,vertex_label,$2,$3 FROM pgadj_p0.graph_mapping",{key,x,ts});
-        sql.changed();
-        fields[SOURCE_TS]=ts;
-    } else if (p.action==CHANGE_NODE) {
+    if (p.action==CHANGE_NODE) {
         lockKey(key.number,true);
         sql.exec("UPDATE pgadj_p0.person SET ts=$2 WHERE kid=$1",{key,ts});
         if (!sql.count) { sql.clear(); return; }

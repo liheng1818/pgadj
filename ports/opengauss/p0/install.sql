@@ -384,19 +384,7 @@ RETURNS void AS '$libdir/pgadj_p0','p13_check_writer' LANGUAGE C VOLATILE NOT FE
 -- The lifecycle API takes business keys. The bigint advisory-lock namespace
 -- is reserved for these keys in this dedicated test database.
 CREATE FUNCTION pgadj_p0.create_person(person_key bigint, person_name text, min_shards integer DEFAULT 1)
-RETURNS boolean AS $create$
-DECLARE
-    t tid;
-BEGIN
-    PERFORM pgadj_p0.check_writer();
-    PERFORM pg_advisory_xact_lock(person_key);
-    IF min_shards NOT IN (1,2,4,8,16,32,64) THEN RAISE EXCEPTION 'invalid shard floor'; END IF;
-    INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,min_shards,person_key) RETURNING ctid INTO t;
-    INSERT INTO pgadj_p0.person(kid,name,x1ref)
-        VALUES(person_key,person_name,pgadj_p0.ref(1,t));
-    RETURN true;
-END;
-$create$ LANGUAGE plpgsql VOLATILE STRICT;
+RETURNS boolean AS '$libdir/pgadj_p0','p13_create_person' LANGUAGE C VOLATILE STRICT NOT FENCED;
 
 -- Two-int keys retain the store bits. X1 owners and Dense shards cannot
 -- collide with each other or the bigint business-key lifetime locks.

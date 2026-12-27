@@ -19,6 +19,19 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     if (desc->natts!=(p.ncols ? p.ncols : 1))
         elog(ERROR,"pgadj: RETURN column count differs from record definition");
     resolve_parameters(p,PG_GETARG_DATUM(2));
+    if (p.action==NEW_NODE) {
+        checkGraphWriter();
+        Native meta={p,desc,*out};
+        meta.metadata();
+        if (!p.native && p.nwrites) p.writes[0].input=p.value;
+        VertexInsert vertices={};
+        for (int i=0;i<p.repeat;i++) {
+            CHECK_FOR_INTERRUPTS();
+            int64 key=vertices.reserve(p.key);
+            vertices.create(p,key,physical ? nullptr : mapping.vertex,1,desc,out,mapping.vertex);
+        }
+        return out;
+    }
     if (p.action==READ_GRAPH && p.native)
         elog(ERROR,"pgadj: unsupported read shape outside GraphMatch");
     if (p.action!=READ_GRAPH) {

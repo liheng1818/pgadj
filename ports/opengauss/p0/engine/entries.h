@@ -109,3 +109,17 @@ Datum p13_put_block(PG_FUNCTION_ARGS)
     PG_RETURN_INT64(result);
 }
 }
+
+extern "C" {
+PG_FUNCTION_INFO_V1(p13_create_person);
+Datum p13_create_person(PG_FUNCTION_ARGS)
+{
+    checkGraphWriter();
+    int64 key=PG_GETARG_INT64(0);
+    lockKey(key,false);
+    VertexInsert vertices={};
+    GraphPlan empty={};
+    vertices.create(empty,key,text_to_cstring(PG_GETARG_TEXT_P(1)),PG_GETARG_INT32(2));
+    PG_RETURN_BOOL(true);
+}
+}

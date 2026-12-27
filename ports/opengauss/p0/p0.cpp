@@ -237,6 +237,8 @@ struct Reader {
 #include "engine/access.h"
 #include "read.h"
 #include "engine/locks.h"
+#include "engine/projection.h"
+#include "engine/vertex.h"
 #include "write.h"
 }
 

@@ -215,58 +215,6 @@ struct Native {
         ordering(q);
         capture(q,false);
     }
-    // kid is the existing lifecycle lock key, not a physical reference.
-    // Derive a candidate from the transaction and command, then check it
-    // under the same lock used by explicit keys. Never assume uniqueness
-    // across wraparound, restores, or caller-supplied negative keys.
-    Scalar allocate_key() {
-        uint64 seed=uint64(GetTopTransactionId())*UINT64_C(0x9e3779b97f4a7c15)
-                    +GetCurrentCommandId(false);
-        Dml sql;
-        for (int i=0;i<64;i++,seed+=UINT64_C(0x9e3779b97f4a7c15)) {
-            Scalar k=val(-1-int64(seed & INT64_MAX));
-            bool locked=DatumGetBool(DirectFunctionCall1(pg_try_advisory_xact_lock_int8,Int64GetDatum(k.number)));
-            if (!locked) continue;
-            sql.exec("SELECT kid FROM pgadj_p0.person WHERE kid=$1",{k});
-            bool exists=sql.count!=0;
-            sql.clear();
-            if (!exists) return k;
-        }
-        elog(ERROR,"pgadj: cannot allocate a free vertex key");
-        return val(0);
-    }
-    void create_vertex(Input &target,bool empty=false) {
-        Dml sql;
-        Scalar key;
-        if (target.set) {
-            key=val(target.literal);
-            lockKey(key.number,false);
-        } else {
-            key=allocate_key();
-            target.literal=key.number;
-            target.set=1;
-        }
-        Statement q;
-        sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
-                 "RETURNING pgadj_p0.ref(1,ctid)",{key});
-        Scalar x=sql.field(1);
-        sql.clear();
-        q.add("INSERT INTO pgadj_p0.person(kid,x1ref,labels");
-        if (!empty) assignments(q,true);
-        q.add(") VALUES("); q.num(key.number); q.add(","); q.num(x.number);
-        q.add(",ARRAY[");
-        bool first=true;
-        for (auto label:p.labels[SRC]) if (label) {
-            if (!first) q.add(",");
-            q.str(label);
-            first=false;
-        }
-        q.add("]::text[]");
-        if (!empty) values(q);
-        q.add(")");
-        q.execute();
-        q.clear();
-    }
     void vertex() {
         Scalar key=val(p.key.literal);
         Dml sql;
@@ -406,18 +354,15 @@ struct Native {
     void execute() {
         metadata();
         checkGraphWriter();
-        if (p.action==NEW_NODE) {
-            Input requested=p.key;
-            for (int i=0;i<p.repeat;i++) {
-                p.key=requested;
-                create_vertex(p.key);
-                returned();
-            }
-            return;
-        }
         if (p.create_pair) {
-            create_vertex(p.key,true);
-            create_vertex(p.peer,true);
+            VertexInsert vertices={};
+            GraphPlan empty={};
+            empty.physical_edges=true;
+            for (auto key:{&p.key,&p.peer}) {
+                key->literal=vertices.reserve(*key);
+                key->set=1;
+                vertices.create(empty,key->literal,nullptr,1);
+            }
         }
         if (!endpoint(p.key,SRC) || (p.expand && !endpoint(p.peer,DST))) return;
         if (p.expand) relationship();
