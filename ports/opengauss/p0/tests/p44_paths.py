@@ -1,7 +1,7 @@
 """In-place update, MERGE, TID recheck and delete-returning regression."""
 from p40 import Session, graph, profile, report, require
 from p40_correctness import grow
-from hot_shards import assert_locks
+from p40 import assert_locks
 from p40_movers import VALUE
 
 PLAIN = 'MATCH (a:V {kid:1}),(b:V {kid:2}) MERGE (a)-[r:R]->(b) RETURN r.ts'
@@ -10,7 +10,7 @@ REVERSE = 'MATCH (b:V {kid:2})<-[r:R]-(a:V {kid:1}) SET r.ts=$v RETURN r.ts'
 
 def run(db):
     db.check_empty()
-    require(profile(db)=='B', 'EdgeRef required')
+    require(profile(db)=='EdgeRef', 'EdgeRef required')
     db.nodes(3)
     require(db.fetch_params(PLAIN,{})==[(None,)], 'plain MERGE insert')
     db.expect('ED',1,2,[None])
@@ -27,7 +27,7 @@ def run(db):
     db.query('ROLLBACK')
     db.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
     db.query('BEGIN')
-    grow(db,'B',1,2,11,40)
+    grow(db,1,2,11,40)
     db.query('COMMIT')
     require(sorted(db.fetch_params(PLAIN,{}))==[(11,),(12,)], 'plain MERGE after move')
     for value in (51,52,53):

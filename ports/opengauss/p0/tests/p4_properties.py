@@ -23,7 +23,7 @@ def reject(db, query, columns='k bigint'):
 
 
 def schema(db):
-    require(profile(db)=='B', 'requires EdgeRef')
+    require(profile(db)=='EdgeRef', 'requires EdgeRef')
     db.check_empty()
     for column in ['age integer', 'active boolean', 'born date', 'meta jsonb', 'scores int[]', '"Nick" varchar(64)']:
         db.query('ALTER TABLE pgadj_p0.person ADD COLUMN '+column)

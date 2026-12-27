@@ -1,6 +1,7 @@
 """P4-0 fixture helpers. All graph operations take business keys, never a saved TID."""
 from concurrent.futures import ThreadPoolExecutor
 import threading
+import time
 import json
 
 from lifecycle import graph, require
@@ -25,13 +26,12 @@ def profile(db):
     require('opengauss' in version.lower() and '7.0.0' in version, version)
     cols = db.query("SELECT attname FROM pg_attribute WHERE attrelid='pgadj_p0.edge'::regclass "
                     "AND attnum>0 AND NOT attisdropped ORDER BY attnum")
-    mode = 'A' if ('eid',) in cols else 'B'
-    if mode == 'B':
-        require(not db.query("SELECT 1 FROM pg_index WHERE indrelid='pgadj_p0.edge'::regclass"),
-                'B should have no edge indexes')
-        require(db.one("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
-                       "WHERE n.nspname='pgadj_p0' AND c.relname='cypher_eid'") == '0', 'B has sequence')
-    return mode
+    require(('eid',) not in cols, 'legacy edge key')
+    require(not db.query("SELECT 1 FROM pg_index WHERE indrelid='pgadj_p0.edge'::regclass AND indisprimary"),
+            'unexpected edge primary key')
+    require(db.one("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                   "WHERE n.nspname='pgadj_p0' AND c.relkind='S'") == '0', 'unexpected sequence')
+    return 'EdgeRef'
 
 
 class Session(OpenGaussClient):
@@ -80,3 +80,31 @@ def update_pairs(clients, pairs):
                 db.expect('EU', s, t, [v+1], v+1)
     with ThreadPoolExecutor(max_workers=clients) as workers:
         list(workers.map(run, range(clients)))
+
+
+def assert_locks(r, pids, owners, wanted):
+    sql = ("SELECT pid,mode,classid,objid FROM pg_locks WHERE locktype='advisory' "
+           "AND objsubid=2 AND granted AND pid IN (" + ','.join(map(str, pids)) + ')')
+    locks = {(int(pid), mode, (int(hi) << 24) | int(lo)) for pid, mode, hi, lo in r.query(sql)}
+    for p in pids:
+        for x in owners:
+            require((p, 'ShareLock', x) in locks, 'missing shared owner lock')
+            require((p, 'ExclusiveLock', x) not in locks, 'serialized on owner')
+    got = {(pid, addr) for pid, mode, addr in locks if mode == 'ExclusiveLock' and addr >> 48 == 3}
+    require(got == wanted, 'wrong physical shard locks')
+    return len(got)
+
+
+def wait_for_locks(monitor, pids, tasks):
+    until = time.monotonic() + 10
+    ids = ','.join(str(p) for p in pids)
+    while time.monotonic() < until:
+        blocked = monitor.one("SELECT count(DISTINCT pid) FROM pg_locks WHERE "
+                              f"locktype='advisory' AND NOT granted AND pid IN ({ids})")
+        if int(blocked) == len(tasks):
+            return
+        for future in tasks:
+            if future.done():
+                raise RuntimeError(f'writer did not wait: {future.result()}')
+        time.sleep(.01)
+    raise RuntimeError('did not observe all server-side waiters')

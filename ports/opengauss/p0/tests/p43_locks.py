@@ -4,8 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 
 from cypher import cypher
-from hot_shards import assert_locks
-from migration_races import wait_for_locks
+from p40 import assert_locks
+from p40 import wait_for_locks
 from p40 import Session, graph, profile, report, require
 from p40_correctness import grow
 
@@ -32,7 +32,7 @@ def wave(monitor, incoming, writers, pool):
     for w, keys in zip(writers,grouped.values()):
         w.query('BEGIN')
         k = keys[0]
-        tasks.append(pool.submit(grow,w,'B',*ends(k),k,100+k))
+        tasks.append(pool.submit(grow,w,*ends(k),k,100+k))
     try:
         for t in tasks:
             old, new = t.result(timeout=12)
@@ -58,9 +58,9 @@ def wave(monitor, incoming, writers, pool):
     a,b = max(grouped.values(), key=len)[1:3]
     w,v = writers[:2]
     w.query('BEGIN')
-    grow(w,'B',*ends(a),a,200+a)
+    grow(w,*ends(a),a,200+a)
     v.query('BEGIN')
-    job = pool.submit(grow,v,'B',*ends(b),b,200+b)
+    job = pool.submit(grow,v,*ends(b),b,200+b)
     try:
         wait_for_locks(monitor,[pids[1]],[job])
     finally:
@@ -78,7 +78,7 @@ if __name__=='__main__':
     with ExitStack() as stack:
         db = stack.enter_context(Session())
         db.check_empty()
-        require(profile(db)=='B','EdgeRef database required')
+        require(profile(db)=='EdgeRef','EdgeRef database required')
         db.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
         writers = [stack.enter_context(Session()) for _ in range(8)]
         for w in writers:

@@ -16,7 +16,7 @@ def sparse(db):
             continue
         ref, before = image()
         db.query('BEGIN')
-        old, new = grow(db, 'B', 1, 2, 1, n)
+        old, new = grow(db, 1, 2, 1, n)
         require(old != new, 'expected physical relocation')
         db.query('COMMIT')
         newref, after = image()
@@ -30,7 +30,7 @@ def sparse(db):
 if __name__ == '__main__':
     with Session() as db:
         db.check_empty()
-        require(profile(db)=='B', 'EdgeRef database required')
+        require(profile(db)=='EdgeRef', 'EdgeRef database required')
         db.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
         sparse(db)
         db.query('ALTER TABLE pgadj_p0.edge DROP COLUMN payload')

@@ -47,7 +47,7 @@ def check(db, compact):
         # Move across leaves, then change a high key and move it again.
         for ts in ([1,1] if compact else [1,95,1]):
             db.query('BEGIN')
-            before, after = grow(db,'B',1,1,ts,ts+500)
+            before, after = grow(db,1,1,ts,ts+500)
             db.query('COMMIT')
             require(before!=after, 'no physical relocation')
             require(all(r[:3]==route for r in location()), 'changed directory, shard or bucket')
@@ -66,7 +66,7 @@ def check(db, compact):
 if __name__=='__main__':
     with Session() as db:
         db.check_empty()
-        require(profile(db)=='B', 'EdgeRef database required')
+        require(profile(db)=='EdgeRef', 'EdgeRef database required')
         db.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
         check(db, False)
         check(db, True)

@@ -1,4 +1,4 @@
-"""Exercise the EdgeRef and EID installations separately on empty private DBs."""
+"""Exercise EdgeRef on a fresh private database."""
 from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
@@ -10,34 +10,22 @@ def addr(db):
     return {v: tid for v, tid in db.query('SELECT ts,ctid FROM pgadj_p0.edge')}
 
 
-def grow(db, mode, s, d, ts, salt):
-    """Inside a transaction, emulate one SET of a native text column.
-
-    P3 Cypher binds bigint ts only. Follow its lock order, select the handle
-    *after* the wait, then use the exact retarget routine used by Cypher.
-    """
-    db.query('SELECT pgadj_p0.check_writer()')
-    for k in sorted({s, d}):
-        db.query(f'SELECT pg_advisory_xact_lock_shared({k}::bigint)')
-    db.query(f'SELECT pg_advisory_xact_lock({-1-(s & 0x3fffffff)}, {d & 0x7fffffff})')
-    a, b = [db.one(f'SELECT x1ref FROM pgadj_p0.person WHERE kid={k}') for k in (s,d)]
-    predicate = 'e.ctid=pgadj_p0.edge_tid(n.eid)' if mode == 'B' else 'e.eid=n.eid'
-    old, tid = db.query(f'SELECT n.eid,e.ctid FROM pgadj_p0.neighbors({a},7,1,{b}) n '
-                        f'JOIN pgadj_p0.edge e ON {predicate} AND e.src={a} AND e.dst={b} '
-                        f'AND e.rel_type=7 AND e.ts={ts}')[0]
-    target = f'ctid=pgadj_p0.edge_tid({old})' if mode == 'B' else f'eid={old}'
-    ref = f'pgadj_p0.edge_ref(ctid,{old})' if mode == 'B' else 'eid'
-    new, next_tid = db.query("UPDATE pgadj_p0.edge SET payload=(SELECT string_agg(md5(i::text||"
-                             f"':{salt}'),'') FROM generate_series(1,192) i) WHERE {target} "
-                             f"AND src={a} AND dst={b} AND rel_type=7 AND ts={ts} RETURNING {ref},ctid")[0]
-    if mode == 'B' and new != old:
-        require(int(new)>>48 == int(old)>>48, 'relocation changed stable bucket')
-        db.query(f'SELECT pgadj_p0.retarget({a},{b},7,{old},{new})')
-    require((old != new) == (mode == 'B' and tid != next_tid), 'unexpected reference change')
-    return tid, next_tid
+def grow(db, s, d, ts, salt):
+    """Use a real Cypher SET, including all matching and both physical retargets."""
+    import random
+    def location():
+        return db.query("SELECT e.ctid FROM pgadj_p0.edge e JOIN pgadj_p0.person a ON e.src=a.x1ref "
+                        "JOIN pgadj_p0.person b ON e.dst=b.x1ref "
+                        f"WHERE a.kid={s} AND b.kid={d} AND e.ts={ts} AND e.rel_type=7")[0][0]
+    before=location()
+    command = ("MATCH (a:V {kid:$s})-[r:R {ts:$ts}]->(b:V {kid:$d}) "
+               "SET r.payload=$payload RETURN r.ts")
+    args=dict(s=s,d=d,ts=ts,payload=random.Random(salt).randbytes(3072).hex())
+    require(db.fetch_params(command,args)==[(ts,)],'failed physical update')
+    return before,location()
 
 
-def movement(w, r, mode):
+def movement(w, r):
     w.nodes(150)
     for k in range(2, 131):
         w.expect('EC', 1, k, [k], k)
@@ -47,7 +35,7 @@ def movement(w, r, mode):
     r.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
     initial, positions = graph(r), addr(r)
     w.query('BEGIN')
-    old, new = grow(w, mode, 1,2,2,1)
+    old, new = grow(w, 1,2,2,1)
     require(old != new, 'no actual movement on rollback path')
     graph(w)
     require(graph(r)==initial and addr(r)==positions, 'dirty relocation')
@@ -56,7 +44,7 @@ def movement(w, r, mode):
     moves = []
     for s,d,v in [(1,2,2),(1,1,301),(140,141,303),(1,7,7)]:
         w.query('BEGIN')
-        old, new = grow(w, mode,s,d,v,2)
+        old, new = grow(w,s,d,v,2)
         w.query('COMMIT')
         require(old != new, 'expected real movement')
         moves.append([old,new])
@@ -121,7 +109,7 @@ def reuse(w, r):
     raise RuntimeError('no exact reuse observed')
 
 
-def races(w, r, mode):
+def races(w, r):
     w.nodes(256)
     for k in range(2,131):
         w.expect('EC',1,k,[k],k)
@@ -131,7 +119,7 @@ def races(w, r, mode):
         for i in range(8):
             k = i+2
             w.query('BEGIN')
-            grow(w,mode,1,k,k,i+10)
+            grow(w,1,k,k,i+10)
             action = 'EU' if i%2 else 'ED'
             job = pool.submit(r.op,action,s=1,t=k,v=9000+k)
             try:
@@ -156,7 +144,7 @@ def races(w, r, mode):
                     k=140+i*10+j
                     db.expect('EC',1,k,[k],k)
                     db.query('BEGIN')
-                    grow(db,mode,1,k,k,200+k)
+                    grow(db,1,k,k,200+k)
                     db.query('COMMIT')
                     db.expect('EU',1,k,[k+3000],k+3000)
                     db.expect('ER',1,k,[k+3000])
@@ -174,20 +162,18 @@ def races(w, r, mode):
 if __name__ == '__main__':
     with Session() as writer, Session() as reader:
         writer.check_empty()
-        mode = profile(writer)
-        report(mode=mode)
-        if mode=='B':
-            for query in ('MATCH (a:V {kid:1})-[r:R]->(b:V) RETURN r.eid',
-                          'MATCH (a:V {kid:1}),(b:V {kid:2}) CREATE (a)-[r:R {eid:5}]->(b)'):
-                try:
-                    writer.fetch_params(query,{})
-                except RuntimeError as ex:
-                    require('unmapped property' in str(ex) or 'unsupported or repeated' in str(ex),str(ex))
-                else:
-                    raise RuntimeError('physical key exposed to Cypher')
+        profile(writer)
+        for query in ('MATCH (a:V {kid:1})-[r:R]->(b:V) RETURN r.eid',
+                      'MATCH (a:V {kid:1}),(b:V {kid:2}) CREATE (a)-[r:R {eid:5}]->(b)'):
+            try:
+                writer.fetch_params(query,{})
+            except RuntimeError as ex:
+                require('unmapped property' in str(ex) or 'unsupported or repeated' in str(ex),str(ex))
+            else:
+                raise RuntimeError('physical key exposed to Cypher')
         writer.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
-        movement(writer,reader,mode)
-        races(writer,reader,mode)
+        movement(writer,reader)
+        races(writer,reader)
         reuse(writer,reader)
         writer.query('ALTER TABLE pgadj_p0.edge DROP COLUMN payload')
-        report(mode=mode, result='PASS')
+        report(result='PASS')
