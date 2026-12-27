@@ -91,6 +91,11 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     return out;
 }
 
+namespace { struct CypherResult {
+    MatchScan *scan;
+    Result *other;
+}; }
+
 static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
 {
     auto *rs=reinterpret_cast<ReturnSetInfo*>(fcinfo->resultinfo);
@@ -99,18 +104,28 @@ static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
     if (!fcinfo->flinfo->fn_extra) {
         FuncCallContext *ctx=init_MultiFuncCall(fcinfo);
         ctx->tuple_desc=BlessTupleDesc(rs->expectedDesc);
-        ctx->user_fctx=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc,physical);
+        MemoryContext old=MemoryContextSwitchTo(ctx->multi_call_memory_ctx);
+        auto c=(CypherResult*)palloc0(sizeof(CypherResult));
+        ctx->user_fctx=c;
+        auto p=physical ? og_match(text_to_cstring(PG_GETARG_TEXT_P(1))) : nullptr;
+        if (p && !p->distinct && !p->aggregate && !p->nsort) {
+            c->scan=(MatchScan*)palloc0(sizeof(MatchScan));
+            c->scan->start(p,ctx->tuple_desc,PG_GETARG_DATUM(0),PG_GETARG_DATUM(2));
+        } else c->other=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc,physical);
+        MemoryContextSwitchTo(old);
     }
     FuncCallContext *ctx=per_MultiFuncCall(fcinfo);
-    Result *out=static_cast<Result*>(ctx->user_fctx);
-    if (ctx->call_cntr>=uint32(out->size)) {
+    auto c=static_cast<CypherResult*>(ctx->user_fctx);
+    Row *row=c->scan ? c->scan->next() :
+        ctx->call_cntr<uint32(c->other->size) ? &c->other->rows[ctx->call_cntr] : nullptr;
+    if (!row) {
         end_MultiFuncCall(fcinfo,ctx);
         rs->isDone=ExprEndResult;
         PG_RETURN_NULL();
     }
-    Row &row=out->rows[ctx->call_cntr++];
+    ++ctx->call_cntr;
     rs->isDone=ExprMultipleResult;
-    auto tuple=heap_form_tuple(ctx->tuple_desc,row.data,row.missing);
+    auto tuple=heap_form_tuple(ctx->tuple_desc,row->data,row->missing);
     PG_RETURN_DATUM(heap_copy_tuple_as_datum(tuple,ctx->tuple_desc));
 }
 

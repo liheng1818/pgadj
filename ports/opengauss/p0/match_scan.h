@@ -43,6 +43,7 @@ struct StartNodes {
 
 #include "match_walk.h"
 #include "match_frontier.h"
+#include "match_batch.h"
 
 struct MatchScan {
     MatchProgram *p;
@@ -103,5 +104,6 @@ struct MatchScan {
         if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native);
         stats.starts=seeds.size;
     }
+    #include "match_stream.h"
 };
 }

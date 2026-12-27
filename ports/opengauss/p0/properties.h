@@ -76,19 +76,21 @@ struct Native {
     }
     // Graph objects use the declared native columns. Never include a physical
     // reference or a SQL NULL in the Cypher property map.
-    void object(Statement &q,Owner owner) {
+    void object(Statement &q,Owner owner,bool standalone=false) {
         if (owner==REL) {
             q.add("json_build_object('kind','edge','type',");
             field(q,TYPE_NAME);
-            q.add(p.reverse ? ",'start',b.kid,'end',a.kid" : ",'start',a.kid,'end',b.kid");
+            if (standalone) q.add(",'start',pgadj_p0.word(e.src,2),'end',pgadj_p0.word(e.dst,2)");
+            else q.add(p.reverse ? ",'start',b.kid,'end',a.kid" : ",'start',a.kid,'end',b.kid");
         } else {
             q.add("json_build_object('kind','vertex','key',");
             q.add(owner==SRC ? "a.kid,'labels',a.labels" : "b.kid,'labels',b.labels");
         }
         q.add(",'properties',(SELECT coalesce(json_object_agg(j.key,j.value),'{}'::json)"
-              " FROM json_each(row_to_json(");
-        q.add(owner==REL ? "e" : owner==SRC ? "a" : "b");
-        q.add(")) j WHERE j.value::text<>'null' AND j.key NOT IN ");
+              " FROM json_each(");
+        if (standalone && owner==REL) q.add("e.pgadj_payload");
+        else q.add(owner==REL ? "row_to_json(e)" : owner==SRC ? "row_to_json(a)" : "row_to_json(b)");
+        q.add(") j WHERE j.value::text<>'null' AND j.key NOT IN ");
         q.add(owner==REL ? "('src','dst','rel_type')" : "('kid','labels','x1ref')");
         q.add("))::jsonb");
     }

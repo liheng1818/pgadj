@@ -72,3 +72,13 @@ extern void end_MultiFuncCall(FunctionCallInfo, FuncCallContext*);
 static_assert(offsetof(FuncCallContext,user_fctx)==16 &&
               offsetof(FuncCallContext,multi_call_memory_ctx)==32 &&
               offsetof(ReturnSetInfo,isDone)==32, "unsupported SRF ABI");
+
+// Batch memory contexts in builds with an incomplete Lite SDK.
+#if __has_include("storage/proc.h")
+#include "utils/memutils.h"
+#else
+enum MemoryContextType { STANDARD_CONTEXT };
+extern MemoryContext AllocSetContextCreate(MemoryContext,const char*,Size,Size,Size,
+                                           MemoryContextType,Size,bool);
+#define MemoryContextReset(c) ((c)->mcxt_methods->mcxt_reset(c))
+#endif

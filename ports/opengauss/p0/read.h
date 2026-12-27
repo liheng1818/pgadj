@@ -10,7 +10,10 @@ struct Query {
     void run(const char *sql,bool read,int n=0,Oid *types=nullptr,Datum *args=nullptr,
              const char *nulls=nullptr)
     {
+        MemoryContext caller=CurrentMemoryContext;
         int rc=SPI_execute_with_args(sql,n,types,args,nulls,read,0,nullptr,raw_parser);
+        // SPI may restore its procedure context, not the caller's batch context.
+        MemoryContextSwitchTo(caller);
         if (rc<0) elog(ERROR,"pgadj: SPI execution failed (%d)",rc);
         count=SPI_processed;
         table=SPI_tuptable;
