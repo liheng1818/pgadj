@@ -244,6 +244,7 @@ struct Reader {
 #include "engine/change.h"
 #include "engine/tree.h"
 #include "engine/directory.h"
+#include "engine/topology.h"
 #include "write.h"
 }
 
