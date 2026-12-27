@@ -25,6 +25,23 @@ def check(db):
         'g=2026-12-27','h={"x": 1}','i={3,NULL,-2}','j=NULL'], row)
     print('P1-2-2 PASS catalog, JSONB and typed values')
 
+    db.query("CREATE INDEX by_score ON pgadj_p12.vertex USING ubtree(score)")
+    db.query("""INSERT INTO pgadj_p12.vertex VALUES (1,7,'one','{V,User}'),
+          (2,7,NULL,'{V}'),(3,10,'three','{User}'),(4,1,'four',NULL)""")
+    register(db,'seek','integer,bigint,text','text')
+    register(db,'payload','tid,bigint','text')
+    for mode, key, label, condition in [
+        (0,0,'','true'),(0,0,'User',"'User'=ANY(labels)"),(1,2,'','kid=2'),
+        (1,99,'','kid=99'),(2,7,'','score=7'),(2,7,'User',"score=7 AND 'User'=ANY(labels)"),
+        (3,7,'','score>=7')]:
+        got = db.one(f"SELECT pgadj_p12.seek({mode},{key},'{label}')")
+        ref = db.query("SELECT kid FROM pgadj_p12.vertex WHERE " + condition)
+        require(sorted(got.split(',') if got else []) == sorted(k for k, in ref), (mode,got,ref))
+    require(db.one("""SELECT count(*) FROM pgadj_p12.vertex WHERE
+        pgadj_p12.payload(ctid,kid) IS NOT DISTINCT FROM payload AND
+        pgadj_p12.payload(ctid,kid+100) IS NULL""") == '4','TID and owner verification')
+    print('P1-2-3 PASS Ustore, UBTree unique/nonunique/range, labels and TID')
+
 
 def run(db):
     db.query('CREATE SCHEMA pgadj_p12')

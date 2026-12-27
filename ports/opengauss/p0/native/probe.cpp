@@ -17,3 +17,4 @@ Datum p12_abi(PG_FUNCTION_ARGS)
 }
 }
 #include "params.inc"
+#include "scan.inc"
