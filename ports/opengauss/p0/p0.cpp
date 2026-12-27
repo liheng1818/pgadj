@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <initializer_list>
 #include <climits>
 #ifdef PGADJ_PROFILE_EDGE_UPDATE
@@ -241,6 +242,7 @@ struct Reader {
 #include "engine/vertex.h"
 #include "engine/edge.h"
 #include "engine/change.h"
+#include "engine/tree.h"
 #include "write.h"
 }
 
