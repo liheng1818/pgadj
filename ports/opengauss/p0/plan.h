@@ -6,11 +6,25 @@ typedef struct {
     const char *param;
     int64_t literal;
     int set;
+    const char *text, *json;
+    int null_value;
 } Input;
 typedef enum { READ_GRAPH, NEW_NODE, CHANGE_NODE, DROP_NODE,
                NEW_EDGE, CHANGE_EDGE, DROP_EDGE, MERGE_EDGE } Action;
-typedef enum { SOURCE_KEY, SOURCE_TS, PEER_KEY, REL_TS, REL_ID, DEGREE } Field;
-enum { MAX_OUTPUTS=6 };
+typedef int Field;
+enum { SOURCE_KEY, SOURCE_TS, PEER_KEY, REL_TS, REL_ID, DEGREE, SOURCE_LABELS, PEER_LABELS, TYPE_NAME, EXTRA };
+typedef enum { SRC, DST, REL } Owner;
+enum { MAX_PROPS=32, MAX_TYPES=16, MAX_LABELS=16 };
+typedef struct {
+    Owner owner;
+    const char *name;
+} Property;
+typedef struct {
+    Field field;
+    Input input;
+    int compare;
+} Binding;
+enum { MAX_OUTPUTS=12 };
 typedef struct {
     const char *vertex, *relation;
     int reltype, physical_edges;
@@ -23,6 +37,13 @@ typedef struct {
     int expand, reverse, detach, ncols, nsort, physical_edges;
     Field out[MAX_OUTPUTS];
     int order[MAX_OUTPUTS]; /* signed one-based column ordinal */
+    /* Only the EdgeRef installation binds native columns. */
+    int native, nprops, ntests, nwrites, ntypes, merge_keys;
+    const char *labels[2][MAX_LABELS], *types[MAX_TYPES];
+    int nlabels[2], edit_count, remove_labels;
+    const char *edited[MAX_LABELS];
+    Property props[MAX_PROPS];
+    Binding tests[MAX_PROPS], writes[MAX_PROPS];
 } GraphPlan;
 
 #ifdef __cplusplus

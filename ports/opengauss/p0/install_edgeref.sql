@@ -56,6 +56,7 @@ BEGIN
 END;
 $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
+\ir properties.sql
 \ir retarget.sql
 
 -- The lifetime and exclusive directed pair locks protect the matched rows

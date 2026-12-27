@@ -41,7 +41,8 @@ static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
                  "RETURNING pgadj_p0.ref(1,ctid)",{key});
         Scalar x=sql.field(1);
         sql.clear();
-        sql.exec("INSERT INTO pgadj_p0.person(kid,name,x1ref,ts) "
+        sql.exec(p.physical_edges ? "INSERT INTO pgadj_p0.person(kid,x1ref,ts) VALUES($1,$2,$3)" :
+                 "INSERT INTO pgadj_p0.person(kid,name,x1ref,ts) "
                  "SELECT $1,vertex_label,$2,$3 FROM pgadj_p0.graph_mapping",{key,x,ts});
         sql.changed();
         fields[SOURCE_TS]=ts;
@@ -114,12 +115,9 @@ static double edge_clock_us()
 }
 #endif
 
-static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result &out)
+static void lock_pair(Scalar src,Scalar dst,bool creating)
 {
     Dml sql;
-    Scalar src=fields[p.reverse ? PEER_KEY : SOURCE_KEY];
-    Scalar dst=fields[p.reverse ? SOURCE_KEY : PEER_KEY];
-    Scalar typ=val(type), ts={p.value.literal,!p.value.set};
     sql.perform("SELECT pg_advisory_xact_lock_shared(least($1,$2))",{src,dst});
     if (src.number!=dst.number)
         sql.perform("SELECT pg_advisory_xact_lock_shared(greatest($1,$2))",{src,dst});
@@ -128,9 +126,32 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
     // store references. Colliding pairs can wait but never share results.
     Scalar first=val(-1-int64(uint64(src.number)&0x3fffffff));
     Scalar second=val(int64(uint64(dst.number)&0x7fffffff));
-    sql.perform(p.action==NEW_EDGE ?
+    sql.perform(creating ?
         "SELECT pg_advisory_xact_lock_shared($1::integer,$2::integer)" :
         "SELECT pg_advisory_xact_lock($1::integer,$2::integer)",{first,second});
+}
+
+static void lock_parallel(Scalar s,Scalar d,int type,const Query &matches)
+{
+    Dml sql;
+    auto keys=static_cast<Datum*>(palloc(sizeof(Datum)*matches.count));
+    for (uint32 j=0;j<matches.count;++j) keys[j]=Int64GetDatum(matches.field(1,j).number);
+    auto refs=construct_array(keys,matches.count,INT8_TYPE,sizeof(int64),true,'d');
+    Oid types[]={INT8_TYPE,INT8_TYPE,INT8_TYPE,1016};
+    Datum args[]={Int64GetDatum(s.number),Int64GetDatum(d.number),Int64GetDatum(type),PointerGetDatum(refs)};
+    sql.run("SELECT pgadj_p0.lock_existing($1,$2,$3::integer,$4)",false,4,types,args);
+    sql.clear();
+    pfree(refs);
+    pfree(keys);
+}
+
+static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result &out)
+{
+    Dml sql;
+    Scalar src=fields[p.reverse ? PEER_KEY : SOURCE_KEY];
+    Scalar dst=fields[p.reverse ? SOURCE_KEY : PEER_KEY];
+    Scalar typ=val(type), ts={p.value.literal,!p.value.set};
+    lock_pair(src,dst,p.action==NEW_EDGE);
     // One fresh snapshot after both lifetime locks and the pair lock.
     sql.exec("SELECT a.x1ref,b.x1ref FROM pgadj_p0.person a,pgadj_p0.person b "
              "WHERE a.kid=$1 AND b.kid=$2",{src,dst});
@@ -162,15 +183,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
         bool guarded=false;
         auto guardParallel=[&]() {
             if (guarded || !p.physical_edges || matches.count<2) return;
-            auto keys=static_cast<Datum*>(palloc(sizeof(Datum)*matches.count));
-            for (uint32 j=0;j<matches.count;++j) keys[j]=Int64GetDatum(matches.field(1,j).number);
-            auto refs=construct_array(keys,matches.count,INT8_TYPE,sizeof(int64),true,'d');
-            Oid types[]={INT8_TYPE,INT8_TYPE,INT8_TYPE,1016};
-            Datum args[]={Int64GetDatum(s.number),Int64GetDatum(d.number),Int64GetDatum(type),PointerGetDatum(refs)};
-            sql.run("SELECT pgadj_p0.lock_existing($1,$2,$3::integer,$4)",false,4,types,args);
-            sql.clear();
-            pfree(refs);
-            pfree(keys);
+            lock_parallel(s,d,type,matches);
             guarded=true;
         };
         if (p.action==DROP_EDGE) guardParallel();
