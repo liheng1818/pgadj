@@ -121,6 +121,29 @@ def check(db):
     print('P1-2-6 PASS caller transactions, prior snapshot, write visibility and rollback')
 
 
+    register(db,'guard','bigint,bigint,boolean,boolean,boolean','boolean','VOLATILE')
+    x1, dense = (1 << 48) + 19, (3 << 48) + 19
+    locks = """SELECT classid,objid,objsubid,mode FROM pg_locks WHERE locktype='advisory'
+               AND pid=pg_backend_pid() AND granted"""
+    baseline = sorted(db.query(locks))
+    for end in ['COMMIT','ROLLBACK']:
+        db.query('BEGIN')
+        try:
+            require(db.one("SELECT pgadj_p12.guard(42,42,false,true,false)") == 't','key')
+            require(db.one(f"SELECT pgadj_p12.guard({dense},{x1},true,false,true)") == 't','pair')
+            expected = [('0','42','1','ShareLock'),(str(1<<24),'19','2','ExclusiveLock'),
+                        (str(3<<24),'19','2','ExclusiveLock')]
+            actual = sorted(db.query(locks))
+            require(actual == sorted(baseline + expected), (actual,expected))
+        except Exception:
+            db.query("ROLLBACK")
+            raise
+        db.query(end)
+        require(sorted(db.query(locks)) == baseline, 'leaked transaction lock')
+    expect_error(db,"SELECT pgadj_p12.guard(42,42,true,false,true)",'invalid lock target')
+    print('P1-2-7 PASS lock modes, X1/Dense separation and transaction release')
+
+
 def service_check(db):
     # Required on normal servers. Standalone backends lack normal Ustore
     # subtransaction setup and cannot accept a second libpq connection.
@@ -165,6 +188,28 @@ def service_check(db):
                 db.one("SELECT pgadj_p12.seek(2,54,'')") == '21' and
                 db.one("SELECT pgadj_p12.seek(2,55,'')") == '', 'committed state')
     print('P1-2-6 service PASS savepoint, uncommitted/committed visibility and stale writer')
+
+
+    dense = (3 << 48) + 19
+    with DB('pgadj_p12_peer') as peer:
+        for end in ('COMMIT', 'ROLLBACK'):
+            db.query('BEGIN')
+            try:
+                db.query("SELECT pgadj_p12.guard(42,42,false,true,false)")
+                db.query(f"SELECT pgadj_p12.guard({dense},{dense},true,false,false)")
+                require(peer.one("SELECT pgadj_p12.guard(42,42,false,true,true)") == 't','shared')
+                require(peer.one("SELECT pgadj_p12.guard(42,42,false,false,true)") == 'f','upgrade')
+                require(peer.one(f"SELECT pgadj_p12.guard({dense},{dense},true,true,true)")
+                        == 'f','same shard')
+                require(peer.one(f"SELECT pgadj_p12.guard({dense+1},{dense+1},true,false,true)")
+                        == 't','independent shard')
+            except Exception:
+                db.query("ROLLBACK")
+                raise
+            db.query(end)
+            require(peer.one(f"SELECT pgadj_p12.guard({dense},{dense},true,false,true)")
+                    == 't','shard released')
+    print('P1-2-7 service PASS concurrent holders, shared/exclusive and independent shards')
 
 
 def run(db, *, service=True):
