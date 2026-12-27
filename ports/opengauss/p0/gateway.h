@@ -108,7 +108,7 @@ static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
         auto c=(CypherResult*)palloc0(sizeof(CypherResult));
         ctx->user_fctx=c;
         auto p=physical ? og_match(text_to_cstring(PG_GETARG_TEXT_P(1))) : nullptr;
-        if (p && !p->distinct && !p->aggregate && !p->nsort) {
+        if (p) {
             c->scan=(MatchScan*)palloc0(sizeof(MatchScan));
             c->scan->start(p,ctx->tuple_desc,PG_GETARG_DATUM(0),PG_GETARG_DATUM(2));
         } else c->other=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc,physical);

@@ -2,7 +2,8 @@
 // datums survive a return to the parent executor. No portal or pin survives.
 MemoryContext state, batchContext;
 MatchBatch *batch;
-bool exhausted;
+bool exhausted, reduced;
+Oid inputs[MAX_OUTPUTS];
 
 void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
     p=plan;
@@ -18,9 +19,11 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
         MatchColumn &c=p->cols[j];
         auto attr=TupleDescAttr(desc,j);
         Oid type=INT8_TYPE;
-        if (!c.count && MatchBatch::property(c))
+        if (MatchBatch::property(c))
             type=c.field>=EXTRA ? data[c.slot].native->oids[c.field] :
                  c.field==REL_OBJECT || c.field==SOURCE_OBJECT ? 3802 : INT8_TYPE;
+        inputs[j]=type;
+        if (c.count) type=INT8_TYPE;
         if (attr->attisdropped || type!=attr->atttypid)
             elog(ERROR,"pgadj: invalid column type at position %d",j+1);
     }
@@ -62,10 +65,41 @@ Row *nextBinding() {
         if (batch->keep[i]) return batch->rows+i;
     }
 }
+void reduce() {
+    reduced=true;
+    output.context=state;
+    MemoryContext old=MemoryContextSwitchTo(state);
+    if (p->ncols==1 && p->cols[0].count && !p->cols[0].unique &&
+        (p->cols[0].slot<0 || !MatchBatch::property(p->cols[0]))) {
+        // A bound entity cannot be null. Fold the scalar count while pulling
+        // instead of copying one value per path to an aggregate buffer.
+        int64 count=0;
+        while (nextBinding()) ++count;
+        output.size=1;
+        output.rows=(Row*)palloc0(sizeof(Row));
+        output.rows[0].data[0]=Int64GetDatum(count);
+    } else {
+        MemoryContext work=AllocSetContextCreate(state,"pgadj graph upper",0,8192,1048576,STANDARD_CONTEXT,0,false);
+        MemoryContextSwitchTo(work);
+        Upper upper={};
+        upper.init(*p,inputs);
+        while (Row *r=nextBinding()) upper.append(*p,*r,*batch);
+        if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open upper SPI");
+        upper.execute(*p,desc,output);
+        if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close upper SPI");
+        MemoryContextSwitchTo(state);
+        work->mcxt_methods->mcxt_delete(work);
+    }
+    MemoryContextSwitchTo(old);
+}
 Row *next() {
     if (p->limit.set && stats.emitted>=p->limit.literal) {
         stats.stopped=!exhausted;
         return nullptr;
+    }
+    if (p->distinct || p->nsort || p->aggregate) {
+        if (!reduced) reduce();
+        return stats.emitted<output.size ? output.rows+stats.emitted++ : nullptr;
     }
     Row *r=nextBinding();
     if (r) ++stats.emitted;

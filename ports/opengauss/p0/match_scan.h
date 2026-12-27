@@ -5,6 +5,8 @@
 
 extern THR_LOCAL volatile bool InterruptPending;
 extern void ProcessInterrupts();
+extern Oid get_array_type(Oid);
+extern void get_typlenbyvalalign(Oid,int16*,bool*,char*);
 
 namespace {
 struct MatchMetrics {
@@ -45,6 +47,7 @@ struct StartNodes {
 #include "match_frontier.h"
 #include "match_batch.h"
 #include "match_demand.h"
+#include "match_upper.h"
 
 struct MatchScan {
     MatchProgram *p;
