@@ -84,8 +84,90 @@ def check(db):
             db.one(f"SELECT pgadj_p12.payload('{moved}',12) IS NULL") == 't','deleted tuple')
     print('P1-2-5 PASS TID owner, in-place, indexed change, cross-page move and delete')
 
+    # The test client controls all transaction boundaries.
+    db.query("BEGIN")
+    try:
+        pending = db.one("SELECT pgadj_p12.add(20,41,'pending','{User}')")
+        require(db.one(f"SELECT pgadj_p12.payload('{pending}',20)") == 'pending','own insert')
+        require(db.one("SELECT pgadj_p12.seek(2,41,'')") == '20','own index')
+    finally:
+        db.query("ROLLBACK")
+    require(db.one("SELECT pgadj_p12.seek(1,20,'')") == '' and
+            db.one("SELECT pgadj_p12.seek(2,41,'')") == '','insert rollback')
+    db.query("BEGIN")
+    try:
+        before = db.one("SELECT ctid FROM pgadj_p12.vertex WHERE kid=1")
+        db.query("DECLARE prior NO SCROLL CURSOR FOR SELECT pgadj_p12.seek(2,7,'User')")
+        new = db.one(f"SELECT pgadj_p12.change('{before}',1,42,'changed')")
+        require(db.one("FETCH NEXT FROM prior") == '1','old cursor snapshot')
+        require(db.one("SELECT pgadj_p12.seek(2,42,'')") == '1','own indexed update')
+        require(db.one(f"SELECT pgadj_p12.payload('{new}',1)") == 'changed','own row update')
+    finally:
+        db.query("ROLLBACK")
+    require(db.one("SELECT pgadj_p12.seek(2,42,'')") == '' and
+            db.one(f"SELECT pgadj_p12.payload('{before}',1)") == 'one','update rollback')
+    db.query("BEGIN")
+    try:
+        db.query(f"SELECT pgadj_p12.remove('{before}',1)")
+        require(db.one("SELECT pgadj_p12.seek(1,1,'')") == '', 'own delete')
+    finally:
+        db.query("ROLLBACK")
+    require(db.one("SELECT pgadj_p12.seek(2,7,'User')") == '1','delete rollback')
+    db.query("BEGIN READ ONLY")
+    try:
+        expect_error(db,"SELECT pgadj_p12.add(23,53,'deny','{V}')", 'read-only')
+    finally:
+        db.query("ROLLBACK")
+    print('P1-2-6 PASS caller transactions, prior snapshot, write visibility and rollback')
 
-def run(db):
+
+def service_check(db):
+    # Required on normal servers. Standalone backends lack normal Ustore
+    # subtransaction setup and cannot accept a second libpq connection.
+    db.query("BEGIN")
+    try:
+        db.query("SELECT pgadj_p12.add(21,51,'keep','{User}')")
+        db.query("SAVEPOINT secondary_write")
+        db.query("SELECT pgadj_p12.add(22,52,'discard','{User}')")
+        db.query("ROLLBACK TO SAVEPOINT secondary_write")
+        require(db.one("SELECT pgadj_p12.seek(2,51,'')") == '21' and
+                db.one("SELECT pgadj_p12.seek(2,52,'')") == '', 'savepoint rollback')
+        db.query("COMMIT")
+    except Exception:
+        db.query("ROLLBACK")
+        raise
+    require(db.one("SELECT pgadj_p12.seek(1,21,'')") == '21', 'outer commit')
+
+    with DB('pgadj_p12_writer') as writer:
+        db.query("BEGIN ISOLATION LEVEL REPEATABLE READ")
+        try:
+            tid = db.one("SELECT ctid FROM pgadj_p12.vertex WHERE kid=21")
+            writer.query("BEGIN")
+            try:
+                moved = writer.one(f"SELECT pgadj_p12.change('{tid}',21,54,'committed')")
+                require(db.one("SELECT pgadj_p12.seek(2,54,'')") == '', 'dirty read')
+                writer.query("COMMIT")
+            except Exception:
+                writer.query("ROLLBACK")
+                raise
+            require(db.one(f"SELECT pgadj_p12.payload('{tid}',21)") == 'keep' and
+                    db.one("SELECT pgadj_p12.seek(2,51,'')") == '21','prior snapshot')
+            try:
+                db.query(f"SELECT pgadj_p12.change('{tid}',21,55,'stale')")
+            except RuntimeError as exc:
+                require(any(reason in str(exc).lower() for reason in
+                            ('binding changed','could not serialize','concurrently updated')), str(exc))
+            else:
+                raise RuntimeError('stale writer accepted')
+        finally:
+            db.query("ROLLBACK")
+        require(db.one(f"SELECT pgadj_p12.payload('{moved}',21)") == 'committed' and
+                db.one("SELECT pgadj_p12.seek(2,54,'')") == '21' and
+                db.one("SELECT pgadj_p12.seek(2,55,'')") == '', 'committed state')
+    print('P1-2-6 service PASS savepoint, uncommitted/committed visibility and stale writer')
+
+
+def run(db, *, service=True):
     db.query('CREATE SCHEMA pgadj_p12')
     try:
         db.query('REVOKE ALL ON SCHEMA pgadj_p12 FROM PUBLIC')
@@ -93,6 +175,10 @@ def run(db):
             kid bigint PRIMARY KEY, score bigint NOT NULL CHECK (score >= 0),
             payload text, labels text[]) WITH (storage_type=ustore,fillfactor=100)""")
         check(db)
+        if service:
+            service_check(db)
+        else:
+            print('SKIP service-only tests (standalone backend)')
     finally:
         db.query('DROP SCHEMA pgadj_p12 CASCADE')
 
