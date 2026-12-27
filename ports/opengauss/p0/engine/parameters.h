@@ -28,11 +28,9 @@ static void resolve_parameters(GraphPlan &p,Datum json)
             v.text=value->type==jbvString ? pnstrdup(value->string.val,value->string.len) : v.json;
         }
     };
-    if (p.native) {
-        for (int i=0;i<p.ntests;i++) resolve(p.tests[i].input);
-        for (int i=0;i<p.nwrites;i++) resolve(p.writes[i].input);
-    }
-    Input *inputs[]={&p.key,&p.peer,&p.limit,&p.filter};
+    for (int i=0;i<p.ntests;i++) resolve(p.tests[i].input);
+    for (int i=0;i<p.nwrites;i++) resolve(p.writes[i].input);
+    Input *inputs[]={&p.key,&p.peer,&p.limit,&p.skip};
     for (auto input:inputs) {
         if (!input->param) continue;
         auto v=lookup(input->param);

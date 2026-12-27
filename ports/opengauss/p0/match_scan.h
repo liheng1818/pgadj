@@ -120,11 +120,11 @@ struct MatchScan {
             GraphPlan &g=*p->slots[i].fields;
             for (int k=0;k<g.nlabels[0];k++)
                 if (!strcmp(batch->base,g.labels[0][k])) g.labels[0][k]=nullptr;
-            if (i==p->anchor) { g.limit=p->limit; g.filter=p->skip; }
-            if (g.ntests || g.limit.set || g.filter.set) resolve_parameters(g,params);
+            if (i==p->anchor) { g.limit=p->limit; g.skip=p->skip; }
+            if (g.ntests || g.limit.set || g.skip.set) resolve_parameters(g,params);
             if (i==p->anchor) {
                 p->limit=g.limit;
-                p->skip=g.filter;
+                p->skip=g.skip;
                 if (p->skip.literal<0) elog(ERROR,"pgadj: negative SKIP");
             }
             Native *n=new (palloc0(sizeof(Native))) Native{g,desc,output};

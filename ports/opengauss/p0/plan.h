@@ -31,16 +31,13 @@ typedef struct {
     int reltype;
 } Mapping;
 typedef struct {
-    Input key, peer, value, limit, filter;
-    Field tested;
-    int compare; /* bit mask: less=1, equal=2, greater=4 */
+    Input key, peer, limit, skip;
     Action action;
     int expand, reverse, detach, ncols, nsort;
     Field out[MAX_OUTPUTS];
     int order[MAX_OUTPUTS]; /* signed one-based column ordinal */
-    /* Only the EdgeRef installation binds native columns. */
     int create_pair, repeat;
-    int native, nprops, ntests, nwrites, ntypes, merge_keys;
+    int nprops, ntests, nwrites, ntypes, merge_keys;
     const char *labels[2][MAX_LABELS], *types[MAX_TYPES];
     int nlabels[2], edit_count, remove_labels;
     const char *edited[MAX_LABELS];

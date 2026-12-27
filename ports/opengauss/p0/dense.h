@@ -1,5 +1,4 @@
-// Included inside p0.cpp's private namespace. Store tag 3 covers both the
-// old fixed benchmark (nonnegative word 0) and mutable Dense (negative).
+// Store tag 3 covers directory, group, shard and local tree blocks.
 constexpr int DIR = -1, GROUP = -2, SHARD = -3, BRANCH = -4;
 constexpr int TREE = -5, LEAF = -6, INTERNAL = -7, FANOUT = 40;
 constexpr int DHEAD = 8, PAIRS = 60, BUCKETS = 64;
@@ -56,8 +55,8 @@ struct DenseBlock {
     }
 };
 
-// Only directory entries with a zero EID are group pointers. A compact type
-// has ordinary (packed peer, signed EID) pairs right in the directory leaf.
+// Only directory entries with a zero EdgeRef are group pointers. A compact type
+// has ordinary (packed peer, signed EdgeRef) pairs right in the directory leaf.
 struct DenseCursor {
     Reader& reader;
     int64 owner;
@@ -160,7 +159,7 @@ struct DenseCursor {
         return 0;
     }
 
-    // Internal records store (inclusive high packed peer, signed EID,
+    // Internal records store (inclusive high packed peer, signed EdgeRef,
     // child reference) triples. Only leaves hold live adjacency.
     void tree(int64 ref, int t, int ordinal, int depth=0)
     {

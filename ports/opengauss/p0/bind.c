@@ -33,7 +33,6 @@ static Field column(Scope *s,Owner owner,const char *key) {
     need(!eq(key,"x1ref") &&
          !eq(key,"src") && !eq(key,"dst") && !eq(key,"rel_type") && !eq(key,"labels"),
          "unmapped property");
-    p->native=1;
     for (int i=0;i<p->nprops;i++)
         if (p->props[i].owner==owner && eq(p->props[i].name,key)) return EXTRA+i;
     need(p->nprops<MAX_PROPS,"too many properties");
@@ -116,15 +115,10 @@ static void set_property(GraphPlan *p,Field f,Node *n) {
     need(p->nwrites<MAX_PROPS,"too many properties");
     for (int i=0;i<p->nwrites;i++) need(p->writes[i].field!=f,"duplicate assignment");
     Input in=typed_value(n);
-    if (f==REL_TS || f==SOURCE_TS) {
-        if (in.null_value || in.text) p->native=1;
-        p->value=in;
-    }
     p->writes[p->nwrites++]=(Binding){f,in,0};
 }
 static void condition(GraphPlan *p,Field f,Node *n,int cmp) {
     need(p->ntests<MAX_PROPS && cmp,"invalid comparison");
-    p->native=1;
     p->tests[p->ntests++]=(Binding){f,typed_value(n),cmp};
 }
 static void props(Scope *s,Node *n,Input *key,bool creating,bool rel) {
@@ -164,7 +158,6 @@ static void vertex(Scope *s,Node *node,bool peer,bool creating) {
 
         for (int i=0;i<j;i++) need(!eq(labels[i],labels[j]),"duplicate label");
         s->p->labels[peer][s->p->nlabels[peer]++]=labels[j];
-        s->p->native=1;
     }
     need(!peer || !eq(v->name,s->source),"repeated endpoint variable");
     if (peer) s->peer=v->name;
@@ -182,7 +175,6 @@ static void predicate(Scope *s,Node *n) {
     if (IsA(n,NullTest)) {
         NullTest *test=(NullTest *)n;
         need(s->p->ntests<MAX_PROPS,"too many conditions");
-        s->p->native=1;
         s->p->tests[s->p->ntests++]=(Binding){property(s,(Node*)test->arg),{0},
                                              test->nulltesttype==IS_NULL ? 7 : 8};
         return;
@@ -230,7 +222,7 @@ static void pattern(Scope *s,Node *node,bool create,bool merge) {
         if (!merge && !s->source && !a->name && !b->name) {
             // Two distinct new vertices, even though neither has a name.
             s->source=s->peer="";
-            p->native=p->create_pair=1;
+            p->create_pair=1;
         } else {
             need(s->pair && ((eq(a->name,s->source) && eq(b->name,s->peer)) ||
                              (eq(a->name,s->peer) && eq(b->name,s->source))),
@@ -250,7 +242,6 @@ static void pattern(Scope *s,Node *node,bool create,bool merge) {
     props(s,r->props,NULL,create,true);
     if (merge && r->props) {
         need(p->ntests+p->nwrites<=MAX_PROPS,"too many MERGE predicates");
-        p->native=1;
         p->merge_keys=p->nwrites;
         for (int i=0;i<p->merge_keys;i++) {
             Binding key=p->writes[i];
@@ -323,20 +314,17 @@ static void project(Scope *s,cypher_return *ret) {
                 Owner o=owner_of(s,name_of(linitial(fn->args)));
                 need((o==REL)==(!pg_strcasecmp(fnname,"type")),"wrong metadata owner");
                 f=o==REL ? TYPE_NAME : o==SRC ? SOURCE_LABELS : PEER_LABELS;
-                p->native=1;
             } else {
                 need(p->action==READ_GRAPH && list_length(ret->items)==1 &&
                      list_length(fn->funcname)==1 && !pg_strcasecmp(strVal(linitial(fn->funcname)),"count") &&
                      !fn->agg_distinct && !fn->agg_filter && !fn->over && !fn->agg_order &&
                      (fn->agg_star || (list_length(fn->args)==1 && eq(name_of(linitial(fn->args)),p->expand ? s->edge : s->source))),
                      "expected count(relationship)");
-                if (!p->expand) p->native=1;
                 f=DEGREE;
             }
         } else if (IsA(r->val,ColumnRef)) {
             Owner o=owner_of(s,name_of(r->val));
             f=o==SRC ? SOURCE_OBJECT : o==DST ? PEER_OBJECT : REL_OBJECT;
-            p->native=1;
         } else f=property(s,r->val);
         for (int j=0;j<p->ncols;j++) need(!eq(r->name,aliases[j]),"duplicate alias");
         aliases[p->ncols]=r->name;
@@ -360,7 +348,6 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     LabelSyntax labels={0};
     List *ast=og_parse(label_syntax(query,&labels));
     memset(p,0,sizeof(*p));
-    p->native=1;
     p->repeat=1;
     bool unwind=false;
     Scope s={.map=catalog,.p=p,.labels=&labels};
@@ -418,7 +405,6 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     if (labels.variable) {
         need(!p->expand && p->action==READ_GRAPH && eq(labels.variable,s.source),
              "label change needs one matched vertex");
-        p->native=1;
         p->action=CHANGE_NODE;
         p->remove_labels=labels.remove;
         for (int i=0;i<labels.edit.count;i++) {
@@ -431,7 +417,6 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     need(!s.pair || p->expand,"expected a relationship");
     need(!p->expand || p->action==READ_GRAPH || p->ntypes==1,"write requires one type");
     need(s.source,"missing MATCH or CREATE");
-    need(!p->filter.set || p->action==READ_GRAPH,"property comparisons are read-only");
     need(p->action!=READ_GRAPH || p->ncols,"read requires RETURN");
     need((p->action!=DROP_NODE && p->action!=DROP_EDGE) || s.with || !p->ncols,
          "project deleted properties with WITH before DELETE");

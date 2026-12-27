@@ -68,7 +68,6 @@ ItemPointerData position(int64 ref)
 
 // Positive magnitude: tag 5 (9 bits), stable bucket (6), Ustore TID (48).
 // Negate the entire reference for incoming arcs. Reject the old P4-0 tag.
-// Separate SQL bindings keep every positive bigint legal in the EID profile.
 constexpr unsigned TAG_SHIFT = STORE_SHIFT + 6;
 constexpr int64 EDGE_TAG = int64(5) << TAG_SHIFT;
 ItemPointerData edgePosition(int64 ref)
@@ -95,7 +94,7 @@ int64 peerRef(int64 packed)
     return ref;
 }
 
-// Mutable frame: [0, owner X1Ref, capacity, size, (packed peer, signed EID)...].
+// Mutable frame: [0, owner X1Ref, capacity, size, (packed peer, signed EdgeRef)...].
 // A five-slot frame exists only in memory. Larger frames are stored in one
 // uncompressed, one-dimensional Ustore array. Array offsets here are zero based.
 bool validCapacity(int64 cap)
@@ -269,7 +268,7 @@ static Datum routeBucket(FunctionCallInfo fcinfo, int index)
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
     DenseCursor cursor(r,owner,DenseCursor::ARCS,t);
-    int64 result=cursor.route(x[5],t,index,PG_NARGS()>3 ? PG_GETARG_INT32(3) : 0);
+    int64 result=cursor.route(x[5],t,index);
     r.close();
     PG_RETURN_INT64(result);
 }
