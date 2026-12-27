@@ -1,5 +1,9 @@
-// SPI has its own context and lifetime. Only execution state and copied
-// datums survive a return to the parent executor. No portal or pin survives.
+// All tuple/pin lifetimes end within a batch. Blocking operators close
+// their sort and temporary files on exhaustion, early stop and rescan.
+Upper *upper;
+void close() {
+    if (upper) { upper->close(); upper=nullptr; }
+}
 MemoryContext state, batchContext;
 MatchBatch *batch;
 bool exhausted, reduced;
@@ -87,16 +91,10 @@ void reduce() {
         output.rows=(Row*)palloc0(sizeof(Row));
         output.rows[0].data[0]=Int64GetDatum(count);
     } else {
-        MemoryContext work=AllocSetContextCreate(state,"pgadj graph upper",0,8192,1048576,STANDARD_CONTEXT,0,false);
-        MemoryContextSwitchTo(work);
-        Upper upper={};
-        upper.init(*p,inputs);
-        while (Row *r=nextBinding()) upper.append(*p,*r,*batch);
-        if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open upper SPI");
-        upper.execute(*p,desc,output);
-        if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close upper SPI");
-        MemoryContextSwitchTo(state);
-        work->mcxt_methods->mcxt_delete(work);
+        upper=(Upper*)palloc0(sizeof(Upper));
+        upper->init(*p,inputs);
+        while (Row *r=nextBinding()) upper->append(*p,*r,*batch);
+        upper->finish(stats);
     }
     MemoryContextSwitchTo(old);
 }
@@ -107,7 +105,13 @@ Row *next() {
     }
     if (p->distinct || p->nsort || p->aggregate) {
         if (!reduced) reduce();
-        return stats.emitted<output.size ? output.rows+stats.emitted++ : nullptr;
+        if (!upper) return stats.emitted<output.size ? output.rows+stats.emitted++ : nullptr;
+        MemoryContext old=MemoryContextSwitchTo(state);
+        while (skipped<p->skip.literal && upper->next()) ++skipped;
+        Row *row=upper->next();
+        MemoryContextSwitchTo(old);
+        if (row) ++stats.emitted;
+        return row;
     }
     while (skipped<p->skip.literal) { if (!nextBinding()) return nullptr; ++skipped; }
     Row *r=nextBinding();

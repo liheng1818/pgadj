@@ -595,15 +595,9 @@ void *startGraphMatch(const MatchProgram *pattern,TupleDesc desc,Datum graph,Dat
     return scan;
 }
 
-bool graphMatchNeedsSPI(void *ptr)
+void closeGraphMatch(void *ptr)
 {
-    auto s=(MatchScan*)ptr;
-    if (!s) return true;
-    if (s->reduced) return false;
-    if (s->skipped<s->p->skip.literal) return true;
-    for (int i=s->batch->pos;i<s->batch->size;i++)
-        if (s->batch->keep[i]) return false;
-    return true;
+    if (ptr) static_cast<MatchScan*>(ptr)->close();
 }
 
 bool pullGraphMatch(void *ptr,Datum *values,bool *missing,MatchMetrics *metrics)

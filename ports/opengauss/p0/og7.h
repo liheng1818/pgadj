@@ -32,3 +32,4 @@ static_assert(BLCKSZ==8192 && sizeof(ItemPointerData)==6 && sizeof(UHeapTupleDat
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_index.h"
 #include "nodes/makefuncs.h"
+#include "utils/tuplestore.h"

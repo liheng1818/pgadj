@@ -6,7 +6,6 @@ struct MatchState {
     MemoryContext context;
     MatchProgram *pattern;
     ExprState *graph,*params;
-    OverrideSearchPath path;
     void *cursor;
     MatchMetrics completed,now;
     int64 scans;
@@ -49,8 +48,6 @@ void beginMatch(ExtensiblePlanState *node,EState *estate,int)
     s->graph=ExecInitExpr((Expr*)linitial(plan->extensible_exprs),&node->ss.ps);
     s->params=ExecInitExpr((Expr*)lthird(plan->extensible_exprs),&node->ss.ps);
     s->context=AllocSetContextCreate(estate->es_query_cxt,"pgadj graph scan",ALLOCSET_DEFAULT_SIZES);
-    s->path.schemas=list_make1_oid(get_namespace_oid("pgadj_p0",false));
-    s->path.addCatalog=true;
 }
 
 TupleTableSlot *pullMatch(ScanState *scan)
@@ -58,11 +55,6 @@ TupleTableSlot *pullMatch(ScanState *scan)
     MatchState *s=(MatchState*)scan;
     auto out=ExecClearTuple(scan->ss_ScanTupleSlot);
     if (s->done) return out;
-    // Avoid search-path manipulation when a binding is already buffered.
-    if (!graphMatchNeedsSPI(s->cursor)) {
-        s->done=!pullGraphMatch(s->cursor,out->tts_values,out->tts_isnull,&s->now);
-        return s->done ? out : ExecStoreVirtualTuple(out);
-    }
     Datum graph=0,params=0;
     if (!s->cursor) {
         bool a=false,b=false;
@@ -72,21 +64,8 @@ TupleTableSlot *pullMatch(ScanState *scan)
         ++s->scans;
     }
     MemoryContext old=MemoryContextSwitchTo(s->context);
-    // Preserve the function's fixed catalog search path for internal SQL.
-    PushOverrideSearchPath(&s->path);
-    PG_TRY();
-    {
-        if (!s->cursor) s->cursor=startGraphMatch(s->pattern,out->tts_tupleDescriptor,graph,params);
-        s->done=!pullGraphMatch(s->cursor,out->tts_values,out->tts_isnull,&s->now);
-    }
-    PG_CATCH();
-    {
-        MemoryContextSwitchTo(old);
-        PopOverrideSearchPath();
-        PG_RE_THROW();
-    }
-    PG_END_TRY();
-    PopOverrideSearchPath();
+    if (!s->cursor) s->cursor=startGraphMatch(s->pattern,out->tts_tupleDescriptor,graph,params);
+    s->done=!pullGraphMatch(s->cursor,out->tts_values,out->tts_isnull,&s->now);
     MemoryContextSwitchTo(old);
     return s->done ? out : ExecStoreVirtualTuple(out);
 }
@@ -101,6 +80,7 @@ void endMatch(ExtensiblePlanState *node)
 {
     finish(node);
     MatchState *s=(MatchState*)node;
+    closeGraphMatch(s->cursor);
     if (s->context) MemoryContextDelete(s->context);
     s->context=nullptr;
 }
@@ -110,6 +90,7 @@ void againMatch(ExtensiblePlanState *node)
     if (node->ss.ps.state->es_epqScanDone)
         elog(ERROR,"pgadj: GraphMatch does not support row-lock rechecks");
     finish(node);
+    closeGraphMatch(s->cursor);
     MemoryContextResetAndDeleteChildren(s->context);
     s->cursor=nullptr;
     s->done=false;
@@ -145,6 +126,7 @@ void describeMatch(ExtensiblePlanState *node,List*,ExplainState *es)
     if (!es->analyze) return;
     MatchMetrics total=s->completed;
     total.add(s->now);
+    ExplainPropertyLong("Group and order disk KB",total.spillKB,es);
     ExplainPropertyLong("UBTree starts",total.seeks,es);
     ExplainPropertyLong("Ustore scans",total.scans,es);
     for (int i=0;i<p.nsteps;i++) {

@@ -45,6 +45,11 @@ namespace { struct CypherResult {
     Result *other;
 }; }
 
+static void closeScan(Datum ptr)
+{
+    ((MatchScan*)DatumGetPointer(ptr))->close();
+}
+
 static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
 {
     auto *rs=reinterpret_cast<ReturnSetInfo*>(fcinfo->resultinfo);
@@ -59,6 +64,7 @@ static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
         auto p=physical ? og_match(text_to_cstring(PG_GETARG_TEXT_P(1))) : nullptr;
         if (p) {
             c->scan=(MatchScan*)palloc0(sizeof(MatchScan));
+            RegisterExprContextCallback(rs->econtext,closeScan,PointerGetDatum(c->scan));
             c->scan->start(p,ctx->tuple_desc,PG_GETARG_DATUM(0),PG_GETARG_DATUM(2));
         } else c->other=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc,physical);
         MemoryContextSwitchTo(old);
@@ -68,6 +74,10 @@ static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
     Row *row=c->scan ? c->scan->next() :
         ctx->call_cntr<uint32(c->other->size) ? &c->other->rows[ctx->call_cntr] : nullptr;
     if (!row) {
+        if (c->scan) {
+            UnregisterExprContextCallback(rs->econtext,closeScan,PointerGetDatum(c->scan));
+            c->scan->close();
+        }
         end_MultiFuncCall(fcinfo,ctx);
         rs->isDone=ExprEndResult;
         PG_RETURN_NULL();

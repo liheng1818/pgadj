@@ -68,8 +68,30 @@ def check(db):
     require(length == '2' and json.loads(rels) == [first] and b['key'] == 1570
             and first['start'] == second['start'] == 1570
             and (first['end'], second['end']) == (a['key'], c['key']), 'path order')
+    upper(db)
     parameters(db)
-    print('PASS GraphMatch topology, trail, endpoint pruning, path order, upper SQL and rescan')
+    print('PASS GraphMatch topology, trail, endpoint pruning, path order, native upper operators and rescan')
+
+
+def upper(db):
+    db.query("SET work_mem='1MB'")
+    try:
+        grouped = match("MATCH (n:User) RETURN n.gender AS g,count(*),count(DISTINCT n.age),"
+                        "count(n.property) ORDER BY g", "g text,c bigint,d bigint,n bigint")
+        require(db.query(grouped) == db.query("SELECT gender,count(*),count(distinct age),"
+                "count(property) FROM pgadj_p0.person GROUP BY 1 ORDER BY 1"), "grouped results")
+        counts = match("MATCH (n:User) RETURN count(DISTINCT n.gender),count(DISTINCT n.id)",
+                       "a bigint,b bigint")
+        require(db.query(counts) == [('2','10000')], 'distinct text and bigint')
+        require(db.query(match("MATCH (n:User {id:-99999}) RETURN count(n.id),count(*)",
+                               "a bigint,b bigint")) == [('0','0')], 'empty global group')
+        query = match("MATCH (n:User) RETURN n ORDER BY n.id", "v jsonb")
+        text = graph_plan(db,query,"Group and order disk KB")
+        require(re.search(r"Group and order disk KB: [1-9]",text), text)
+        for _ in range(2):
+            require(len(db.query(query+' LIMIT 3')) == 3,'parent LIMIT and temp cleanup')
+    finally:
+        db.query('RESET work_mem')
 
 
 def parameters(db):
