@@ -13,8 +13,11 @@ PG_FUNCTION_INFO_V1(p1_enable_graph_expand);
 #include "optimizer/pathnode.h"
 #include "optimizer/plancat.h"
 #include "optimizer/restrictinfo.h"
+#include "optimizer/var.h"
+#include "access/sysattr.h"
 #include "parser/parse_func.h"
 #include "utils/lsyscache.h"
+#include "utils/guc.h"
 #include "commands/explain.h"
 #include "graph_reader.h"
 
@@ -40,6 +43,10 @@ void begin(ExtensiblePlanState* node, EState*, int)
     if (list_length(plan->extensible_exprs) != 5 ||
         node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts != 4)
         elog(ERROR, "pgadj: invalid GraphExpand layout");
+    const Oid types[] = {INT8OID, INT8OID, INT4OID, INT4OID};
+    for (int i = 0; i < 4; ++i)
+        if (TupleDescAttr(node->ss.ss_ScanTupleSlot->tts_tupleDescriptor, i)->atttypid != types[i])
+            elog(ERROR, "pgadj: invalid GraphExpand column type");
     s->cursor = newGraphReader();
     int i = 0;
     ListCell* lc;
@@ -182,6 +189,13 @@ void consider(PlannerInfo* root, RelOptInfo* rel, Index idx, RangeTblEntry* e)
     auto base = (Path*)linitial(rel->pathlist);
     if (base->pathtype != T_FunctionScan) return;
     ListCell* lc;
+    // INDEX_VAR identifies individual output columns only. Whole-row Vars
+    // in projections or restrictions must keep the SQL function path.
+    if (rel->min_attr != 0 || rel->max_attr != 4 || rel->attr_needed[0]) return;
+    Bitmapset* used = nullptr;
+    foreach (lc, rel->baserestrictinfo)
+        pull_varattnos((Node*)((RestrictInfo*)lfirst(lc))->clause, idx, &used);
+    if (bms_is_member(-FirstLowInvalidHeapAttributeNumber, used)) return;
     // Do not change evaluation semantics of volatile or set-valued inputs.
     // Keep Vars in extensible_exprs for create_extensible_plan to parameterize.
     foreach (lc, f->args) {
@@ -226,6 +240,11 @@ void registerPlan()
 
 extern "C" Datum p1_enable_graph_expand(PG_FUNCTION_ARGS)
 {
+    // Keep the hook local to one dedicated session. A pool can move a
+    // session to another worker, and a global plan could outlive the opt-in.
+    if (!superuser() || strcmp(GetConfigOption("enable_thread_pool", false, false), "off") ||
+        strcmp(GetConfigOption("enable_global_plancache", false, false), "off"))
+        elog(ERROR, "pgadj: use a dedicated admin backend without global plan cache");
     registerPlan();
     if (!installed) {
         prior = set_rel_pathlist_hook;

@@ -1,5 +1,7 @@
 # pgadj P4 · openGauss 7.0.0 单跳 Cypher 与原生图存储
 
+[P1-0 图遍历原生执行计划验证、可选构建及回归](P1-0.md)
+
 本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
 
 性能测试见 [上游 mgbench 与 pgadj C++ 适配器](../../../benchmarks/cypher/mgbench/README.md)。下文的历史成绩使用旧客户端，不能与新基线混用。固定环快照回归在独立空库中运行 `python3 tests/ring_snapshot.py`。

@@ -33,6 +33,11 @@ def check(db):
     enable(db)
     require('Function Scan on neighbors' in plan(db, sql.replace('graph_expand', 'neighbors')),
             'unrelated SRF intercepted')
+    for fallback in [f'SELECT n FROM pgadj_p0.graph_expand({x}) n',
+                     f'SELECT n.eid FROM pgadj_p0.graph_expand({x}) n WHERE n IS NOT NULL']:
+        require('Function Scan on graph_expand' in plan(db, fallback), 'whole-row fallback')
+        require(db.query(fallback) == db.query(fallback.replace('graph_expand', 'neighbors')),
+                'whole-row semantics')
     _, rows = compare(db, sql)
     require(len(rows) > 1, 'expected outgoing arcs')
     peer, _, typ, _ = map(int, rows[0])
@@ -40,11 +45,14 @@ def check(db):
                  f'{x},-1,1,0,1', 'NULL::bigint']:
         compare(db, f'SELECT * FROM pgadj_p0.graph_expand({args})')
     compare(db, f'SELECT eid FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
+    print('PASS registration, scoped hook, constant seeds and filters')
     rescan(db, x, peer, typ)
     joins(db)
     grouped(db)
     statistics(db)
-    print('PASS registration, scoped hook, constant seeds and filters')
+    all_edges(db)
+    prepared(db)
+    print("PASS generic plan with eight parameter sets")
 
 
 def rescan(db, x, peer, typ):
@@ -161,6 +169,54 @@ def statistics(db):
     filtered = metrics(plan(db, sql + ' WHERE direction=42'))
     require(filtered['Arcs before SQL filter'] == len(rows), filtered)
     print('PASS X1/XD/Dense counters, SQL filtering and early LIMIT')
+
+
+def all_edges(db):
+    # A second oracle independent of the cursor. EXCEPT ALL detects even
+    # balanced omissions and duplicates with unchanged total cardinality.
+    for direction in (1, -1):
+        fields = ('a.x1ref AS src,n.neighbor AS dst' if direction == 1
+                  else 'n.neighbor AS src,a.x1ref AS dst')
+        sql = f"""WITH g AS (
+                    SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.eid) AS pos
+                    FROM pgadj_p0.person a
+                    CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,{direction}) n),
+                  e AS (SELECT src,dst,rel_type,ctid AS pos FROM pgadj_p0.edge)
+                  SELECT (SELECT count(*) FROM g),(SELECT count(*) FROM e),
+                    (SELECT count(*) FROM (SELECT * FROM g EXCEPT ALL SELECT * FROM e) z),
+                    (SELECT count(*) FROM (SELECT * FROM e EXCEPT ALL SELECT * FROM g) z)"""
+        text = '\n'.join(r[0] for r in db.query('EXPLAIN ' + sql))
+        require('pgadj.GraphExpand ' in text, text)
+        expanded, base, extra, missing = map(int, db.query(sql)[0])
+        require(expanded == base > 0 and extra == missing == 0,
+                f'{direction}: {expanded=} {base=} {extra=} {missing=}')
+        print(f'PASS {expanded} edge references in direction {direction}')
+
+
+def ref(db, key):
+    return int(db.one(f'SELECT x1ref FROM pgadj_p0.person WHERE kid={key} AND id={key}'))
+
+
+def prepare(db):
+    db.query('SET plan_cache_mode=force_generic_plan')
+    db.query('''PREPARE pgadj_exp(bigint,integer,integer,bigint,bigint) AS
+                SELECT * FROM pgadj_p0.graph_expand($1,$2,$3,$4,$5)''')
+
+
+def prepared(db, rotation=0):
+    a, b, dense = (ref(db, k) for k in (8552, 2, 4113))
+    cases = [f'{a},-1,1,0,-1', 'NULL,-1,0,0,-1', f'{dense},-1,-1,0,2',
+             f'{b},-1,0,0,0', f'{a},7,1,{b},-1', f'{dense},-1,0,0,-1',
+             f'{b},-1,0,0,-1', f'{a},-1,1,0,-1']
+    prepare(db)
+    for args in cases[rotation:] + cases[:rotation]:
+        sql = f'EXECUTE pgadj_exp({args})'
+        text = plan(db, sql)
+        require('pgadj.GraphExpand ' in text, text)
+        expected = db.query(f'SELECT * FROM pgadj_p0.neighbors({args})')
+        require(Counter(db.query(sql)) == Counter(expected), f'stale state: {args}')
+    db.query('DEALLOCATE pgadj_exp')
+    db.query('RESET plan_cache_mode')
 
 
 if __name__ == '__main__':
