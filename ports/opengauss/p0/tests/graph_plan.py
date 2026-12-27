@@ -41,6 +41,7 @@ def check(db):
         compare(db, f'SELECT * FROM pgadj_p0.graph_expand({args})')
     compare(db, f'SELECT eid FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
     rescan(db, x, peer, typ)
+    joins(db)
     print('PASS registration, scoped hook, constant seeds and filters')
 
 
@@ -57,6 +58,45 @@ def rescan(db, x, peer, typ):
     require({int(r[0]) for r in rows} == {1, 3, 4, 5}, actual_plan)
     compare(db, sql.replace('CROSS JOIN', 'LEFT JOIN') + ' ON true')
     print('PASS six correlated scans including empty, NULL and repeated inputs')
+
+
+# Ordinary relational operators own the seeks, joins and filters. Project
+# physical TIDs to check *each* matching edge against the table, not just IDs.
+FORK = """SELECT a.id,c.id,x.neighbor,pgadj_p0.edge_tid(x.eid),pgadj_p0.edge_tid(y.eid)
+          FROM pgadj_p0.person a CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x
+          JOIN (pgadj_p0.person c CROSS JOIN pgadj_p0.graph_expand(c.x1ref,-1,1) y)
+            ON x.neighbor=y.neighbor
+          WHERE a.id=8552 AND 'User'=ANY(a.labels) AND 'User'=ANY(c.labels)
+            AND c.id IN (533,924,1148,1603,1978) AND x.eid<>y.eid"""
+FORK_TABLE = """SELECT a.id,c.id,e.dst,e.ctid,f.ctid
+                FROM pgadj_p0.person a JOIN pgadj_p0.edge e ON a.x1ref=e.src
+                JOIN pgadj_p0.edge f ON e.dst=f.dst AND e.ctid<>f.ctid
+                JOIN pgadj_p0.person c ON c.x1ref=f.src
+                WHERE a.id=8552 AND 'User'=ANY(a.labels) AND 'User'=ANY(c.labels)
+                  AND c.id IN (533,924,1148,1603,1978)"""
+HOPS = """FROM pgadj_p0.person a CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x
+          CROSS JOIN pgadj_p0.graph_expand(x.neighbor,-1,1) y
+          JOIN pgadj_p0.person b ON b.kid=pgadj_p0.word(y.neighbor,2) AND b.x1ref=y.neighbor
+          WHERE a.id=8552 AND 'User'=ANY(a.labels) AND x.eid<>y.eid
+          AND 'User'=ANY(b.labels) AND b.age>=18"""
+HOPS_TABLE = """FROM pgadj_p0.person a JOIN pgadj_p0.edge x ON x.src=a.x1ref
+                JOIN pgadj_p0.edge y ON y.src=x.dst AND y.ctid<>x.ctid
+                JOIN pgadj_p0.person b ON b.x1ref=y.dst
+                WHERE a.id=8552 AND 'User'=ANY(a.labels) AND 'User'=ANY(b.labels) AND b.age>=18"""
+
+
+def joins(db):
+    _, rows = compare(db, FORK, operators=('Hash Join', 'Nested Loop'))
+    require(rows and Counter(rows) == Counter(db.query(FORK_TABLE)), 'common-neighbor edge pairs')
+    print(f'PASS two expansions joined by X1Ref, {len(rows)} edge pairs')
+    _, rows = compare(db, 'SELECT b.id ' + HOPS, operators=('Nested Loop',))
+    require(rows and Counter(rows) == Counter(db.query('SELECT b.id ' + HOPS_TABLE)), 'two-hop paths')
+    print(f'PASS two-hop paths, {len(rows)} rows')
+    kid = int(db.one('SELECT kid FROM pgadj_p0.person WHERE id=8552'))
+    compare(db, f"""SELECT a.id,x.eid FROM pgadj_p0.person a
+                    CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x WHERE a.kid={kid}""",
+            operators=('Index Scan using', 'Nested Loop'))
+    print('PASS UBTree Index Scan feeding GraphExpand')
 
 
 if __name__ == '__main__':
