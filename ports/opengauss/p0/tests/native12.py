@@ -62,6 +62,28 @@ def check(db):
     require(db.one("SELECT count(*) FROM pgadj_p12.vertex") == '5','rejected rows')
     print('P1-2-4 PASS native insert, TID, both indexes, check and unique constraints')
 
+    register(db,'change','tid,bigint,bigint,text','tid','VOLATILE')
+    register(db,'remove','tid,bigint','boolean','VOLATILE')
+    expect_error(db, f"SELECT pgadj_p12.remove('{tid}',11)",'stale owner')
+    same = db.one(f"SELECT pgadj_p12.change('{tid}',12,31,'abc')")
+    require(same == tid and db.one(f"SELECT pgadj_p12.payload('{same}',12)") == 'abc','in-place')
+    indexed = db.one(f"SELECT pgadj_p12.change('{same}',12,32,'abc')")
+    require(db.one("SELECT pgadj_p12.seek(2,31,'')") == '', 'stale secondary key')
+    require(db.one("SELECT pgadj_p12.seek(2,32,'Book')") == '12','new secondary key')
+    db.query("""INSERT INTO pgadj_p12.vertex SELECT 1000+g,1000,repeat('a',160),NULL
+                FROM generate_series(1,150) g""")
+    moved = db.one(f"SELECT pgadj_p12.change('{indexed}',12,32,repeat('b',1800))")
+    require(indexed.split(',')[0] != moved.split(',')[0], (indexed,moved))
+    require(db.one(f"SELECT pgadj_p12.payload('{indexed}',12) IS NULL") == 't','old location')
+    require(db.query("SELECT ctid,length(payload) FROM pgadj_p12.vertex WHERE kid=12")
+            == [(moved,'1800')], 'returned TID after move')
+    require(db.one("SELECT pgadj_p12.seek(2,32,'Book')") == '12','moved secondary key')
+    require(db.one(f"SELECT pgadj_p12.remove('{moved}',12)") == 't','delete')
+    require(db.one("SELECT pgadj_p12.seek(1,12,'')") == '' and
+            db.one("SELECT pgadj_p12.seek(2,32,'')") == '' and
+            db.one(f"SELECT pgadj_p12.payload('{moved}',12) IS NULL") == 't','deleted tuple')
+    print('P1-2-5 PASS TID owner, in-place, indexed change, cross-page move and delete')
+
 
 def run(db):
     db.query('CREATE SCHEMA pgadj_p12')
