@@ -3,6 +3,9 @@
 #include "match.h"
 #include <new>
 
+extern THR_LOCAL volatile bool InterruptPending;
+extern void ProcessInterrupts();
+
 namespace {
 struct MatchMetrics {
     int64 starts, arcs, expansions, matches, rejected, visits, duplicate, batches,
@@ -38,8 +41,11 @@ struct StartNodes {
     }
 };
 
+#include "match_walk.h"
+
 struct MatchScan {
     MatchProgram *p;
+    MatchWalk walk;
     SlotData data[GM_SLOTS];
     StartNodes seeds;
     TupleDesc desc;
