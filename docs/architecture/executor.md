@@ -1,6 +1,6 @@
 # openGauss 执行器约定与迁移清单
 
-依据[架构设计原则 V1.0](design-principles.md)。当前 P1-1 实现见[多跳执行器说明](../../ports/opengauss/p0/P1-1.md)。C 和 C++ 均为核心开发语言。
+依据[架构设计原则 V1.1](design-principles.md)。当前 P1-1 实现见[多跳执行器说明](../../ports/opengauss/p0/P1-1.md)。C 和 C++ 均为核心开发语言。
 
 ## 接口与执行边界
 
