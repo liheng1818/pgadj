@@ -161,8 +161,14 @@ TypeName *makeTypeName(char *name) {
     return t;
 }
 void *copyObjectImpl(const void *obj) {
-    /* Only used for variable-length relationship bounds. */
-    og_parse_error("variable-length paths are not supported");
+    /* The grammar duplicates the integer in [*k] into both bounds.
+     * This is the only copyObject call. Never shallow-copy pointer ASTs. */
+    const A_Const *a=obj;
+    if (!a || !IsA(a,A_Const) || a->isnull || !IsA(&a->val,Integer))
+        og_parse_error("expected an integer path bound");
+    A_Const *b=palloc(sizeof(*b));
+    *b=*a;
+    return b;
 }
 
 ExtensibleNode *_new_ag_node(Size size, ag_node_tag tag) {

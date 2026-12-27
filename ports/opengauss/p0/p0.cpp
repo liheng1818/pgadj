@@ -574,3 +574,44 @@ void addGraphStats(const GraphReader* graph, int64 totals[10])
     }
 }
 #endif
+
+#ifdef PGADJ_GRAPH_PLAN
+// Rebind mutable inputs in a scan context. The prepared expression owns no
+// cursor, resolved constant, catalog name, reference or snapshot.
+void *startGraphMatch(const MatchProgram *pattern,TupleDesc desc,Datum graph,Datum params)
+{
+    auto p=(MatchProgram*)palloc(sizeof(MatchProgram));
+    *p=*pattern;
+    for (int i=0;i<p->nslots;i++) {
+        auto f=(GraphPlan*)palloc(sizeof(GraphPlan));
+        *f=*p->slots[i].fields;
+        p->slots[i].fields=f;
+    }
+    auto scan=(MatchScan*)palloc0(sizeof(MatchScan));
+    scan->start(p,desc,graph,params);
+    return scan;
+}
+
+bool graphMatchNeedsSPI(void *ptr)
+{
+    auto s=(MatchScan*)ptr;
+    if (!s) return true;
+    if (s->reduced) return false;
+    if (s->skipped<s->p->skip.literal) return true;
+    for (int i=s->batch->pos;i<s->batch->size;i++)
+        if (s->batch->keep[i]) return false;
+    return true;
+}
+
+bool pullGraphMatch(void *ptr,Datum *values,bool *missing,MatchMetrics *metrics)
+{
+    auto scan=(MatchScan*)ptr;
+    Row *r=scan->next();
+    *metrics=scan->stats;
+    if (!r) return false;
+    int n=scan->p->visible;
+    memcpy(values,r->data,n*sizeof(Datum));
+    memcpy(missing,r->missing,n*sizeof(bool));
+    return true;
+}
+#endif

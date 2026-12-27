@@ -10,6 +10,7 @@ struct MatchWalk {
     WalkFrame *stack;
     int capacity, used;
     uint32 ticks;
+    int edgeType[GM_SLOTS], edgeDir[GM_SLOTS];
     void push(int step,int depth,int64 node,int64 edge) {
         if (used==capacity) {
             if (capacity>=(1<<22)) elog(ERROR,"pgadj: traversal stack exceeds memory budget");
@@ -44,11 +45,13 @@ struct MatchWalk {
             }
             WalkFrame &f=stack[used-1];
             const MatchStep &s=p.steps[f.step];
+            auto &counters=stats.steps[f.step];
             // A bound peer constrains yields, not intermediate vertices.
             // A valid short prefix can be extended after its consumer resumes.
             if (!f.tested) {
                 f.tested=true;
                 if (f.depth>=s.lo && (!s.into || f.node==values[s.to])) {
+                    ++counters.yields;
                     values[s.to]=f.node;
                     values[s.edge]=s.search==GM_FIXED ? f.incoming : f.depth;
                     if (p.slots[0].kind==GM_PATH)
@@ -62,12 +65,20 @@ struct MatchWalk {
             if (f.depth==s.hi) { --used; continue; }
             if (!f.opened) {
                 f.arcs.open(reader,s,data[s.edge],f.node,s.into && f.depth+1==s.hi ? values[s.to] : 0,stats);
+                ++counters.opens;
                 f.opened=true;
             }
             int64 peer,edge;
-            if (!f.arcs.next(reader,data[s.edge],peer,edge,stats)) { --used; continue; }
-            if (contains(edge)) { ++stats.rejected; continue; }
+            int64 before=stats.arcs;
+            bool found=f.arcs.next(reader,data[s.edge],peer,edge,stats);
+            counters.examined+=stats.arcs-before;
+            if (!found) { --used; continue; }
+            if (contains(edge)) { ++counters.repeated; ++stats.rejected; continue; }
             stats.maxDepth=Max(stats.maxDepth,int64(used-f.step));
+            if (s.search==GM_FIXED) {
+                edgeType[s.edge]=f.arcs.type;
+                edgeDir[s.edge]=f.arcs.direction;
+            }
             push(f.step,f.depth+1,peer,edge);
         }
     }

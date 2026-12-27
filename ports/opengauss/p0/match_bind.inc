@@ -70,6 +70,7 @@ static void match_path(MatchProgram *p,cypher_path *path,LabelSyntax *labels) {
             need(is_ag_node(r,cypher_relationship) && !r->use_equals,"expected relationship");
             need(p->nsteps<GM_STEPS,"too many pattern segments");
             MatchStep *e=&p->steps[p->nsteps++];
+            e->ordinal=p->nsteps-1;
             e->from=last;
             e->to=to;
             e->direction=r->dir;
@@ -126,7 +127,7 @@ static void match_where(MatchProgram *p,Node *n) {
     condition(p->slots[slot].fields,f,e->rexpr,cmp);
 }
 static bool match_return(MatchProgram *p,cypher_return *r) {
-    need(!r->skip && !r->op && list_length(r->items)>0 && list_length(r->items)<=MAX_OUTPUTS,
+    need(!r->op && list_length(r->items)>0 && list_length(r->items)<=MAX_OUTPUTS,
          "unsupported graph projection");
     p->distinct=r->distinct;
     ListCell *item;
@@ -154,7 +155,14 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
             c->slot=lookup_match(p,name_of(n));
             need(c->slot>=0,"unknown graph variable");
             MatchKind kind=p->slots[c->slot].kind;
-            need(c->length==(kind==GM_PATH || kind==GM_LIST),"use length(path) or size(edge_list)");
+            if (kind==GM_PATH || kind==GM_LIST) {
+                if (c->length) {
+                    const char *fn=strVal(linitial(((FuncCall *)a->val)->funcname));
+                    need(!pg_strcasecmp(fn,kind==GM_PATH ? "length" : "size"),"wrong length function");
+                } else if (!c->count || c->unique) {
+                    c->trace=p->traces=1;
+                }
+            } else need(!c->length,"expected path or edge list");
             c->field=kind==GM_VERTEX ? SOURCE_OBJECT : REL_OBJECT;
         } else {
             need(!c->length,"expected path or edge list");
@@ -162,6 +170,7 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
         }
         p->ncols++;
     }
+    p->visible=p->ncols;
     foreach(item,r->order_by) {
         SortBy *by=lfirst(item);
         need(p->nsort<MAX_OUTPUTS && by->sortby_nulls==SORTBY_NULLS_DEFAULT &&
@@ -174,11 +183,17 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
             int slot;
             Field f=match_property(p,by->node,&slot);
             for (;j<p->ncols;j++) if (!p->cols[j].count && p->cols[j].slot==slot && p->cols[j].field==f) break;
+            if (j==p->ncols && !p->distinct && !p->aggregate) {
+                need(j<MAX_OUTPUTS,"too many hidden sort keys");
+                p->cols[j]=(MatchColumn){.slot=slot,.field=f};
+                p->ncols++;
+            }
         }
         need(j<p->ncols,"ORDER BY requires a projected key");
         p->order[p->nsort++]=(j+1)*(by->sortby_dir==SORTBY_DESC ? -1 : 1);
     }
     if (r->limit) p->limit=value(r->limit);
+    if (r->skip) p->skip=value(r->skip);
     return true;
 }
 
@@ -187,8 +202,16 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
 MatchProgram *og_match(const char *query) {
     LabelSyntax labels={0};
     List *ast=og_parse(label_syntax(query,&labels));
-    if (labels.variable || list_length(ast)!=3 || !is_ag_node(linitial(ast),cypher_match) ||
-        !is_ag_node(lsecond(ast),cypher_return)) return NULL;
+    int n=list_length(ast)-1;
+    if (labels.variable || (n!=2 && n!=3) || !is_ag_node(linitial(ast),cypher_match) ||
+        !is_ag_node(list_nth(ast,n-1),cypher_return)) return NULL;
+    cypher_with *pass=NULL;
+    if (n==3) {
+        if (!is_ag_node(lsecond(ast),cypher_with)) return NULL;
+        pass=lsecond(ast);
+        if (pass->distinct || pass->order_by || pass->skip || pass->limit ||
+            list_length(pass->items)!=1) return NULL;
+    }
     cypher_match *m=linitial(ast);
     if (m->optional) return NULL;
     MatchProgram *p=palloc0(sizeof(*p));
@@ -198,7 +221,13 @@ MatchProgram *og_match(const char *query) {
         need(p->slots[0].kind!=GM_PATH || list_length(m->pattern)==1,"named path must be independent");
     }
     match_where(p,m->where);
-    if (!match_return(p,lsecond(ast))) return NULL;
+    if (pass) {
+        ResTarget *v=linitial(pass->items);
+        if (p->nslots!=1 || v->name || !IsA(v->val,ColumnRef) ||
+            !eq(name_of(v->val),p->slots[0].name)) return NULL;
+        match_where(p,pass->where);
+    }
+    if (!match_return(p,list_nth(ast,n-1))) return NULL;
     optimize_match(p);
     return p;
 }

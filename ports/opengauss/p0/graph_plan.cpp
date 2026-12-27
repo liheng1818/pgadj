@@ -20,6 +20,11 @@ PG_FUNCTION_INFO_V1(p1_enable_graph_expand);
 #include "utils/guc.h"
 #include "commands/explain.h"
 #include "graph_reader.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_proc.h"
+#include "utils/syscache.h"
+#include "utils/builtins.h"
+#include "match_api.h"
 
 // Port of src/access/expand.c. Keep the planner / pull / rescan split, with
 // openGauss Extensible* callbacks and the existing snapshot-aware P2 cursor.
@@ -148,6 +153,8 @@ Node* createState(ExtensiblePlan*)
 }
 ExtensiblePlanMethods plans = {name, createState};
 
+#include "match_plan.inc"
+
 Plan* planExpand(PlannerInfo* root, RelOptInfo* rel, ExtensiblePath* path,
                  List* tl, List* clauses, List*)
 {
@@ -166,7 +173,7 @@ Plan* planExpand(PlannerInfo* root, RelOptInfo* rel, ExtensiblePath* path,
         ((TargetEntry*)lfirst(col))->resname = pstrdup(strVal(lfirst(attr)));
     c->extensible_exprs = (List*)copyObject(f->args);
     c->flags = path->flags;
-    c->methods = &plans;
+    c->methods = list_length(f->args)==3 ? &matchPlans : &plans;
     return &c->scan.plan;
 }
 ExtensiblePathMethods paths = {name, planExpand};
@@ -180,18 +187,25 @@ void consider(PlannerInfo* root, RelOptInfo* rel, Index idx, RangeTblEntry* e)
         rel->reloptkind != RELOPT_BASEREL || list_length(rel->pathlist) != 1 ||
         root->parse->commandType != CMD_SELECT || root->parse->rowMarks) return;
     auto f = (FuncExpr*)e->funcexpr;
-    if (!f->funcretset || list_length(f->args) != 5 || f->funcresulttype != RECORDOID) return;
+    if (!f->funcretset || f->funcresulttype != RECORDOID || !superuser()) return;
     auto label = get_func_name(f->funcid);
-    if (!label || strcmp(label, "graph_expand") || !superuser()) return;
-    const Oid types[] = {INT8OID, INT4OID, INT4OID, INT8OID, INT8OID};
-    List* qualified = list_make2(makeString(pstrdup("pgadj_p0")), makeString(label));
-    if (f->funcid != LookupFuncName(qualified, 5, types, true)) return;
+    if (!label) return;
+    bool match = !strcmp(label, "cypher") && physicalCypher(f);
+    if (match) {
+        MatchProgram *p = compileMatch(f->args);
+        if (!p || rel->max_attr != p->visible) return;
+    } else {
+        if (strcmp(label, "graph_expand") || list_length(f->args)!=5 || rel->max_attr!=4) return;
+        const Oid types[] = {INT8OID, INT4OID, INT4OID, INT8OID, INT8OID};
+        List* qualified = list_make2(makeString(pstrdup("pgadj_p0")), makeString(label));
+        if (f->funcid != LookupFuncName(qualified, 5, types, true)) return;
+    }
     auto base = (Path*)linitial(rel->pathlist);
     if (base->pathtype != T_FunctionScan) return;
     ListCell* lc;
     // INDEX_VAR identifies individual output columns only. Whole-row Vars
     // in projections or restrictions must keep the SQL function path.
-    if (rel->min_attr != 0 || rel->max_attr != 4 || rel->attr_needed[0]) return;
+    if (rel->min_attr != 0 || rel->attr_needed[0]) return;
     Bitmapset* used = nullptr;
     foreach (lc, rel->baserestrictinfo)
         pull_varattnos((Node*)((RestrictInfo*)lfirst(lc))->clause, idx, &used);
@@ -223,6 +237,9 @@ void registerPlan()
     {
         // Standalone backends skip PostmasterMain's initialization.
         if (!IsUnderPostmaster) InitExtensiblePlanMethodsHashTable();
+        if (!GetExtensiblePlanMethods(matchName,true)) RegisterExtensiblePlanMethods(&matchPlans);
+        if (GetExtensiblePlanMethods(matchName,false)!=&matchPlans)
+            elog(ERROR,"pgadj: conflicting GraphMatch provider");
         auto existing = GetExtensiblePlanMethods(name, true);
         if (!existing) RegisterExtensiblePlanMethods(&plans);
         if (GetExtensiblePlanMethods(name, false) != &plans)

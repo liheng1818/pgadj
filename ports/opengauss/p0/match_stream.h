@@ -3,6 +3,7 @@
 MemoryContext state, batchContext;
 MatchBatch *batch;
 bool exhausted, reduced;
+int64 skipped;
 Oid inputs[MAX_OUTPUTS];
 
 void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
@@ -17,12 +18,14 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
     demand.bind(*p);
     for (int j=0;j<p->ncols;j++) {
         MatchColumn &c=p->cols[j];
-        auto attr=TupleDescAttr(desc,j);
         Oid type=INT8_TYPE;
         if (MatchBatch::property(c))
             type=c.field>=EXTRA ? data[c.slot].native->oids[c.field] :
                  c.field==REL_OBJECT || c.field==SOURCE_OBJECT ? 3802 : INT8_TYPE;
+        if (c.trace) type=c.count ? 17 : 3802;
         inputs[j]=type;
+        if (j>=p->visible) continue;
+        auto attr=TupleDescAttr(desc,j);
         if (c.count) type=INT8_TYPE;
         if (attr->attisdropped || type!=attr->atttypid)
             elog(ERROR,"pgadj: invalid column type at position %d",j+1);
@@ -30,6 +33,8 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
     MemoryContextSwitchTo(spi);
     if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close graph SPI");
 }
+#include "match_render.h"
+
 bool refill() {
     if (exhausted) return false;
     MemoryContextReset(batchContext);
@@ -42,7 +47,14 @@ bool refill() {
     while (batch->size<cap) {
         if (!candidate(reader)) { exhausted=true; break; }
         ++stats.matches;
-        if (demand.keep(values,stats)) batch->add(*p,values);
+        if (!demand.keep(values,stats)) continue;
+        if (p->traces) {
+            MemoryContextSwitchTo(batchContext);
+            for (int i=0;i<p->ncols;i++) if (p->cols[i].trace)
+                batch->trails[i][batch->size].save(*p,walk,p->cols[i].slot,values);
+            MemoryContextSwitchTo(state);
+        }
+        batch->add(*p,values,&walk);
     }
     if (batch->size) {
         if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open batch SPI");
@@ -51,6 +63,7 @@ bool refill() {
             int i=demand.order[k];
             batch->fetch(reader,*p,i,*data[i].native,stats);
         }
+        if (p->traces) render(reader);
         MemoryContextSwitchTo(spi);
         if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close batch SPI");
     }
@@ -75,7 +88,7 @@ void reduce() {
         // instead of copying one value per path to an aggregate buffer.
         int64 count=0;
         while (nextBinding()) ++count;
-        output.size=1;
+        output.size=p->skip.literal ? 0 : 1;
         output.rows=(Row*)palloc0(sizeof(Row));
         output.rows[0].data[0]=Int64GetDatum(count);
     } else {
@@ -101,6 +114,7 @@ Row *next() {
         if (!reduced) reduce();
         return stats.emitted<output.size ? output.rows+stats.emitted++ : nullptr;
     }
+    while (skipped<p->skip.literal) { if (!nextBinding()) return nullptr; ++skipped; }
     Row *r=nextBinding();
     if (r) ++stats.emitted;
     return r;

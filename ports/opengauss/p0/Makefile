@@ -40,7 +40,7 @@ oginc := $(OG_SRC)/src/include
 planflags := -DPGXC -DUSE_SPQ $(OG_PLAN_INCLUDES) -I$(oginc) -I$(oginc)/knl -I$(oginc)/libpq -I$(oginc)/port -I$(oginc)/port/linux
 .PHONY: plan install-plan
 plan: pgadj_p0_plan.so
-graph_plan.o: graph_plan.cpp graph_reader.h | check-env
+graph_plan.o: graph_plan.cpp graph_reader.h match_plan.inc match_api.h match.h plan.h | check-env
 	@test -f "$(oginc)/executor/node/nodeExtensible.h" || { echo "Set OG_SRC to the matching openGauss 7.0.0 source root"; exit 1; }
 	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "plan requires the SPQ-enabled 7.0.0 server ABI"; exit 1; }
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -c -o $@ $<

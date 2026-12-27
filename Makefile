@@ -19,7 +19,7 @@ $(CYPHER_OBJS) $(CYPHER_OBJS:.o=.bc): $(wildcard src/cypher/include/*/*.h) src/c
 cypher-regen:
 	bash src/cypher/regenerate.sh
 
-src/cypher/point.o src/cypher/point.bc: src/cypher/expand.inc include/expand.h
+src/cypher/point.o src/cypher/point.bc: src/cypher/expand.inc src/cypher/hop_bounds.h include/expand.h
 src/access/expand.o src/access/expand.bc: include/expand.h
 
 src/storage/scan.o src/storage/scan.bc: src/storage/program.inc src/storage/range.inc include/program.h

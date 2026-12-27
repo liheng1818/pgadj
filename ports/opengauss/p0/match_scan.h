@@ -1,18 +1,16 @@
 // Execution-only state. No physical address or resolved parameter is cached
 // in a prepared plan. This file is compiled with the small Lite reader ABI.
-#include "match.h"
+#include "match_api.h"
 #include <new>
 
 extern THR_LOCAL volatile bool InterruptPending;
 extern void ProcessInterrupts();
+extern Datum jsonb_out(PG_FUNCTION_ARGS);
+extern Datum jsonb_in(PG_FUNCTION_ARGS);
 extern Oid get_array_type(Oid);
 extern void get_typlenbyvalalign(Oid,int16*,bool*,char*);
 
 namespace {
-struct MatchMetrics {
-    int64 starts, arcs, expansions, matches, rejected, visits, duplicate, batches,
-          vertices, edges, hits, stopped, emitted, maxDepth;
-};
 struct SlotData {
     Native *native;
     int ntypes, types[MAX_TYPES];
@@ -45,6 +43,7 @@ struct StartNodes {
 
 #include "match_walk.h"
 #include "match_frontier.h"
+#include "match_trace.h"
 #include "match_batch.h"
 #include "match_demand.h"
 #include "match_upper.h"
@@ -74,14 +73,18 @@ struct MatchScan {
                     true,1,&type,&graph);
         if (catalog.count!=1) elog(ERROR,"pgadj: unknown graph");
         const char *base=catalog.string(1);
-        if (desc->natts!=p->ncols) elog(ERROR,"pgadj: wrong number of graph columns");
+        if (desc->natts!=p->visible) elog(ERROR,"pgadj: wrong number of graph columns");
         for (int i=0;i<p->nslots;i++) {
             GraphPlan &g=*p->slots[i].fields;
             for (int k=0;k<g.nlabels[0];k++)
                 if (!strcmp(base,g.labels[0][k])) g.labels[0][k]=nullptr;
-            if (i==p->anchor) g.limit=p->limit;
-            if (g.ntests || g.limit.set) resolve_parameters(g,params);
-            if (i==p->anchor) p->limit=g.limit;
+            if (i==p->anchor) { g.limit=p->limit; g.filter=p->skip; }
+            if (g.ntests || g.limit.set || g.filter.set) resolve_parameters(g,params);
+            if (i==p->anchor) {
+                p->limit=g.limit;
+                p->skip=g.filter;
+                if (p->skip.literal<0) elog(ERROR,"pgadj: negative SKIP");
+            }
             Native *n=new (palloc0(sizeof(Native))) Native{g,desc,output};
             data[i].native=n;
             n->metadata();

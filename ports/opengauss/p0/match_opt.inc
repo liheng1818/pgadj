@@ -32,6 +32,7 @@ static void optimize_match(MatchProgram *p) {
         MatchStep *s=p->steps+i;
         *s=tmp;
         if (!bound[s->from]) {
+            s->reversed=1;
             s->from=tmp.to;
             s->to=tmp.from;
             s->direction=-tmp.direction;

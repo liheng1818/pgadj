@@ -4,11 +4,18 @@
 enum { MATCH_BATCH=256 };
 struct MatchBatch {
     int size, pos;
+    int edgeType[GM_SLOTS][MATCH_BATCH], edgeDir[GM_SLOTS][MATCH_BATCH];
     int64 refs[GM_SLOTS][MATCH_BATCH];
     Row rows[MATCH_BATCH];
+    Trail trails[MAX_OUTPUTS][MATCH_BATCH];
     bool keep[MATCH_BATCH];
 
-    void add(const MatchProgram &p,const int64 *values) {
+    void add(const MatchProgram &p,const int64 *values,const MatchWalk *walk=nullptr) {
+        if (walk) for (int i=0;i<p.nsteps;i++) {
+            int e=p.steps[i].edge;
+            edgeType[e][size]=walk->edgeType[e];
+            edgeDir[e][size]=walk->edgeDir[e];
+        }
         for (int i=0;i<p.nslots;i++) refs[i][size]=values[i];
         keep[size++]=true;
     }
@@ -17,14 +24,14 @@ struct MatchBatch {
         return !c.length && c.slot>=0 && c.field!=SOURCE_KEY &&
                !(c.count && (c.field==SOURCE_OBJECT || c.field==REL_OBJECT));
     }
-    void fetch(Reader &reader,const MatchProgram &p,int slot,Native &n,MatchMetrics &stats) {
+    void fetch(Reader &reader,const MatchProgram &p,int slot,Native &n,MatchMetrics &stats,bool internal=false) {
         GraphPlan &g=n.p;
         bool edge=p.slots[slot].kind==GM_EDGE;
         bool test=slot!=p.anchor && (g.nlabels[0] || g.ntests);
         int cols[MAX_OUTPUTS],nc=0;
         for (int j=0;j<p.ncols;j++) {
             const MatchColumn &c=p.cols[j];
-            if (c.slot!=slot) continue;
+            if (c.slot!=slot || c.trace) continue;
             if (property(c)) cols[nc++]=j;
             else for (int i=0;i<size;i++) if (keep[i]) {
                 int64 v=refs[slot][i];
@@ -75,6 +82,12 @@ struct MatchBatch {
             if (f==REL_OBJECT) n.object(q,REL,true);
             else n.field(q,f);
         }
+        const MatchStep *binding=nullptr;
+        if (edge && !internal) {
+            for (int i=0;i<p.nsteps;i++) if (p.steps[i].edge==slot) binding=p.steps+i;
+            if (!binding) elog(ERROR,"pgadj: unbound edge property");
+            q.add(",e.src,e.dst,e.rel_type::int8");
+        }
         // Keep correlated JSON expressions outside the Ustore array scan.
         // 7.0.0 cannot rewrite a whole-row Var on its bitmap scan path.
         if (entity) q.add(edge ?
@@ -101,12 +114,20 @@ struct MatchBatch {
         for (int i=0;i<size;i++) if (keep[i]) {
             int at=index[map[i]]-1;
             if (at<0) elog(ERROR,"pgadj: unresolved graph reference");
+            if (binding) {
+                int64 a=refs[binding->from][i], b=refs[binding->to][i];
+                bool reverse=edgeDir[slot][i]<0;
+                if (q.field(nc+3,at).number!=(reverse ? b : a) ||
+                    q.field(nc+4,at).number!=(reverse ? a : b) ||
+                    q.field(nc+5,at).number!=edgeType[slot][i])
+                    elog(ERROR,"pgadj: edge and adjacency disagree");
+            }
             if (!q.field(2,at).number) { keep[i]=false; continue; }
             for (int j=0;j<nc;j++) {
                 int col=cols[j];
                 auto a=TupleDescAttr(q.table->tupdesc,j+2);
-                auto b=TupleDescAttr(n.desc,col);
-                if (!p.cols[col].count && (a->atttypid!=b->atttypid ||
+                auto b=col<p.visible ? TupleDescAttr(n.desc,col) : nullptr;
+                if (!internal && b && !p.cols[col].count && (a->atttypid!=b->atttypid ||
                     (b->atttypmod>=0 && b->atttypmod!=a->atttypmod)))
                     elog(ERROR,"pgadj: RETURN type mismatch at column %d",col+1);
                 Datum d=SPI_getbinval(q.table->vals[at],q.table->tupdesc,j+3,&rows[i].missing[col]);

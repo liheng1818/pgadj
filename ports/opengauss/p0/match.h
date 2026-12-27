@@ -14,20 +14,21 @@ typedef struct {
 typedef struct {
     int from, edge, to, direction, lo, hi, into;
     Search search;
+    int ordinal, reversed;
 } MatchStep;
 typedef struct {
     int slot;
     Field field;
     const char *alias;
-    int count, unique, length;
+    int count, unique, length, trace;
 } MatchColumn;
 typedef struct {
     MatchSlot slots[GM_SLOTS];
     MatchStep steps[GM_STEPS];
     MatchColumn cols[MAX_OUTPUTS];
-    int nslots, nsteps, anchor, ncols, distinct, nsort, order[MAX_OUTPUTS];
-    Input limit;
-    int aggregate;
+    int nslots, nsteps, anchor, ncols, visible, distinct, nsort, order[MAX_OUTPUTS];
+    Input limit, skip;
+    int aggregate, traces;
 } MatchProgram;
 
 #ifdef __cplusplus

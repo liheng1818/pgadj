@@ -2,6 +2,7 @@
 // fixed Dense stack allocated across siblings, reset only live state.
 struct ArcStream {
     NeighborCursor *cursor;
+    int type, direction;
 
     void open(Reader &r,const MatchStep &step,const SlotData &rel,
               int64 from,int64 into,MatchMetrics &stats) {
@@ -27,6 +28,8 @@ struct ArcStream {
                 while (i<rel.ntypes && rel.types[i]!=arc[2]) ++i;
                 if (i==rel.ntypes) continue;
             }
+            type=int(arc[2]);
+            direction=int(arc[3]);
             peer=arc[0];
             edge=arc[1];  // sign normalized by NeighborCursor for both directions
             return true;

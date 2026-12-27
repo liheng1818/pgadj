@@ -45,7 +45,7 @@ struct Upper {
             // distinct entities. Keep their identity out of the public row.
             if ((p.distinct || p.aggregate) && c.field==REL_OBJECT && !c.length && !c.count) {
                 hidden[i]=n;
-                cols[n++].init(INT8_TYPE);
+                cols[n++].init(c.trace ? 17 : INT8_TYPE);
             }
         }
     }
@@ -54,7 +54,8 @@ struct Upper {
             const MatchColumn &c=p.cols[i];
             if (c.slot<0) cols[i].append(size,Int64GetDatum(1),false);
             else cols[i].append(size,r.data[i],r.missing[i]);
-            if (hidden[i]) cols[hidden[i]].append(size,Int64GetDatum(b.refs[c.slot][b.pos-1]),false);
+            if (hidden[i]) cols[hidden[i]].append(size,c.trace ?
+                PointerGetDatum(b.trails[i][b.pos-1].identity) : Int64GetDatum(b.refs[c.slot][b.pos-1]),false);
         }
         ++size;
     }
@@ -78,12 +79,13 @@ struct Upper {
             }
         }
         GraphPlan plan={};
-        plan.ncols=p.ncols;
+        plan.ncols=p.visible;
         plan.nsort=p.nsort;
         memcpy(plan.order,p.order,sizeof(p.order));
         plan.limit=p.limit;
         Native native={plan,desc,out};
         native.ordering(q);
+        if (p.skip.set) { q.add(" OFFSET "); q.num(p.skip.literal); }
         native.capture(q,true);
     }
 };
