@@ -3,6 +3,7 @@
 // many occurrences to one physical tuple and then back to every binding.
 enum { MATCH_BATCH=256 };
 struct MatchBatch {
+    const char *base;
     int size, pos;
     int edgeType[GM_SLOTS][MATCH_BATCH], edgeDir[GM_SLOTS][MATCH_BATCH];
     int64 refs[GM_SLOTS][MATCH_BATCH];
@@ -41,102 +42,97 @@ struct MatchBatch {
             }
         }
         if (!(test || nc)) return;
-        int64 keys[MATCH_BATCH*2]={};
-        int map[MATCH_BATCH],index[MATCH_BATCH*2]={};
-        ItemPointerData tids[MATCH_BATCH];
-        Datum args[MATCH_BATCH];
-        int count=0;
-        auto locate=[&](int64 ref) {
-            int64 key=edge ? (uint64(ref)&TID_MASK) : ref;
-            unsigned k=RefSet::hash(key)%(2*MATCH_BATCH);
-            while (keys[k] && keys[k]!=key) k=(k+1)%(2*MATCH_BATCH);
-            return k;
-        };
-        for (int i=0;i<size;i++) if (keep[i]) {
-            int64 ref=refs[slot][i];
-            int k=map[i]=locate(ref);
-            if (keys[k]) { ++stats.hits; continue; }
-            keys[k]=edge ? (uint64(ref)&TID_MASK) : ref;
-            if (edge) {
-                tids[count]=edgePosition(ref);
-                args[count]=PointerGetDatum(tids+count);
-            } else args[count]=Int64GetDatum(reader.word(ref,X1,2));
-            ++count;
-        }
-        if (!count) return;
-
-        bool entity=false;
+        Relation rel=graphRelation(edge ? "edge" : "person");
+        Projection project={};
+        project.init(rel,edge,base);
+        Filter filter={};
+        if (test) filter.bind(rel,g);
+        int attrs[MAX_OUTPUTS]={};
         for (int j=0;j<nc;j++) {
-            Field f=p.cols[cols[j]].field;
-            entity |= f==REL_OBJECT || f==SOURCE_OBJECT;
-        }
-        Statement q;
-        q.add(edge ? (entity ? "SELECT e.pgadj_physical" : "SELECT pgadj_p0.edge_ref(e.ctid)") :
-                     "SELECT a.x1ref");
-        q.add(",CASE WHEN true");
-        if (test) n.constraints(q,edge ? REL : SRC);
-        q.add(" THEN 1::int8 ELSE 0::int8 END");
-        for (int j=0;j<nc;j++) {
-            q.add(",");
-            Field f=p.cols[cols[j]].field;
-            if (f==REL_OBJECT) n.object(q,REL,true);
-            else n.field(q,f);
+            int col=cols[j];
+            Field f=p.cols[col].field;
+            if (f==REL_OBJECT || f==SOURCE_OBJECT || f==TYPE_NAME || f==SOURCE_LABELS) continue;
+            attrs[j]=propertyAtt(rel,g,f);
+            auto a=TupleDescAttr(rel->rd_att,attrs[j]-1);
+            auto b=col<p.visible ? TupleDescAttr(n.desc,col) : nullptr;
+            if (!internal && b && !p.cols[col].count && (a->atttypid!=b->atttypid ||
+                (b->atttypmod>=0 && b->atttypmod!=a->atttypmod)))
+                elog(ERROR,"pgadj: RETURN type mismatch at column %d",col+1);
         }
         const MatchStep *binding=nullptr;
-        if (edge && !internal) {
-            for (int i=0;i<p.nsteps;i++) if (p.steps[i].edge==slot) binding=p.steps+i;
-            if (!binding) elog(ERROR,"pgadj: unbound edge property");
-            q.add(",e.src,e.dst,e.rel_type::int8");
+        int owner=0;
+        IndexAccess path={};
+        TupleTableSlot *buffer=nullptr;
+        if (edge) {
+            if (!internal) {
+                for (int i=0;i<p.nsteps;i++) if (p.steps[i].edge==slot) binding=p.steps+i;
+                if (!binding) elog(ERROR,"pgadj: unbound edge property");
+            }
+            buffer=MakeSingleTupleTableSlot(rel->rd_att,false,rel->rd_tam_ops);
+        } else {
+            owner=graphAtt(rel,"x1ref",INT8OID);
+            if (!path.open(rel,project.key,2,0)) elog(ERROR,"pgadj: missing vertex key UBTree");
         }
-        // Keep correlated JSON expressions outside the Ustore array scan.
-        // 7.0.0 cannot rewrite a whole-row Var on its bitmap scan path.
-        if (entity) q.add(edge ?
-            " FROM (SELECT x.*,pgadj_p0.edge_ref(x.ctid) AS pgadj_physical,row_to_json(x) AS pgadj_payload"
-            " FROM pgadj_p0.edge x WHERE x.ctid=ANY(" :
-            " FROM (SELECT x.* FROM pgadj_p0.person x WHERE x.kid=ANY(");
-        else q.add(edge ? " FROM pgadj_p0.edge e WHERE e.ctid=ANY(" :
-                          " FROM pgadj_p0.person a WHERE a.kid=ANY(");
-        ArrayType *array=edge ? construct_array(args,count,27,sizeof(ItemPointerData),false,'s')
-                              : construct_array(args,count,INT8_TYPE,sizeof(int64),true,'d');
-        q.bind(edge ? 1010 : 1016,PointerGetDatum(array));
-        q.add(")");
-        if (entity) q.add(edge ? " OFFSET 0) e" : " OFFSET 0) a");
-        q.execute(true);
-        ++stats.batches;
-        if (edge) stats.edges+=q.count;
-        else stats.vertices+=q.count;
-        if (q.count!=uint32(count)) elog(ERROR,"pgadj: missing graph property row");
-        for (uint32 j=0;j<q.count;j++) {
-            int k=locate(q.field(1,j).number);
-            if (!keys[k] || index[k]) elog(ERROR,"pgadj: stale graph reference");
-            index[k]=j+1;
-        }
+        // A binding is never deduplicated, only its physical fetch. Keep
+        // endpoint checks per occurrence, including reversed expansions.
+        struct Hit { int first,type; int64 key,src,dst; };
+        auto hits=(Hit*)palloc0(sizeof(Hit)*2*MATCH_BATCH);
+        bool used=false;
         for (int i=0;i<size;i++) if (keep[i]) {
-            int at=index[map[i]]-1;
-            if (at<0) elog(ERROR,"pgadj: unresolved graph reference");
+            int64 ref=refs[slot][i], key=edge ? int64(uint64(ref)&TID_MASK) : ref;
+            unsigned k=RefSet::hash(key)%(2*MATCH_BATCH);
+            while (hits[k].first && hits[k].key!=key) k=(k+1)%(2*MATCH_BATCH);
+            Hit &hit=hits[k];
+            if (hit.first) {
+                ++stats.hits;
+                int prior=hit.first-1;
+                keep[i]=keep[prior];
+                if (keep[i]) for (int j=0;j<nc;j++) {
+                    int col=cols[j];
+                    rows[i].missing[col]=rows[prior].missing[col];
+                    rows[i].data[col]=rows[prior].data[col];
+                }
+            } else {
+                hit.first=i+1;
+                hit.key=key;
+                used=true;
+                UHeapTuple row;
+                if (edge) {
+                    auto tid=edgePosition(ref);
+                    alignas(8) char bytes[BLCKSZ];
+                    UHeapTupleData tuple={};
+                    tuple.t_bucketId=InvalidBktId;
+                    tuple.disk_tuple=(UHeapDiskTuple)bytes;
+                    if (!UHeapFetchRow(rel,&tid,GetActiveSnapshot(),buffer,&tuple))
+                        elog(ERROR,"pgadj: missing edge property row");
+                    row=(UHeapTuple)buffer->tts_tuple;
+                    hit.src=DatumGetInt64(required(rel,row,project.source));
+                    hit.dst=DatumGetInt64(required(rel,row,project.target));
+                    hit.type=DatumGetInt32(required(rel,row,project.type));
+                    ++stats.edges;
+                } else {
+                    path.seek(Int64GetDatum(reader.word(ref,X1,2)));
+                    row=path.next();
+                    if (!row || DatumGetInt64(required(rel,row,owner))!=ref)
+                        elog(ERROR,"pgadj: stale vertex reference");
+                    ++stats.vertices;
+                }
+                keep[i]=filter.accepts(rel,row);
+                if (keep[i]) for (int j=0;j<nc;j++) {
+                    int col=cols[j];
+                    rows[i].data[col]=project.field(reader,row,p.cols[col].field,attrs[j],&rows[i].missing[col]);
+                }
+            }
             if (binding) {
                 int64 a=refs[binding->from][i], b=refs[binding->to][i];
                 bool reverse=edgeDir[slot][i]<0;
-                if (q.field(nc+3,at).number!=(reverse ? b : a) ||
-                    q.field(nc+4,at).number!=(reverse ? a : b) ||
-                    q.field(nc+5,at).number!=edgeType[slot][i])
-                    elog(ERROR,"pgadj: edge and adjacency disagree");
-            }
-            if (!q.field(2,at).number) { keep[i]=false; continue; }
-            for (int j=0;j<nc;j++) {
-                int col=cols[j];
-                auto a=TupleDescAttr(q.table->tupdesc,j+2);
-                auto b=col<p.visible ? TupleDescAttr(n.desc,col) : nullptr;
-                if (!internal && b && !p.cols[col].count && (a->atttypid!=b->atttypid ||
-                    (b->atttypmod>=0 && b->atttypmod!=a->atttypmod)))
-                    elog(ERROR,"pgadj: RETURN type mismatch at column %d",col+1);
-                Datum d=SPI_getbinval(q.table->vals[at],q.table->tupdesc,j+3,&rows[i].missing[col]);
-                if (!rows[i].missing[col]) {
-                    if (a->attlen==-1) d=PointerGetDatum(PG_DETOAST_DATUM(d));
-                    rows[i].data[col]=datumCopy(d,a->attbyval,a->attlen);
-                } else rows[i].data[col]=0;
+                if (hit.src!=(reverse ? b : a) || hit.dst!=(reverse ? a : b) ||
+                    hit.type!=edgeType[slot][i]) elog(ERROR,"pgadj: edge and adjacency disagree");
             }
         }
-        q.clear();
+        if (used) ++stats.batches;
+        path.close();
+        if (buffer) ExecDropSingleTupleTableSlot(buffer);
+        relation_close(rel,AccessShareLock);
     }
 };

@@ -1,5 +1,5 @@
 // Execution-only state. No physical address or resolved parameter is cached
-// in a prepared plan. Only the current execution owns the bound state.
+// in a prepared plan. Each scan owns its bound state.
 
 namespace {
 #include "engine/access.h"
@@ -65,6 +65,7 @@ struct StartNodes {
 #include "match_walk.h"
 #include "match_frontier.h"
 #include "match_trace.h"
+#include "engine/projection.h"
 #include "match_batch.h"
 #include "match_demand.h"
 #include "match_upper.h"
@@ -88,12 +89,12 @@ struct MatchScan {
     }
 
     void setup(Datum graph,Datum params) {
-        const char *base=graphMapping(graph,true).vertex;
+        batch->base=graphMapping(graph,true).vertex;
         if (desc->natts!=p->visible) elog(ERROR,"pgadj: wrong number of graph columns");
         for (int i=0;i<p->nslots;i++) {
             GraphPlan &g=*p->slots[i].fields;
             for (int k=0;k<g.nlabels[0];k++)
-                if (!strcmp(base,g.labels[0][k])) g.labels[0][k]=nullptr;
+                if (!strcmp(batch->base,g.labels[0][k])) g.labels[0][k]=nullptr;
             if (i==p->anchor) { g.limit=p->limit; g.filter=p->skip; }
             if (g.ntests || g.limit.set || g.filter.set) resolve_parameters(g,params);
             if (i==p->anchor) {

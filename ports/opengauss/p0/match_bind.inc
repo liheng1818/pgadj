@@ -144,7 +144,17 @@ static bool match_return(MatchProgram *p,cypher_return *r) {
             const char *name=strVal(linitial(f->funcname));
             if (!pg_strcasecmp(name,"count")) c->count=p->aggregate=1;
             else if (!pg_strcasecmp(name,"length") || !pg_strcasecmp(name,"size")) c->length=1;
-            else return false;
+            else if (!pg_strcasecmp(name,"labels") || !pg_strcasecmp(name,"type")) {
+                need(!f->over && !f->agg_order && !f->agg_filter && !f->agg_distinct &&
+                     list_length(f->args)==1,"invalid metadata expression");
+                c->slot=lookup_match(p,name_of(linitial(f->args)));
+                bool rel=!pg_strcasecmp(name,"type");
+                need(c->slot>=0 && p->slots[c->slot].kind==(rel ? GM_EDGE : GM_VERTEX),
+                     "invalid metadata owner");
+                c->field=rel ? TYPE_NAME : SOURCE_LABELS;
+                p->ncols++;
+                continue;
+            } else return false;
             need(!f->over && !f->agg_order && !f->agg_filter,"unsupported aggregate");
             c->unique=f->agg_distinct;
             if (c->count && f->agg_star && !c->unique) { p->ncols++; continue; }

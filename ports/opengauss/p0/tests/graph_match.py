@@ -29,6 +29,9 @@ def check(db):
     require(sorted(db.query(interval)) == [('9995',),('9996',),('9997',)], 'UBTree range and residual')
     require(db.one(match('MATCH (n:User {id:$id}) RETURN count(*)',params="'{\"id\":null}'::jsonb")) == '0', 'NULL key')
 
+    metadata = match(start + '-[r:Friend]->() RETURN labels(s),type(r) LIMIT 1',
+                     'labels text[],type_name text')
+    require(db.query(metadata) == [('{V,User}','Friend')], 'label and relationship metadata')
     hops = match(start + '-->()-->(n) RETURN count(*)')
     graph_plan(db, hops, 'Step 2: Fixed', 'Topology matches: 332', 'Property batches: 0',
                'Vertex rows fetched: 0', 'Edge rows fetched: 0')

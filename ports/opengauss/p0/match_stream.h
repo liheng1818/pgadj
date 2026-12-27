@@ -20,6 +20,8 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
         if (MatchBatch::property(c))
             type=c.field>=EXTRA ? data[c.slot].native->oids[c.field] :
                  c.field==REL_OBJECT || c.field==SOURCE_OBJECT ? 3802 : INT8_TYPE;
+        if (c.field==TYPE_NAME) type=TEXTOID;
+        if (c.field==SOURCE_LABELS) type=TEXTARRAYOID;
         if (c.trace) type=c.count ? 17 : 3802;
         inputs[j]=type;
         if (j>=p->visible) continue;
@@ -53,15 +55,12 @@ bool refill() {
         batch->add(*p,values,&walk);
     }
     if (batch->size) {
-        if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open batch SPI");
-        MemoryContext spi=MemoryContextSwitchTo(batchContext);
+        MemoryContextSwitchTo(batchContext);
         for (int k=0;k<demand.nfetch;k++) {
             int i=demand.order[k];
             batch->fetch(reader,*p,i,*data[i].native,stats);
         }
         if (p->traces) render(reader);
-        MemoryContextSwitchTo(spi);
-        if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close batch SPI");
     }
     reader.close();
     MemoryContextSwitchTo(old);
