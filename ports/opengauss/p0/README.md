@@ -1,6 +1,6 @@
-# pgadj P4 · openGauss 7.0.0 单跳 Cypher 与原生图存储
+# pgadj P1-3 · openGauss 7.0.0 多跳 Cypher 与原生图存储
 
-[架构原则 V1.1](../../../docs/architecture/design-principles.md) · [执行器现状与迁移清单](../../../docs/architecture/executor.md) · [P1-1 多跳执行器](P1-1.md) · [P1-2 原生接口验证](P1-2.md)
+[架构原则 V1.1](../../../docs/architecture/design-principles.md) · [执行器现状与迁移清单](../../../docs/architecture/executor.md) · [P1-1 多跳执行器](P1-1.md) · [P1-2 原生接口验证](P1-2.md) · [P1-3 正式路径迁移](P1-3.md)
 
 在仓库根目录运行 `make -C ports/opengauss/p0 check-architecture`。历史实现中的 SPI 和过程语言依赖待迁移，禁止新增。
 
@@ -54,7 +54,7 @@ SELECT * FROM pgadj.cypher('lb',
 
 - **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst, rel_type)。两个端点保存物理 X1Ref。对外写接口只收业务键。add_edge 的第四个参数是 0～65535 的关系类型，省略时为 1。每个 X1 内联 5 个邻接项，溢出后由 XD 承载稀疏邻接，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1、XD 和 Dense 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
 - **固定压测图**是 seed(n) 生成的有向环和一个带 32 个叶块的热点目录。仅固定图允许 replace_arc 和跨窗口缓存引用。它测量物理邻接替换，一次调用不代表双端 EC。固定图和可删改图各用一个空测试库。
-- **边界**　可删改图支持 X1、四档 XD 和分片 Dense。稀疏部分上限为 94 个邻接项。每个普通分片直接存 60 项，满后可分裂或使用局部邻接树。Cypher 入口见下文。读写执行器使用 C++，存储层继续复用 P2 的 PL/pgSQL 锁协议、邻接维护和 Ustore DML。
+- **边界**　可删改图支持 X1、四档 XD 和分片 Dense。稀疏部分上限为 94 个邻接项。每个普通分片直接存 60 项，满后可分裂或使用局部邻接树。Cypher 入口见下文。读取、新增顶点、插入边属性行及写入 Dense 块已使用 C++ 原生接口。关系写入、部分锁路由、邻接维护和更新删除仍有历史依赖，见 P1-3。
 
 ## 稀疏邻接
 

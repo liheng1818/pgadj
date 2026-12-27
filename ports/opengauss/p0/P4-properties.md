@@ -15,7 +15,7 @@ CREATE INDEX person_age ON pgadj_p0.person USING ubtree(age);
 CREATE INDEX edge_weight ON pgadj_p0.edge USING ubtree(weight);
 ```
 
-示例使用已有的 name 列。大写属性名在 SQL DDL 中要用双引号保留大小写。Cypher 不会自动扩表。热路径仍可通过 X1 和邻接直接读取业务键或度数。属性查询从 pg_attribute 绑定当前列类型，列标识符由数据库引用，属性值、标签和类型用 SPI 参数传递。索引是否入选取决于 SQL 优化器。写入和删除一律走 Cypher，禁止在已有图上直接修改基础表行或重写表。
+示例使用已有的 name 列。大写属性名在 SQL DDL 中要用双引号保留大小写。Cypher 不会自动扩表。热路径仍可通过 X1 和邻接直接读取业务键或度数。[P1-3](P1-3.md) 直接从关系描述符和类型目录绑定属性。读取按条件选择 UBTree 或 Ustore 扫描。更新与删除仍有历史 SPI 路径。写入和删除一律走 Cypher，禁止在已有图上直接修改基础表行或重写表。
 
 ```sql
 SELECT * FROM pgadj.cypher('lb',
