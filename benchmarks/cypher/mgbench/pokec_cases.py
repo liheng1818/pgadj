@@ -15,9 +15,19 @@ CASES = {
     "pokec/small/basic/expansion_1_with_filter_analytical": "filtered",
     "pokec_traversals/small/traversals/expansion_1_analytical": "neighbors",
     "pokec_traversals/small/traversals/expansion_1_with_filter_analytical": "filtered",
+    # P0-1
+    "pokec/small/arango/single_vertex_read": "node",
+    "pokec/small/match/pattern_short": "limit",
+    "pokec/small/match/vertex_on_label_property": "node",
+    "pokec/small/match/vertex_on_label_property_index": "node",
+    "pokec/small/match/vertex_on_property": "node",
+    "pokec/small/basic/single_vertex_read_read": "node",
+    "pokec/small/basic/pattern_short_analytical": "limit",
+    "pokec_traversals/small/traversals/pattern_short_analytical": "limit",
 }
 
-READS = {'neighbors', 'filtered'}
+READS = {'neighbors', 'filtered', 'node', 'limit'}
+OBJECTS = {'node', 'limit'}
 
 
 def samples(source, count=4):
@@ -35,7 +45,7 @@ def samples(source, count=4):
         queries = benchmark.get_queries(func, count if kind in READS else 1)
         for q, p in queries:
             yield dict(path=path, kind=kind, query=q, params=p,
-                       types='bigint')
+                       types='jsonb' if kind in OBJECTS else 'bigint')
 
 
 if __name__ == '__main__':

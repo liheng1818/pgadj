@@ -181,16 +181,38 @@
        client.Connect(endpoint, FLAGS_username, FLAGS_password);
 
        ready.fetch_add(1, std::memory_order_acq_rel);
-@@ -449,7 +490,7 @@
+@@ -448,8 +489,29 @@
+   return res;
  }
 
++// Validation only. Keep Bolt identities out of business-value comparisons.
++// Preserve the upstream string representation for every other workload.
++static nlohmann::json GraphValue(const memgraph::communication::bolt::Value &v) {
++  if (v.IsBool()) return v.ValueBool();
++  if (v.IsInt()) return v.ValueInt();
++  if (v.IsDouble()) return v.ValueDouble();
++  if (v.IsString()) return v.ValueString();
++  nlohmann::json props = nlohmann::json::object();
++  if (v.IsVertex()) {
++    const auto &node = v.ValueVertex();
++    for (const auto &[name, value] : node.properties) props[name] = GraphValue(value);
++    return {{"kind", "vertex"}, {"labels", node.labels}, {"properties", props}};
++  }
++  if (v.IsEdge()) {
++    const auto &edge = v.ValueEdge();
++    for (const auto &[name, value] : edge.properties) props[name] = GraphValue(value);
++    return {{"kind", "edge"}, {"type", edge.type}, {"properties", props}};
++  }
++  throw std::runtime_error("Unsupported Pokec validation value");
++}
++
  /// Validation mode works on single thread with 1 query.
 -void ExecuteValidation(const std::vector<std::pair<std::string, bolt_map_t>> &queries, std::ostream *stream) {
 +void ExecuteValidation(const std::vector<std::pair<std::string, Parameters>> &queries, std::ostream *stream) {
    spdlog::info("Running validation mode, number of workers forced to 1");
    FLAGS_num_workers = 1;
 
-@@ -461,13 +502,14 @@
+@@ -461,13 +523,14 @@
 
    memgraph::io::network::Endpoint endpoint(FLAGS_address, FLAGS_port);
    memgraph::communication::ClientContext context(FLAGS_use_ssl);
@@ -207,7 +229,22 @@
      metadata.Append(ret.first);
      results = ret.second;
      duration = timer.Elapsed().count();
-@@ -504,11 +546,14 @@
+@@ -481,6 +544,14 @@
+   summary["duration"] = duration;
+   summary["metadata"] = metadata.Export();
+   summary["results"] = BoltRecordsToJSONStrings(results);
++  if (FLAGS_preloaded && pgadj::setting("PGADJ_VALIDATE_OBJECTS", "0") == "1") {
++    auto objects = nlohmann::json::array();
++    for (const auto &row : results) {
++      if (row.size() != 1) throw std::runtime_error("Expected a single graph value");
++      objects.push_back(FLAGS_pgadj && row[0].IsString() ? nlohmann::json::parse(row[0].ValueString()) : GraphValue(row[0]));
++    }
++    summary["objects"] = std::move(objects);
++  }
+   summary["num_workers"] = FLAGS_num_workers;
+
+   (*stream) << summary.dump() << '\n';
+@@ -504,11 +575,14 @@
  int main(int argc, char **argv) {
    gflags::ParseCommandLineFlags(&argc, &argv, true);
 
@@ -224,7 +261,7 @@
    spdlog::info("Usessl: {} ", FLAGS_use_ssl);
    spdlog::info("Num of worker: {}", FLAGS_num_workers);
    spdlog::info("Max retries: {}", FLAGS_max_retries);
-@@ -538,9 +583,14 @@
+@@ -538,9 +612,14 @@
    }
 
    auto const dbs = memgraph::utils::Split(FLAGS_databases, ",");
@@ -242,7 +279,7 @@
    if (!FLAGS_queries_json) {
      // Load simple queries.
      std::string query;
-@@ -551,7 +601,7 @@
+@@ -551,7 +630,7 @@
          queries.clear();
          continue;
        }
@@ -251,7 +288,7 @@
      }
    } else {
      // Load advanced queries.
-@@ -575,12 +625,20 @@
+@@ -575,12 +654,20 @@
        MG_ASSERT(query.is_string() && param.is_object(),
                  "The query must be a string and the parameters must be a "
                  "dictionary!");

@@ -43,7 +43,9 @@ struct Native {
         names[SOURCE_TS]=names[REL_TS]="ts";
         owners[SOURCE_KEY]=owners[SOURCE_TS]=SRC;
         owners[PEER_KEY]=DST;
-        owners[REL_TS]=REL;
+        owners[REL_TS]=owners[REL_OBJECT]=owners[TYPE_NAME]=REL;
+        owners[SOURCE_OBJECT]=owners[SOURCE_LABELS]=SRC;
+        owners[PEER_OBJECT]=owners[PEER_LABELS]=DST;
         for (int f=0;f<EXTRA;f++) casts[f]="int8";
         if (!p.nprops) return;
         Query q;
@@ -70,7 +72,29 @@ struct Native {
         }
         q.clear();
     }
+    // Graph objects use the declared native columns. Never include a physical
+    // reference or a SQL NULL in the Cypher property map.
+    void object(Statement &q,Owner owner) {
+        if (owner==REL) {
+            q.add("json_build_object('kind','edge','type',");
+            field(q,TYPE_NAME);
+            q.add(p.reverse ? ",'start',b.kid,'end',a.kid" : ",'start',a.kid,'end',b.kid");
+        } else {
+            q.add("json_build_object('kind','vertex','key',");
+            q.add(owner==SRC ? "a.kid,'labels',a.labels" : "b.kid,'labels',b.labels");
+        }
+        q.add(",'properties',(SELECT coalesce(json_object_agg(j.key,j.value),'{}'::json)"
+              " FROM json_each(row_to_json(");
+        q.add(owner==REL ? "e" : owner==SRC ? "a" : "b");
+        q.add(")) j WHERE j.value::text<>'null' AND j.key NOT IN ");
+        q.add(owner==REL ? "('src','dst','rel_type')" : "('kid','labels','x1ref')");
+        q.add("))::jsonb");
+    }
     void field(Statement &q,Field f) {
+        if (f==SOURCE_OBJECT || f==PEER_OBJECT || f==REL_OBJECT) {
+            object(q,owners[f]);
+            return;
+        }
         if (f==TYPE_NAME) {
             q.add("(SELECT type_name FROM pgadj_p0.relationship_types WHERE type_id=e.rel_type)");
             return;

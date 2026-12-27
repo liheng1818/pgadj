@@ -283,6 +283,15 @@ static void assign(Scope *s,cypher_set *set) {
     s->assigned=true;
 }
 static void remember(Scope *s,cypher_with *w) {
+    // Identity projection preserves the current binding. A predicate here
+    // applies before RETURN, including any following LIMIT.
+    if (s->p->physical_edges && !s->p->expand && !s->pair && list_length(w->items)==1) {
+        ResTarget *a=linitial(w->items);
+        need(!w->distinct && !w->order_by && !w->skip && !w->limit &&
+             !a->name && eq(name_of(a->val),s->source),"invalid WITH binding");
+        predicate(s,w->where);
+        return;
+    }
     need(!w->distinct && !w->order_by && !w->skip && !w->limit && !w->where &&
          list_length(w->items)==2,"expected WITH entity, property AS alias");
     ResTarget *a=linitial(w->items), *b=lsecond(w->items);
@@ -324,6 +333,10 @@ static void project(Scope *s,cypher_return *ret) {
                 if (!p->expand) p->native=1;
                 f=DEGREE;
             }
+        } else if (p->physical_edges && IsA(r->val,ColumnRef)) {
+            Owner o=owner_of(s,name_of(r->val));
+            f=o==SRC ? SOURCE_OBJECT : o==DST ? PEER_OBJECT : REL_OBJECT;
+            p->native=1;
         } else f=property(s,r->val);
         for (int j=0;j<p->ncols;j++) need(!eq(r->name,aliases[j]),"duplicate alias");
         aliases[p->ncols]=r->name;

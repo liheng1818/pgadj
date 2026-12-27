@@ -5,12 +5,14 @@ from pathlib import Path
 import sys
 
 from pokec_cases import READS, samples
+from pokec_check import Oracle
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help='Prepared Memgraph source directory')
     parser.add_argument('client', type=Path, help='Built tests/mgbench/client')
+    parser.add_argument('--fixture', type=Path, default=Path('pokec_small_import.cypher'))
     parser.add_argument('--address', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=7687)
     parser.add_argument('--database', default='neo4j')
@@ -31,6 +33,7 @@ def main():
             vendor_args={'preloaded': '1', 'bolt-port': str(args.port)},
         ))
 
+    oracle = Oracle(args.fixture)
     pg, neo = client('pgadj'), client('neo4j')
     passed = set()
     rows = 0
@@ -39,13 +42,13 @@ def main():
         if kind not in READS and not args.include_writes:
             continue
         os.environ['PGADJ_TYPES'] = case['types']
+        os.environ['PGADJ_VALIDATE_OBJECTS'] = '1'
         query = (case['query'], case['params'])
         left, = pg.execute(queries=[query], validation=True)
         right, = neo.execute(queries=[query], validation=True)
         if left['input_sha256'] != right['input_sha256']:
             raise SystemExit(f"Different inputs for {case['path']}")
-        if sorted(left['results'].values()) != sorted(right['results'].values()):
-            raise SystemExit(f"Mismatch for {case['path']} {case['params']}")
+        oracle.check(case, left["objects"], right["objects"])
         rows += len(left['results'])
         passed.add(case['path'])
     if not rows:

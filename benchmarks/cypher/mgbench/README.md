@@ -81,3 +81,8 @@ python3 "$ADAPTER/validate_pair.py" "$MG" "$BUILD/tests/mgbench/client"
 pokec_cases.py 仅选择上游路径，直接调用 get_queries。每个读模板取四组参数，
 写模板取一组。validate_pair.py 默认只读，追加 --include-writes 会在两库提交写入，
 只适用于可丢弃的独立副本。返回空集不能证明写入成功，还要核对写后的点、边及双向邻接。
+
+P0-1 通过 JSONB 返回节点对象。labels 只含业务标签，properties 排除 SQL NULL、
+kid、labels 和 x1ref。key 是单独的图内定位键。测试使用 --fixture 指定原始
+pokec_small_import.cypher（默认为当前目录），按多重集比对，LIMIT 1 在合法
+邻居集合内分别验证。结构化输出仅由验收脚本启用，不改变计时工作线程。
