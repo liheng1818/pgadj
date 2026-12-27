@@ -44,6 +44,14 @@ def vertices(db):
         db.query("ROLLBACK")
     for name in ['person','x1']:
         require(db.one(f"SELECT count(*) FROM pgadj_p0.{name}") == '0', 'rollback left '+name)
+    # Autocommit consecutive writes. This batch is longer than the key
+    # allocator's retry budget. The next transaction must not retrace it.
+    cypher(db, 'UNWIND range(1,100) AS i CREATE (:V)')
+    cypher(db, 'CREATE (:V)')
+    require(db.one("SELECT count(DISTINCT kid) FROM pgadj_p0.person") == '101', 'cross-xact keys')
+    for key, in db.query("SELECT kid FROM pgadj_p0.person"):
+        cypher(db, 'MATCH (v:V {kid:$key}) DELETE v', key=int(key))
+    require(db.one("SELECT count(*) FROM pgadj_p0.x1") == '0', 'orphan X1 after deletes')
     db.query("DROP INDEX pgadj_p0.native13_name")
     db.query("ALTER TABLE pgadj_p0.person DROP COLUMN score")
 

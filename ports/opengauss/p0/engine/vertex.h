@@ -89,7 +89,11 @@ struct VertexInsert {
         if (key.set) { lockKey(key.literal,false); return key.literal; }
         const uint64 stride=UINT64_C(0x9e3779b97f4a7c15);
         if (!seeded) {
-            next=uint64(GetTopTransactionId())*stride+GetCurrentCommandId(false);
+            // Adjacent XIDs must not walk the tail of the same range after
+            // a multi-row CREATE. Mix transaction, statement and row using
+            // independent steps. Uniqueness still belongs to the UBTree.
+            next=uint64(GetTopTransactionId())*UINT64_C(0xbf58476d1ce4e5b9)
+                +uint64(GetCurrentCommandId(false))*UINT64_C(0x94d049bb133111eb);
             seeded=true;
         }
         for (int i=0;i<64;i++) {
