@@ -15,7 +15,7 @@ install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
 clean:
-	rm -f pgadj_p0.so pgadj_p0_plan.so graph_plan.o $(grammar)
+	rm -f pgadj_p12.so pgadj_p0.so pgadj_p0_plan.so graph_plan.o $(grammar)
 
 # The graph grammar is the same as the PostgreSQL extension's. PG18 headers
 # describe private parse trees only; no PostgreSQL libraries are linked.
@@ -55,3 +55,15 @@ install-plan: pgadj_p0_plan.so
 check-architecture:
 	python3 -B tests/check_architecture.py
 	python3 -B tests/test_architecture.py
+
+# Standalone, optional native API probes. No PG18 parser, Lite ABI shims or SPI.
+.PHONY: probe install-probe
+probe: pgadj_p12.so
+pgadj_p12.so: $(wildcard native/*.cpp native/*.h native/*.inc) Makefile | check-env
+	@test -f "$(oginc)/access/ustore/knl_utuple.h" || { echo "Set OG_SRC to matching 7.0.0 sources"; exit 1; }
+	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "Requires 7.0.0 SPQ ABI"; exit 1; }
+	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ native/probe.cpp
+	@! nm -DC --undefined-only $@ | grep -E 'SPI_|raw_parser'
+install-probe: probe
+	install -m 755 pgadj_p12.so "$(DESTDIR)$(lib)/pgadj_p12.so.new"
+	mv -f "$(DESTDIR)$(lib)/pgadj_p12.so.new" "$(DESTDIR)$(lib)/pgadj_p12.so"
