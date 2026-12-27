@@ -58,8 +58,8 @@ def dense_pair(db):
     x,y = people[1],people[2]
     pid=int(db.one('SELECT pg_backend_pid()'))
     def routes():
-        result=db.query(f'SELECT pgadj_p0.dense_route({x},7,n.eid),'
-                        f'pgadj_p0.dense_route({y},7,n.eid),pgadj_p0.bucket(n.eid),n.eid '
+        result=db.query(f'SELECT pgadj_p0.dense_route({x},7,n.edge_ref),'
+                        f'pgadj_p0.dense_route({y},7,n.edge_ref),pgadj_p0.bucket(n.edge_ref),n.edge_ref '
                         f'FROM pgadj_p0.neighbors({x},7,1,{y}) n')
         return sorted(tuple(map(int,row)) for row in result)
     before=routes()

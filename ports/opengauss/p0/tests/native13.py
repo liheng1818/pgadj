@@ -19,7 +19,7 @@ def verify(db, expected):
                          OR pgadj_p0.edge_type_at(pgadj_p0.edge_ref(ctid),src,0) IS NOT NULL''')
     require(wrong == '0', 'incorrect edge type or endpoint validation')
     for d, fields in [(1,'p.x1ref,n.neighbor'),(-1,'n.neighbor,p.x1ref')]:
-        found = db.query(f"""SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.eid)
+        found = db.query(f"""SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.edge_ref)
                     FROM pgadj_p0.person p CROSS JOIN pgadj_p0.neighbors(p.x1ref,7,{d}) n""")
         require(Counter(found) == edges, f'wrong endpoints, type or EdgeRef in direction {d}')
     require(cypher(db,COUNT) == [(str(expected),)], 'wrong Cypher count')
@@ -74,7 +74,7 @@ def check(db):
     x=db.one("SELECT x1ref FROM pgadj_p0.person WHERE kid=1")
     require(db.one(f"SELECT pgadj_p0.degree_counts({x},7)")=='{133,0,1}', 'wrong loop count')
     require(int(db.one("SELECT count(*) FROM pgadj_p0.dense"))>0, 'not dense')
-    before=db.query("SELECT ctid,shard,writes,peer,eid FROM pgadj_p0.dense ORDER BY ctid")
+    before=db.query("SELECT ctid,shard,writes,peer,edge_ref FROM pgadj_p0.dense ORDER BY ctid")
     db.query('BEGIN')
     try:
         db.query("DECLARE prior NO SCROLL CURSOR FOR SELECT pgadj_p0.degree_counts("+x+",7)")
@@ -84,7 +84,7 @@ def check(db):
     finally:
         db.query("ROLLBACK")
     verify(db,134)
-    require(db.query("SELECT ctid,shard,writes,peer,eid FROM pgadj_p0.dense ORDER BY ctid")==before,
+    require(db.query("SELECT ctid,shard,writes,peer,edge_ref FROM pgadj_p0.dense ORDER BY ctid")==before,
             'changed Dense metadata after rollback')
     delete=MATCH+'WITH e,e.ts AS old DELETE e RETURN old'
     for k in range(134,24,-1):

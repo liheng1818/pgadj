@@ -18,9 +18,6 @@ extern "C" {
 PG_FUNCTION_INFO_V1(p13_check_writer);
 PG_FUNCTION_INFO_V1(p13_lock_ref);
 PG_FUNCTION_INFO_V1(p0_ref);
-PG_FUNCTION_INFO_V1(p1_pack_peer);
-PG_FUNCTION_INFO_V1(p1_peer);
-PG_FUNCTION_INFO_V1(p1_type);
 PG_FUNCTION_INFO_V1(p0_tid);
 PG_FUNCTION_INFO_V1(p4_edge_ref);
 PG_FUNCTION_INFO_V1(p4_edge_tid);
@@ -29,14 +26,9 @@ PG_FUNCTION_INFO_V1(p4_route);
 PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
 PG_FUNCTION_INFO_V1(p1_frame);
-PG_FUNCTION_INFO_V1(p1_edit);
 
-PG_FUNCTION_INFO_V1(p2_record);
-
-PG_FUNCTION_INFO_V1(p2_scan);
 PG_FUNCTION_INFO_V1(p2_neighbors);
 PG_FUNCTION_INFO_V1(p2_profile);
-PG_FUNCTION_INFO_V1(p2_shard_scan);
 }
 
 namespace {
@@ -234,7 +226,6 @@ struct Reader {
 
 #include "dense.h"
 #include "cursor.h"
-#include "engine/images.h"
 #include "engine/catalog.h"
 #include "engine/parameters.h"
 #include "engine/access.h"
@@ -264,17 +255,6 @@ extern "C" Datum p13_lock_ref(PG_FUNCTION_ARGS)
     PG_RETURN_VOID();
 }
 
-extern "C" Datum p2_record(PG_FUNCTION_ARGS)
-{
-    Reader r;
-    DenseBlock b;
-    b.read(r,PG_GETARG_INT64(0),PG_GETARG_INT64(1));
-    r.close();
-    Datum values[128];
-    for (int i=0;i<128;++i) values[i]=Int64GetDatum(b.w[i]);
-    PG_RETURN_ARRAYTYPE_P(construct_array(values,128,INT8_TYPE,sizeof(int64),true,'d'));
-}
-
 extern "C" Datum p4_bucket(PG_FUNCTION_ARGS)
 {
     PG_RETURN_INT32(edgeBucket(PG_GETARG_INT64(0)));
@@ -297,15 +277,6 @@ static Datum routeBucket(FunctionCallInfo fcinfo, int index)
 extern "C" Datum p4_route(PG_FUNCTION_ARGS)
 {
     return routeBucket(fcinfo,edgeBucket(PG_GETARG_INT64(2)));
-}
-
-extern "C" Datum p2_shard_scan(PG_FUNCTION_ARGS)
-{
-    Reader r;
-    DenseCursor cursor(r,PG_GETARG_INT64(0),PG_GETARG_BOOL(2) ? DenseCursor::REFS : DenseCursor::ARCS);
-    cursor.scanShard(PG_GETARG_INT64(1));
-    r.close();
-    PG_RETURN_ARRAYTYPE_P(cursor.array());
 }
 
 static ArrayType *scanWords(int64 owner,int type,int direction,int mode)
@@ -333,12 +304,6 @@ static ArrayType *scanWords(int64 owner,int type,int direction,int mode)
     return cursor.array();
 }
 
-extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
-{
-    PG_RETURN_ARRAYTYPE_P(scanWords(PG_GETARG_INT64(0),PG_GETARG_INT32(1),
-                                   PG_GETARG_INT32(2),PG_GETARG_INT32(3)));
-}
-
 extern "C" Datum p1_frame(PG_FUNCTION_ARGS)
 {
     int64 ref = PG_GETARG_INT64(0);
@@ -349,78 +314,6 @@ extern "C" Datum p1_frame(PG_FUNCTION_ARGS)
     reader.sparse(ref, x, f);
     reader.close();
     PG_RETURN_ARRAYTYPE_P(f.array());
-}
-
-// Build a private post-image. SQL publishes it only after both endpoints
-// have been resolved; transaction rollback covers the entire mutation.
-extern "C" Datum p1_edit(PG_FUNCTION_ARGS)
-{
-    Frame f{};
-    int n = readArray(PG_GETARG_ARRAYTYPE_P(0), f.w);
-    f.check(n, PG_GETARG_INT64(1));
-    int64 peer = PG_GETARG_INT64(2);
-    int64 eid = PG_GETARG_INT64(3);
-    if (!peerRef(peer) || !eid)
-        elog(ERROR, "pgadj_p0: empty arc");
-    if (PG_GETARG_BOOL(4)) {
-        int i = 0;
-        while (i < f.count() && (f.pairAt(i)[0] != peer || f.pairAt(i)[1] != eid))
-            ++i;
-        if (i == f.count())
-            elog(ERROR, "pgadj_p0: missing reverse adjacency");
-        --f.w[3];
-        // Adjacency is unordered. Fill one hole with the last pair.
-        int64* last = f.pairAt(f.count());
-        f.pairAt(i)[0] = last[0];
-        f.pairAt(i)[1] = last[1];
-        last[0] = last[1] = 0;
-        // Hysteresis keeps +/- one edge near the upper limit in one class.
-        switch (f.capacity()) {
-            case 94: if (f.count() <= 46) f.w[2] = 62; break;
-            case 62: if (f.count() <= 22) f.w[2] = 30; break;
-            case 30: if (f.count() <= 10) f.w[2] = 14; break;
-            case 14: if (f.count() <= 3) f.w[2] = INLINE; break;
-        }
-    } else {
-        if (f.count() == f.capacity()) {
-            switch (f.capacity()) {
-                case INLINE: f.w[2] = 14; break;
-                case 14: f.w[2] = 30; break;
-                case 30: f.w[2] = 62; break;
-                case 62: f.w[2] = MAX_ARCS; break;
-                default: elog(ERROR, "pgadj_p0: sparse capacity exceeded (94), Dense required");
-            }
-        }
-        int64* pair = f.pairAt(f.count());
-        pair[0] = peer;
-        pair[1] = eid;
-        ++f.w[3];
-    }
-    PG_RETURN_ARRAYTYPE_P(f.array());
-}
-
-extern "C" Datum p1_pack_peer(PG_FUNCTION_ARGS)
-{
-    int64 ref = PG_GETARG_INT64(0);
-    int type = PG_GETARG_INT32(1);
-    position(ref);
-    if (kind(ref) != X1 || type < 0 || type > 65535)
-        elog(ERROR, "pgadj_p0: invalid endpoint or relationship type");
-    PG_RETURN_INT64(int64((uint64(type) << STORE_SHIFT) | (uint64(ref) & TID_MASK)));
-}
-
-extern "C" Datum p1_peer(PG_FUNCTION_ARGS)
-{
-    PG_RETURN_INT64(peerRef(PG_GETARG_INT64(0)));
-}
-
-extern "C" Datum p1_type(PG_FUNCTION_ARGS)
-{
-    int64 packed = PG_GETARG_INT64(0);
-    if (!packed)
-        PG_RETURN_NULL();
-    peerRef(packed);
-    PG_RETURN_INT32(uint64(packed) >> STORE_SHIFT);
 }
 
 extern "C" Datum p0_ref(PG_FUNCTION_ARGS)
@@ -490,16 +383,7 @@ extern "C" Datum p0_walk(PG_FUNCTION_ARGS)
                 ref = cursor.used ? peerRef(DatumGetInt64(cursor.values[0])) : 0;
                 if (cursor.values) pfree(cursor.values);
             } else ref = 0;
-        } else if (i || route == -1) {
-            ref = peerRef(x[6]);
-        } else if (route == 0) {
-            ref = reader.word(x[4], XD, 2);
-        } else {
-            int64 root = x[5];
-            if (!root) { reader.close(); PG_RETURN_NULL(); }
-            int64 leaf = reader.word(root, Dense, route);
-            ref = reader.word(leaf, Dense, 2);
-        }
+        } else elog(ERROR,"pgadj: expected mutable owner");
         if (!ref) { reader.close(); PG_RETURN_NULL(); }
     }
     // Validate visibility even at zero hops. Never derive a vertex key.

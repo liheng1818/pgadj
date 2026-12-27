@@ -4,11 +4,11 @@ constexpr int DIR = -1, GROUP = -2, SHARD = -3, BRANCH = -4;
 constexpr int TREE = -5, LEAF = -6, INTERNAL = -7, FANOUT = 40;
 constexpr int DHEAD = 8, PAIRS = 60, BUCKETS = 64;
 
-int bucket(int64 eid)
+int bucket(int64 edge_ref)
 {
-    if (eid <= 0) elog(ERROR, "pgadj: expected a positive EID");
+    if (edge_ref <= 0) elog(ERROR, "pgadj: expected a positive EdgeRef");
     // Stable integer finalizer. Incoming and outgoing sides use the same key.
-    uint64 z = uint64(eid);
+    uint64 z = uint64(edge_ref);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
     return int((z ^ (z >> 31)) & (BUCKETS - 1));
@@ -92,18 +92,18 @@ struct DenseCursor {
                     : construct_empty_array(INT8_TYPE);
     }
     bool done() const { return mode==FIRST && used; }
-    void arc(int64 peer, int64 eid)
+    void arc(int64 peer, int64 edge_ref)
     {
-        if (!peer || !eid) elog(ERROR,"pgadj: empty live adjacency");
+        if (!peer || !edge_ref) elog(ERROR,"pgadj: empty live adjacency");
         if (filter >= 0 && int(uint64(peer) >> STORE_SHIFT) != filter) return;
         bool loop = peerRef(peer)==owner;
         if (mode==COUNTS) {
-            ++counts[loop ? 2 : (eid>0 ? 0 : 1)];
+            ++counts[loop ? 2 : (edge_ref>0 ? 0 : 1)];
             return;
         }
-        if (!loop && direction && (eid>0 ? 1 : -1)!=direction) return;
+        if (!loop && direction && (edge_ref>0 ? 1 : -1)!=direction) return;
         append(peer);
-        append(eid);
+        append(edge_ref);
     }
     void sparse(const Frame& f)
     {

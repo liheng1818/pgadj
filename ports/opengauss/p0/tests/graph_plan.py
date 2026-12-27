@@ -34,7 +34,7 @@ def check(db):
     require('Function Scan on neighbors' in plan(db, sql.replace('graph_expand', 'neighbors')),
             'unrelated SRF intercepted')
     for fallback in [f'SELECT n FROM pgadj_p0.graph_expand({x}) n',
-                     f'SELECT n.eid FROM pgadj_p0.graph_expand({x}) n WHERE n IS NOT NULL']:
+                     f'SELECT n.edge_ref FROM pgadj_p0.graph_expand({x}) n WHERE n IS NOT NULL']:
         require('Function Scan on graph_expand' in plan(db, fallback), 'whole-row fallback')
         require(db.query(fallback) == db.query(fallback.replace('graph_expand', 'neighbors')),
                 'whole-row semantics')
@@ -44,7 +44,7 @@ def check(db):
     for args in [str(x), f'{x},-1,-1', f'{x},{typ},1,{peer}', f'{x},-1,0,0,0',
                  f'{x},-1,1,0,1', 'NULL::bigint']:
         compare(db, f'SELECT * FROM pgadj_p0.graph_expand({args})')
-    compare(db, f'SELECT eid FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
+    compare(db, f'SELECT edge_ref FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
     print('PASS registration, scoped hook, constant seeds and filters')
     rescan(db, x, peer, typ)
     joins(db)
@@ -62,7 +62,7 @@ def rescan(db, x, peer, typ):
                         (2,NULL,-1,1,0,-1), (3,{peer},-1,-1,0,-1),
                         (4,{x},{typ},1,{peer},-1), (5,{x},-1,1,0,1),
                         (6,{x},-1,0,0,0)) AS s(i,seed,t,d,peer,lim)"""
-    sql = f"""SELECT s.i,n.neighbor,n.eid,n.rel_type,n.direction FROM {values}
+    sql = f"""SELECT s.i,n.neighbor,n.edge_ref,n.rel_type,n.direction FROM {values}
               CROSS JOIN pgadj_p0.graph_expand(s.seed,s.t,s.d,s.peer,s.lim) n"""
     actual_plan, rows = compare(db, sql, operators=('Nested Loop', 'loops=6'))
     m = metrics(actual_plan)
@@ -75,12 +75,12 @@ def rescan(db, x, peer, typ):
 
 # Ordinary relational operators own the seeks, joins and filters. Project
 # physical TIDs to check *each* matching edge against the table, not just IDs.
-FORK = """SELECT a.id,c.id,x.neighbor,pgadj_p0.edge_tid(x.eid),pgadj_p0.edge_tid(y.eid)
+FORK = """SELECT a.id,c.id,x.neighbor,pgadj_p0.edge_tid(x.edge_ref),pgadj_p0.edge_tid(y.edge_ref)
           FROM pgadj_p0.person a CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x
           JOIN (pgadj_p0.person c CROSS JOIN pgadj_p0.graph_expand(c.x1ref,-1,1) y)
             ON x.neighbor=y.neighbor
           WHERE a.id=8552 AND 'User'=ANY(a.labels) AND 'User'=ANY(c.labels)
-            AND c.id IN (533,924,1148,1603,1978) AND x.eid<>y.eid"""
+            AND c.id IN (533,924,1148,1603,1978) AND x.edge_ref<>y.edge_ref"""
 FORK_TABLE = """SELECT a.id,c.id,e.dst,e.ctid,f.ctid
                 FROM pgadj_p0.person a JOIN pgadj_p0.edge e ON a.x1ref=e.src
                 JOIN pgadj_p0.edge f ON e.dst=f.dst AND e.ctid<>f.ctid
@@ -90,7 +90,7 @@ FORK_TABLE = """SELECT a.id,c.id,e.dst,e.ctid,f.ctid
 HOPS = """FROM pgadj_p0.person a CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x
           CROSS JOIN pgadj_p0.graph_expand(x.neighbor,-1,1) y
           JOIN pgadj_p0.person b ON b.kid=pgadj_p0.word(y.neighbor,2) AND b.x1ref=y.neighbor
-          WHERE a.id=8552 AND 'User'=ANY(a.labels) AND x.eid<>y.eid
+          WHERE a.id=8552 AND 'User'=ANY(a.labels) AND x.edge_ref<>y.edge_ref
           AND 'User'=ANY(b.labels) AND b.age>=18"""
 HOPS_TABLE = """FROM pgadj_p0.person a JOIN pgadj_p0.edge x ON x.src=a.x1ref
                 JOIN pgadj_p0.edge y ON y.src=x.dst AND y.ctid<>x.ctid
@@ -106,7 +106,7 @@ def joins(db):
     require(rows and Counter(rows) == Counter(db.query('SELECT b.id ' + HOPS_TABLE)), 'two-hop paths')
     print(f'PASS two-hop paths, {len(rows)} rows')
     kid = int(db.one('SELECT kid FROM pgadj_p0.person WHERE id=8552'))
-    compare(db, f"""SELECT a.id,x.eid FROM pgadj_p0.person a
+    compare(db, f"""SELECT a.id,x.edge_ref FROM pgadj_p0.person a
                     CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x WHERE a.kid={kid}""",
             operators=('Index Scan using', 'Nested Loop'))
     print('PASS UBTree Index Scan feeding GraphExpand')
@@ -178,7 +178,7 @@ def all_edges(db):
         fields = ('a.x1ref AS src,n.neighbor AS dst' if direction == 1
                   else 'n.neighbor AS src,a.x1ref AS dst')
         sql = f"""WITH g AS (
-                    SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.eid) AS pos
+                    SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.edge_ref) AS pos
                     FROM pgadj_p0.person a
                     CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,{direction}) n),
                   e AS (SELECT src,dst,rel_type,ctid AS pos FROM pgadj_p0.edge)

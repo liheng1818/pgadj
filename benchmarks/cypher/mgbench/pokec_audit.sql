@@ -4,9 +4,9 @@ SELECT row_to_json(changed) AS vertex_state FROM
 SELECT row_to_json(links) AS link_state FROM
  (SELECT a.kid AS src_key,b.kid AS dst_key,t.type_name,e.ts,
    (SELECT count(*) FROM pgadj_p0.neighbors(e.src,e.rel_type,1,e.dst) n
-    WHERE n.neighbor=e.dst AND pgadj_p0.edge_tid(n.eid)=e.ctid) AS outgoing,
+    WHERE n.neighbor=e.dst AND pgadj_p0.edge_tid(n.edge_ref)=e.ctid) AS outgoing,
    (SELECT count(*) FROM pgadj_p0.neighbors(e.dst,e.rel_type,-1,e.src) n
-    WHERE n.neighbor=e.src AND pgadj_p0.edge_tid(n.eid)=e.ctid) AS incoming
+    WHERE n.neighbor=e.src AND pgadj_p0.edge_tid(n.edge_ref)=e.ctid) AS incoming
   FROM pgadj_p0.edge e JOIN pgadj_p0.relationship_types t ON t.type_id=e.rel_type
   JOIN pgadj_p0.person a ON a.kid=pgadj_p0.word(e.src,2) AND a.x1ref=e.src
   JOIN pgadj_p0.person b ON b.kid=pgadj_p0.word(e.dst,2) AND b.x1ref=e.dst

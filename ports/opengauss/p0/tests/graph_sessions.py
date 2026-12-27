@@ -41,8 +41,8 @@ def cursor_snapshot(db):
     # even when it opens the second seed *after* the mutation.
     a, b = pair(db)
     start = ref(db, 1)
-    before = db.query(f'SELECT neighbor,eid FROM pgadj_p0.neighbors({a})')
-    sql = f"""SELECT s.x,n.neighbor,n.eid FROM (VALUES ({start}::bigint),({a}::bigint)) s(x)
+    before = db.query(f'SELECT neighbor,edge_ref FROM pgadj_p0.neighbors({a})')
+    sql = f"""SELECT s.x,n.neighbor,n.edge_ref FROM (VALUES ({start}::bigint),({a}::bigint)) s(x)
               CROSS JOIN pgadj_p0.graph_expand(s.x) n"""
     require('pgadj.GraphExpand ' in plan(db, sql), 'cursor path missing')
     db.query('BEGIN ISOLATION LEVEL READ COMMITTED')
@@ -58,7 +58,7 @@ def cursor_snapshot(db):
         db.query('CLOSE old_scan')
     finally:
         db.query('ROLLBACK')
-    after = db.query(f'SELECT neighbor,eid FROM pgadj_p0.graph_expand({a})')
+    after = db.query(f'SELECT neighbor,edge_ref FROM pgadj_p0.graph_expand({a})')
     require(Counter(before) == Counter(after), 'rollback changed the adjacency')
     pair(db)
     print('PASS old cursor, new command and rollback')

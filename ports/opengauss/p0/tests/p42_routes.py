@@ -32,8 +32,8 @@ def seed(db, compact):
 def check(db, compact):
     x = seed(db, compact)
     def location():
-        return db.query(f"SELECT dense_root,pgadj_p0.dense_route({x},7,n.eid),"
-                        "pgadj_p0.bucket(n.eid),n.eid FROM pgadj_p0.x1,"
+        return db.query(f"SELECT dense_root,pgadj_p0.dense_route({x},7,n.edge_ref),"
+                        "pgadj_p0.bucket(n.edge_ref),n.edge_ref FROM pgadj_p0.x1,"
                         f"pgadj_p0.neighbors({x},7,1,{x}) n WHERE kid=1")
     rows = location()
     route = rows[0][:3]

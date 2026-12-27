@@ -70,16 +70,16 @@ def dense_pairs(blocks, owner, root):
                     require(0 <= a[3] <= 60 and not any(a[8+2*a[3]:]), 'bad shard size')
                     data = a[8:8+2*a[3]]
                 last = None
-                for peer, eid in zip(data[::2], data[1::2]):
+                for peer, edge_ref in zip(data[::2], data[1::2]):
                     other, actual = unpack(peer)
-                    slot = (abs(eid) >> 48) & 63
+                    slot = (abs(edge_ref) >> 48) & 63
                     require(t == actual and heads[slot] == leaf, 'bad routing')
                     if a[0] == -5:
-                        key = (1 if other == owner else (2 if eid < 0 else 0), other, abs(eid))
+                        key = (1 if other == owner else (2 if edge_ref < 0 else 0), other, abs(edge_ref))
                         require(last is None or last < key, 'unsorted leaf')
                         last = key
-                    counts[2 if other == owner else int(eid < 0)] += 1
-                    pairs.extend((peer, eid))
+                    counts[2 if other == owner else int(edge_ref < 0)] += 1
+                    pairs.extend((peer, edge_ref))
                 require(counts == a[5:8], 'wrong local degrees')
             return t
         require(typ is None and tag in (-1, -4) and 0 < n <= 60, 'bad directory')
@@ -127,7 +127,7 @@ def graph(db):
           db.query('SELECT pgadj_p0.ref(2,ctid),payload FROM pgadj_p0.xd')}
     blocks = {int(r[0]): list(map(int, r[1:])) for r in
               db.query('SELECT pgadj_p0.ref(3,ctid),d.* FROM pgadj_p0.dense d')}
-    rows = db.query('SELECT pgadj_p0.ref(1,ctid),xdref,dense_root,peer,eid,r2,e2,r3,e3,r4,e4,r5,e5,'
+    rows = db.query('SELECT pgadj_p0.ref(1,ctid),xdref,dense_root,peer,edge_ref,r2,e2,r3,e3,r4,e4,r5,e5,'
                     'coalesce(pgadj_p0.walk(pgadj_p0.ref(1,ctid),1),0),'
                     'pgadj_p0.arcs(pgadj_p0.ref(1,ctid)),pgadj_p0.frame(pgadj_p0.ref(1,ctid)) FROM pgadj_p0.x1')
     for row in rows:
@@ -150,15 +150,15 @@ def graph(db):
         require((words(row[-2]) if row[-2] != '{}' else []) == pairs, 'wrong native scan')
         require(r in live and first == (unpack(pairs[0])[0] if pairs else 0), 'wrong first hop')
         seen.add(r)
-        for peer, eid in zip(pairs[::2], pairs[1::2]):
+        for peer, edge_ref in zip(pairs[::2], pairs[1::2]):
             peer, rel_type = unpack(peer)
-            require(peer in live and eid, 'broken or noncompact arc')
-            handle = abs(eid)
+            require(peer in live and edge_ref, 'broken or noncompact arc')
+            handle = abs(edge_ref)
             require(handle >> 54 == 5, 'unexpected EdgeRef format')
             tid = handle & ((1 << 48)-1)
             require(routes.setdefault(tid, handle)==handle, 'route differs at two ends')
-            eid = tid if eid > 0 else -tid
-            actual[r, peer, eid, rel_type] += 1
+            edge_ref = tid if edge_ref > 0 else -tid
+            actual[r, peer, edge_ref, rel_type] += 1
     require(not blocks, 'orphan Dense rows')
     require(not xd, 'orphan XD rows')
     require(seen == live and edges == actual, 'missing or unexpected directional arc')

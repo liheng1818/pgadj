@@ -19,9 +19,9 @@ def wave(monitor, incoming, writers, pool):
         monitor.expect('EC',*ends(k),[k],k)
     owner = int(monitor.one('SELECT x1ref FROM pgadj_p0.person WHERE kid=1'))
     grouped = defaultdict(list)
-    for k, ref in monitor.query(f'SELECT e.ts,pgadj_p0.dense_route({owner},7,n.eid) '
+    for k, ref in monitor.query(f'SELECT e.ts,pgadj_p0.dense_route({owner},7,n.edge_ref) '
                                f'FROM pgadj_p0.neighbors({owner},7,0,0) n JOIN pgadj_p0.edge e '
-                               'ON pgadj_p0.edge_tid(n.eid)=e.ctid'):
+                               'ON pgadj_p0.edge_tid(n.edge_ref)=e.ctid'):
         grouped[int(ref)].append(int(k))
     require(len(grouped)==8 and min(grouped)>0, 'need eight physical shards')
     pids = [int(w.one('SELECT pg_backend_pid()')) for w in writers]

@@ -52,13 +52,17 @@ static Mapping graphMapping(Datum graph)
     int name=graphAtt(r,"graph_name",TEXTOID),vertex=graphAtt(r,"vertex_label",TEXTOID);
     int edge=graphAtt(r,"edge_label",TEXTOID),type=graphAtt(r,"rel_type",INT4OID);
     Mapping map={};
+    bool configured=false;
     visitRows(r,[&](UHeapTuple t) {
+        configured=true;
         if (!DatumGetBool(DirectFunctionCall2(texteq,graph,required(r,t,name)))) return;
         if (map.vertex) elog(ERROR,"pgadj: ambiguous graph");
         map={TextDatumGetCString(required(r,t,vertex)),TextDatumGetCString(required(r,t,edge)),
              DatumGetInt32(required(r,t,type))};
     });
     relation_close(r,AccessShareLock);
+    // A singleton catalog row overrides the default graph completely.
+    if (!configured && !strcmp(TextDatumGetCString(graph),"lb")) return {"V","R",7};
     if (!map.vertex) elog(ERROR,"pgadj: unknown graph");
     return map;
 }
