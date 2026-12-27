@@ -1,0 +1,257 @@
+{
+  "upstream": "d7762c23bccc7445a37620373b706a6672580bf0",
+  "fixture_sha256": "3e64bffd118c18a23342233f30fc710b753f4ea173a2d166351a28b44976c308",
+  "cases_jsonl_sha256": "6b7f796dd481cd2b787ae06cb0be5e760039563f4730792c147f83e1ff8e79d3",
+  "pgadj_p0_so_sha256": "0ca27eeb79fe3d60dc6a9d8b4b80e5a1c6c173a761b398f49bed2778d0c18858",
+  "openGauss": "Lite 7.0.0 (2397a86f), standalone, pgadj.cypher, Ustore / EdgeRef",
+  "neo4j": "Community 5.26.12, Bolt via official Python driver",
+  "mode": "Untimed engine correctness, same upstream get_queries outputs. Isolated cases plus a second openGauss run with per-write commits, intermediate checks and restart. Neo4j post-commit audit via cypher-shell.",
+  "verified": [
+    "all imported User properties and directed Friend pairs",
+    "result multisets or unordered LIMIT membership",
+    "changed vertices, edge endpoints and both adjacency directions"
+  ],
+  "additional_rollback_retry": {
+    "status": "PANIC on both old and new libraries in standalone openGauss. Server mode unverified.",
+    "case": "pokec/small/create/edge",
+    "sequence": "ROLLBACK followed immediately by retry of identical parameters in the same backend",
+    "diagnostic": "Ustore Repeatedly set transaction information in tdSlot while updating pgadj_p0.xd",
+    "before_so_sha256": "d5028b7241bc1346bfacb29deb2126766491499e71215ac5f54c303bf9040ae5"
+  },
+  "cpp_pair_run": false,
+  "initial": {
+    "vertices": 10000,
+    "edges": 121716
+  },
+  "after_write_sequence": {
+    "vertices": 10106,
+    "edges": 121720
+  },
+  "templates": [
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/arango/expansion_1",
+      "samples": 4,
+      "result_rows": 49,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/arango/expansion_1_with_filter",
+      "samples": 4,
+      "result_rows": 14,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/create/edge",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 1,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/update/vertex_on_property",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/basic/single_vertex_property_update_update",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/basic/expansion_1_analytical",
+      "samples": 4,
+      "result_rows": 10,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec/small/basic/expansion_1_with_filter_analytical",
+      "samples": 4,
+      "result_rows": 9,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec_traversals/small/traversals/expansion_1_analytical",
+      "samples": 4,
+      "result_rows": 123,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-0",
+      "path": "pokec_traversals/small/traversals/expansion_1_with_filter_analytical",
+      "samples": 4,
+      "result_rows": 29,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/arango/single_vertex_read",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/match/pattern_short",
+      "samples": 4,
+      "result_rows": 3,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/match/vertex_on_label_property",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/match/vertex_on_label_property_index",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/match/vertex_on_property",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/basic/single_vertex_read_read",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec/small/basic/pattern_short_analytical",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-1",
+      "path": "pokec_traversals/small/traversals/pattern_short_analytical",
+      "samples": 4,
+      "result_rows": 4,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/arango/unwind_range_vertex_write",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 100,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/arango/single_vertex_write",
+      "samples": 1,
+      "result_rows": 1,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/arango/single_edge_write",
+      "samples": 1,
+      "result_rows": 1,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 1,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/create/pattern",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 2,
+      "new_edges_checked_both_directions": 1,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/create/vertex",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/create/vertex_big",
+      "samples": 1,
+      "result_rows": 0,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/basic/single_vertex_write_write",
+      "samples": 1,
+      "result_rows": 1,
+      "affected_vertices": 1,
+      "new_edges_checked_both_directions": 0,
+      "result": "PASS"
+    },
+    {
+      "phase": "P0-2",
+      "path": "pokec/small/basic/single_edge_write_write",
+      "samples": 1,
+      "result_rows": 1,
+      "affected_vertices": 0,
+      "new_edges_checked_both_directions": 1,
+      "result": "PASS"
+    }
+  ]
+}

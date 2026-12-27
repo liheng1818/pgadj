@@ -1,6 +1,6 @@
 # 上游 mgbench 与 pgadj
 
-基准使用 [Memgraph 的完整 tests/mgbench](https://github.com/memgraph/memgraph/tree/d7762c23bccc7445a37620373b706a6672580bf0/tests/mgbench)，版本由 [UPSTREAM](UPSTREAM) 固定。pgadj 仓库只维护 [传输适配](pgadj.hpp)、[上游接入补丁](pgadj.patch)、构建校验和只读验收。上游源码和依赖按其[原许可证](https://github.com/memgraph/memgraph/blob/d7762c23bccc7445a37620373b706a6672580bf0/licenses/BSL.txt)使用。
+基准使用 [Memgraph 的完整 tests/mgbench](https://github.com/memgraph/memgraph/tree/d7762c23bccc7445a37620373b706a6672580bf0/tests/mgbench)，版本由 [UPSTREAM](UPSTREAM) 固定。pgadj 仓库只维护 [传输适配](pgadj.hpp)、[上游接入补丁](pgadj.patch)、构建校验和双库正确性验收。上游源码和依赖按其[原许可证](https://github.com/memgraph/memgraph/blob/d7762c23bccc7445a37620373b706a6672580bf0/licenses/BSL.txt)使用。
 
 两库运行同一个上游 `benchmark.py` 和同一份 C++ `client`。Python 在计时外选择负载、生成参数和收集报告。上游 C++ 客户端负责工作线程、连接生命周期、计时和延迟分位数。Neo4j 走原生 Bolt，pgadj 每个线程建立一个 libpq 连接，调用 `pgadj.cypher`。协议编码、返回值解码和数据库执行成本仍会有差异。
 
@@ -39,7 +39,7 @@ export PGADJ_GRAPH=lb PGADJ_TYPES=bigint
 python3 "$ADAPTER/validate_pair.py" "$MG" "$CLIENT" --port 17742
 ```
 
-需要登录时，在环境中设置 `PGPASSWORD`、`NEO4J_USERNAME` 和 `NEO4J_PASSWORD`。命令中的 `--no-authorization` 关闭上游额外的细粒度权限测试，不关闭数据库认证。只读验收用上游生成的 8 个样本逐条调用同一个客户端的 `--validation`，核对输入摘要和邻居多重集。全部为空也会失败。抽样不能代替全图校验。
+需要登录时，在环境中设置 `PGPASSWORD`、`NEO4J_USERNAME` 和 `NEO4J_PASSWORD`。命令中的 `--no-authorization` 关闭上游额外的细粒度权限测试，不关闭数据库认证。只读验收覆盖 14 个模板，每项使用 4 个样本逐条调用同一个客户端的 `--validation`，核对输入摘要和返回值。抽样不能代替全图校验。
 
 ## 用同一份客户端运行
 
@@ -66,8 +66,8 @@ taskset -c 96-191 python3 benchmark.py "${common[@]}" --vendor-name neo4j --data
 
 ## Pokec Small 验收
 
-在新建的 P4 EdgeRef 库中安装 properties.sql，使用默认映射 lb。下载上游的
-pokec_small_import.cypher。用原文件导入空 Neo4j 库并建立 User.id 索引。
+在空库执行 install_edgeref.sql（已包含 properties.sql），使用默认映射 lb。下载上游的
+[pokec_small_import.cypher](https://s3.eu-west-1.amazonaws.com/deps.memgraph.io/dataset/pokec/benchmark/pokec_small_import.cypher)。用原文件导入空 Neo4j 库并建立 User.id 索引。
 在 pgadj 侧执行下面的命令。导入器校验文件摘要，在导入阶段把 User.id
 同时用作 kid。属性 id 只有普通 UBTree 索引，允许不同节点使用重复值。
 
@@ -75,14 +75,45 @@ pokec_small_import.cypher。用原文件导入空 Neo4j 库并建立 User.id 索
 python3 "$ADAPTER/pokec_load.py" pokec_small_import.cypher > pokec.sql
 gsql -v ON_ERROR_STOP=1 -f pokec.sql
 python3 "$ADAPTER/pokec_cases.py" "$MG" > cases.jsonl
-python3 "$ADAPTER/validate_pair.py" "$MG" "$BUILD/tests/mgbench/client"
+python3 "$ADAPTER/validate_pair.py" "$MG" "$CLIENT" --port 17742
 ```
 
 pokec_cases.py 仅选择上游路径，直接调用 get_queries。每个读模板取四组参数，
 写模板取一组。validate_pair.py 默认只读，追加 --include-writes 会在两库提交写入，
-只适用于可丢弃的独立副本。返回空集不能证明写入成功，还要核对写后的点、边及双向邻接。
+只适用于可丢弃的独立副本。写入验收要求 gsql 和 cypher-shell 在 PATH 中，
+连接到与客户端相同的库。脚本先检查初始状态，完成读模板后再执行 11 个写模板。
+在独立的只读核对步骤中，检查点边数、变更的标签、属性、端点和类型，并用
+pgadj_p0.neighbors 在两个方向核对新增边的 EdgeRef。核对查询不进入基准负载。
+完整运行后应有 10,106 个点、121,720 条边。失败或中断后先恢复两库初始快照。
+
+```bash
+python3 "$ADAPTER/validate_pair.py" "$MG" "$CLIENT" --port 17742 --include-writes
+```
+
+| 阶段 | 上游路径数量 | 核对内容 |
+| --- | ---: | --- |
+| P0-0 | 9 | 单跳邻居、年龄过滤、更新属性和新增边 |
+| P0-1 | 8 | 节点对象、WITH 传递、按属性查点和单跳 LIMIT |
+| P0-2 | 8 | 匿名节点、匿名端点、关系对象、多标签属性和 UNWIND |
+
+完整清单见 [pokec_cases.py](pokec_cases.py)。这些是 25 个上游路径，部分路径共用查询形式。
+需要单独计时时，按 cases.jsonl 的 types 为每个模板设置 PGADJ_TYPES。
 
 P0-1 通过 JSONB 返回节点对象。labels 只含业务标签，properties 排除 SQL NULL、
 kid、labels 和 x1ref。key 是单独的图内定位键。测试使用 --fixture 指定原始
 pokec_small_import.cypher（默认为当前目录），按多重集比对，LIMIT 1 在合法
 邻居集合内分别验证。结构化输出仅由验收脚本启用，不改变计时工作线程。
+
+### 本地验证记录
+
+[逐项结果与输入摘要](../../../ports/opengauss/p0/results/pokec-small-p0.json) 记录了
+25 个上游模板的 67 次抽样。使用 openGauss Lite 7.0.0 的单用户后端和 Neo4j
+Community 5.26.12 的官方 Python 驱动验证引擎语义。两库都核对了完整 User 属性
+和 Friend 有向端点多重集。openGauss 另用逐笔提交复测每次写入并重启回读。
+本机不允许创建 openGauss 服务所需的 Unix socket，单用户测试用本地辅助函数
+分配 UNDO 区。完整上游 C++ 客户端未在此环境完成双库联测。该记录不含性能结论。
+
+额外回滚检查有一个未解决的问题。单用户模式在同一后端执行
+`pokec/small/create/edge`，回滚后立即以相同参数重试，更新 XD 时触发 Ustore
+`Repeatedly set transaction information in tdSlot`。改动前后用同一份数据副本均可复现。
+需在独立的正常服务实例确认。此项不在 25 个上游模板的正常提交验收内。

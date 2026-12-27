@@ -2,6 +2,8 @@
 // and identifiers returned by quote_ident in the database catalog.
 #include "lib/stringinfo.h"
 extern text *cstring_to_text(const char *);
+extern TransactionId GetTopTransactionId(void);
+extern CommandId GetCurrentCommandId(bool);
 extern Datum datumCopy(Datum, bool, int);
 
 namespace {
@@ -281,45 +283,79 @@ struct Native {
         ordering(q);
         capture(q,false);
     }
+    // kid is the existing lifecycle lock key, not a physical reference.
+    // Derive a candidate from the transaction and command, then check it
+    // under the same lock used by explicit keys. Never assume uniqueness
+    // across wraparound, restores, or caller-supplied negative keys.
+    Scalar allocate_key() {
+        uint64 seed=uint64(GetTopTransactionId())*UINT64_C(0x9e3779b97f4a7c15)
+                    +GetCurrentCommandId(false);
+        Dml sql;
+        for (int i=0;i<64;i++,seed+=UINT64_C(0x9e3779b97f4a7c15)) {
+            Scalar k=val(-1-int64(seed & INT64_MAX));
+            sql.exec("SELECT pg_try_advisory_xact_lock($1)::int8",{k});
+            bool locked=sql.field(1).number!=0;
+            sql.clear();
+            if (!locked) continue;
+            sql.exec("SELECT kid FROM pgadj_p0.person WHERE kid=$1",{k});
+            bool exists=sql.count!=0;
+            sql.clear();
+            if (!exists) return k;
+        }
+        elog(ERROR,"pgadj: cannot allocate a free vertex key");
+        return val(0);
+    }
+    void create_vertex(Input &target,bool empty=false) {
+        Dml sql;
+        Scalar key;
+        if (target.set) {
+            key=val(target.literal);
+            sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+        } else {
+            key=allocate_key();
+            target.literal=key.number;
+            target.set=1;
+        }
+        Statement q;
+        sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
+                 "RETURNING pgadj_p0.ref(1,ctid)",{key});
+        Scalar x=sql.field(1);
+        sql.clear();
+        q.add("INSERT INTO pgadj_p0.person(kid,x1ref,labels");
+        if (!empty) assignments(q,true);
+        q.add(") VALUES("); q.num(key.number); q.add(","); q.num(x.number);
+        q.add(",ARRAY[");
+        bool first=true;
+        for (auto label:p.labels[SRC]) if (label) {
+            if (!first) q.add(",");
+            q.str(label);
+            first=false;
+        }
+        q.add("]::text[]");
+        if (!empty) values(q);
+        q.add(")");
+        q.execute();
+        q.clear();
+    }
     void vertex() {
         Scalar key=val(p.key.literal);
         Dml sql;
         sql.perform(p.action==CHANGE_NODE ? "SELECT pg_advisory_xact_lock_shared($1)" :
                     "SELECT pg_advisory_xact_lock($1)",{key});
         Statement q;
-        if (p.action==NEW_NODE) {
-            sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
-                     "RETURNING pgadj_p0.ref(1,ctid)",{key});
-            Scalar x=sql.field(1);
-            sql.clear();
-            q.add("INSERT INTO pgadj_p0.person(kid,x1ref,labels");
-            assignments(q,true);
-            q.add(") VALUES("); q.num(key.number); q.add(","); q.num(x.number);
-            q.add(",ARRAY[");
-            bool first=true;
-            for (auto label:p.labels[SRC]) if (label) {
-                if (!first) q.add(",");
-                q.str(label);
-                first=false;
-            }
-            q.add("]::text[]");
-            values(q);
-            q.add(")");
-        } else {
-            if (p.action==CHANGE_NODE) {
-                q.add("UPDATE pgadj_p0.person a SET ");
-                if (p.edit_count) {
-                    if (p.remove_labels)
-                        q.add("labels=ARRAY(SELECT v FROM unnest(a.labels) v WHERE v<>ALL(ARRAY[");
-                    else
-                        q.add("labels=ARRAY(SELECT DISTINCT v FROM unnest(a.labels || ARRAY[");
-                    for (int i=0;i<p.edit_count;i++) { if (i) q.add(","); q.str(p.edited[i]); }
-                    q.add(p.remove_labels ? "]::text[]) ORDER BY v)" : "]::text[]) v ORDER BY v)");
-                } else assignments(q,false);
-            } else q.add("SELECT a.x1ref FROM pgadj_p0.person a");
-            q.add(" WHERE a.kid="); q.num(key.number);
-            constraints(q,SRC);
-        }
+        if (p.action==CHANGE_NODE) {
+            q.add("UPDATE pgadj_p0.person a SET ");
+            if (p.edit_count) {
+                if (p.remove_labels)
+                    q.add("labels=ARRAY(SELECT v FROM unnest(a.labels) v WHERE v<>ALL(ARRAY[");
+                else
+                    q.add("labels=ARRAY(SELECT DISTINCT v FROM unnest(a.labels || ARRAY[");
+                for (int i=0;i<p.edit_count;i++) { if (i) q.add(","); q.str(p.edited[i]); }
+                q.add(p.remove_labels ? "]::text[]) ORDER BY v)" : "]::text[]) v ORDER BY v)");
+            } else assignments(q,false);
+        } else q.add("SELECT a.x1ref FROM pgadj_p0.person a");
+        q.add(" WHERE a.kid="); q.num(key.number);
+        constraints(q,SRC);
         q.execute();
         q.clear();
         if (!q.count) return;
@@ -443,6 +479,19 @@ struct Native {
         if (p.action==READ_GRAPH) { read(); return; }
         Dml sql;
         sql.perform("SELECT pgadj_p0.check_writer()");
+        if (p.action==NEW_NODE) {
+            Input requested=p.key;
+            for (int i=0;i<p.repeat;i++) {
+                p.key=requested;
+                create_vertex(p.key);
+                returned();
+            }
+            return;
+        }
+        if (p.create_pair) {
+            create_vertex(p.key,true);
+            create_vertex(p.peer,true);
+        }
         if (!endpoint(p.key,SRC) || (p.expand && !endpoint(p.peer,DST))) return;
         if (p.expand) relationship();
         else vertex();

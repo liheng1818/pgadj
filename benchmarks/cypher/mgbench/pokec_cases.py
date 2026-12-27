@@ -24,10 +24,19 @@ CASES = {
     "pokec/small/basic/single_vertex_read_read": "node",
     "pokec/small/basic/pattern_short_analytical": "limit",
     "pokec_traversals/small/traversals/pattern_short_analytical": "limit",
+    # P0-2
+    "pokec/small/arango/unwind_range_vertex_write": "batch",
+    "pokec/small/arango/single_vertex_write": "user_temp",
+    "pokec/small/arango/single_edge_write": "temp",
+    "pokec/small/create/pattern": "pair",
+    "pokec/small/create/vertex": "empty",
+    "pokec/small/create/vertex_big": "large",
+    "pokec/small/basic/single_vertex_write_write": "user_temp",
+    "pokec/small/basic/single_edge_write_write": "temp",
 }
 
 READS = {'neighbors', 'filtered', 'node', 'limit'}
-OBJECTS = {'node', 'limit'}
+OBJECTS = {'node', 'limit', 'user_temp', 'temp'}
 
 
 def samples(source, count=4):

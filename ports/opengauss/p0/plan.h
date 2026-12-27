@@ -39,6 +39,7 @@ typedef struct {
     Field out[MAX_OUTPUTS];
     int order[MAX_OUTPUTS]; /* signed one-based column ordinal */
     /* Only the EdgeRef installation binds native columns. */
+    int create_pair, repeat;
     int native, nprops, ntests, nwrites, ntypes, merge_keys;
     const char *labels[2][MAX_LABELS], *types[MAX_TYPES];
     int nlabels[2], edit_count, remove_labels;

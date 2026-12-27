@@ -21,10 +21,18 @@ class Oracle:
 
     def check(self, case, pg, neo):
         kind, args = case['kind'], case['params']
+        pg = [obj.copy() if isinstance(obj, dict) else obj for obj in pg]
         for obj in pg:
             if isinstance(obj, dict) and obj.get('kind') == 'vertex':
-                if obj.pop('key') != obj['properties']['id']:
+                key = obj.pop('key')
+                if kind == 'user_temp':
+                    if key >= 0:
+                        raise ValueError('Missing generated vertex key')
+                elif key != obj['properties']['id']:
                     raise ValueError('Wrong imported vertex key')
+            elif isinstance(obj, dict) and obj.get('kind') == 'edge':
+                if (obj.pop('start'), obj.pop('end')) != (args['from'], args['to']):
+                    raise ValueError('Wrong relationship direction')
         if kind == 'limit':
             # ORDER BY is absent. Check membership independently on each side.
             ids = self.out[args['id']]
@@ -38,6 +46,10 @@ class Oracle:
             expected = [self.user(args['id'])]
         elif kind in ('neighbors', 'filtered'):
             expected = [i for i in self.out[args['id']] if kind == 'neighbors' or self.nodes[i]['age'] >= 18]
+        elif kind == 'user_temp':
+            expected = [dict(kind='vertex', labels=['UserTemp'], properties={'id': args['id']})]
+        elif kind == 'temp':
+            expected = [dict(kind='edge', type='Temp', properties={})]
         else:
             expected = []
         if bag(pg) != bag(expected):

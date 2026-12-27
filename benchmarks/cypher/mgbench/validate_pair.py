@@ -2,8 +2,10 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import sys
 
+from pokec_audit import verify_state
 from pokec_cases import READS, samples
 from pokec_check import Oracle
 
@@ -33,11 +35,16 @@ def main():
             vendor_args={'preloaded': '1', 'bolt-port': str(args.port)},
         ))
 
+    if args.include_writes and not all(shutil.which(tool) for tool in ('gsql', 'cypher-shell')):
+        parser.error('Add gsql and cypher-shell to PATH for post-write verification')
     oracle = Oracle(args.fixture)
     pg, neo = client('pgadj'), client('neo4j')
     passed = set()
     rows = 0
-    for case in sorted(samples(args.source), key=lambda c: c['kind'] not in READS):
+    cases = sorted(samples(args.source), key=lambda c: c['kind'] not in READS)
+    if args.include_writes:
+        verify_state(args, [], oracle.nodes)
+    for case in cases:
         kind = case['kind']
         if kind not in READS and not args.include_writes:
             continue
@@ -55,7 +62,8 @@ def main():
         raise SystemExit('No result rows. Check both Pokec Small imports.')
     print(f'Matched inputs and results for {len(passed)} templates, {rows} rows.')
     if args.include_writes:
-        print('Check committed state separately before accepting writes without RETURN.')
+        verify_state(args, cases, oracle.nodes)
+        print('Verified writes and both adjacency directions.')
 
 
 if __name__ == '__main__':

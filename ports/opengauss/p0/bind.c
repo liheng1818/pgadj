@@ -86,6 +86,8 @@ static Input value(Node *n) {
     return v;
 }
 static Input typed_value(Node *n) {
+    if (n && is_ag_node(n,cypher_bool_const))
+        return (Input){.set=1,.text=((cypher_bool_const *)n)->boolean ? "true" : "false"};
     if (n && IsA(n,A_Const)) {
         A_Const *a=(A_Const *)n;
         Input v={.set=1};
@@ -171,7 +173,7 @@ static void vertex(Scope *s,Node *node,bool peer,bool creating) {
     need(!peer || !eq(v->name,s->source),"repeated endpoint variable");
     if (peer) s->peer=v->name;
     else s->source=v->name;
-    if (!peer && !v->name && s->p->physical_edges && !creating) s->source="";
+    if (!peer && !v->name && s->p->physical_edges) s->source="";
     props(s,v->props,peer ? &s->p->peer : &s->p->key,creating,false);
 }
 static void predicate(Scope *s,Node *n) {
@@ -239,10 +241,17 @@ static void pattern(Scope *s,Node *node,bool create,bool merge) {
     p->reverse=r->dir==CYPHER_REL_DIR_LEFT;
     if (create) {
         cypher_node *a=linitial(parts), *b=llast(parts);
-        need(s->pair && !a->props && !b->props && !a->label && !b->label &&
-             ((eq(a->name,s->source) && eq(b->name,s->peer)) ||
-              (eq(a->name,s->peer) && eq(b->name,s->source))),"bind both endpoints before CREATE/MERGE");
-        p->reverse^=eq(a->name,s->peer);
+        need(!a->props && !b->props && !a->label && !b->label,"unexpected endpoint properties");
+        if (!merge && p->physical_edges && !s->source && !a->name && !b->name) {
+            // Two distinct new vertices, even though neither has a name.
+            s->source=s->peer="";
+            p->native=p->create_pair=1;
+        } else {
+            need(s->pair && ((eq(a->name,s->source) && eq(b->name,s->peer)) ||
+                             (eq(a->name,s->peer) && eq(b->name,s->source))),
+                 "bind both endpoints before CREATE/MERGE");
+            p->reverse^=eq(a->name,s->peer);
+        }
         p->action=merge ? MERGE_EDGE : NEW_EDGE;
     } else {
         need(!s->source,"unexpected second path");
@@ -285,10 +294,17 @@ static void assign(Scope *s,cypher_set *set) {
 static void remember(Scope *s,cypher_with *w) {
     // Identity projection preserves the current binding. A predicate here
     // applies before RETURN, including any following LIMIT.
-    if (s->p->physical_edges && !s->p->expand && !s->pair && list_length(w->items)==1) {
+    if (s->p->physical_edges && !s->p->expand && list_length(w->items)==(s->pair ? 2 : 1)) {
         ResTarget *a=linitial(w->items);
-        need(!w->distinct && !w->order_by && !w->skip && !w->limit &&
-             !a->name && eq(name_of(a->val),s->source),"invalid WITH binding");
+        need(!w->distinct && !w->order_by && !w->skip && !w->limit && !a->name,
+             "invalid WITH binding");
+        const char *first=name_of(a->val);
+        if (s->pair) {
+            ResTarget *b=lsecond(w->items);
+            const char *second=name_of(b->val);
+            need(!b->name && ((eq(first,s->source) && eq(second,s->peer)) ||
+                              (eq(second,s->source) && eq(first,s->peer))),"invalid WITH pair");
+        } else need(eq(first,s->source),"invalid WITH variable");
         predicate(s,w->where);
         return;
     }
@@ -361,6 +377,8 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     List *ast=og_parse(catalog->physical_edges ? label_syntax(query,&labels) : query);
     memset(p,0,sizeof(*p));
     p->physical_edges=catalog->physical_edges;
+    p->repeat=1;
+    bool unwind=false;
     Scope s={.map=catalog,.p=p,.labels=&labels};
     for (int i=0;i<list_length(ast)-1;i++) {
         Node *n=list_nth(ast,i);
@@ -372,7 +390,24 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
         } else if (is_ag_node(n,cypher_set) && !s.with) assign(&s,(cypher_set *)n);
         else {
             need(p->action==READ_GRAPH && (!s.with || is_ag_node(n,cypher_delete)),"unexpected write clause");
-            if (is_ag_node(n,cypher_match)) {
+            if (is_ag_node(n,cypher_unwind)) {
+                // Bounded range with an invariant CREATE body. typed_value
+                // rejects any reference to the iterator in the property map.
+                ResTarget *target=((cypher_unwind *)n)->target;
+                need(p->physical_edges && i==0 && list_length(ast)==3 &&
+                     is_ag_node(lsecond(ast),cypher_create) && IsA(target->val,FuncCall),
+                     "expected UNWIND range(...) AS var CREATE (...)");
+                FuncCall *fn=(FuncCall *)target->val;
+                need(list_length(fn->funcname)==1 && !pg_strcasecmp(strVal(linitial(fn->funcname)),"range")
+                     && list_length(fn->args)==2 && !fn->agg_distinct && !fn->agg_order &&
+                     !fn->agg_filter && !fn->over,"expected a two-argument range");
+                Input lo=value(linitial(fn->args)),hi=value(lsecond(fn->args));
+                need(!lo.param && !hi.param,"expected constant range bounds");
+                uint64_t span=hi.literal<lo.literal ? 0 : (uint64_t)hi.literal-(uint64_t)lo.literal;
+                need(span<1000,"at most 1000 UNWIND rows supported");
+                p->repeat=hi.literal<lo.literal ? 0 : (int)span+1;
+                unwind=true;
+            } else if (is_ag_node(n,cypher_match)) {
                 cypher_match *m=(cypher_match *)n;
                 need(!m->optional,"OPTIONAL MATCH not supported");
                 ListCell *c;
@@ -414,9 +449,11 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
                 p->native=1;
             }
     if (!p->key.set || (p->expand && p->action!=READ_GRAPH && !p->peer.set)) {
-        need(p->physical_edges && p->action!=NEW_NODE,"missing vertex kid");
+        need(p->physical_edges,"missing vertex kid");
         p->native=1;
     }
+    need(!unwind || (p->action==NEW_NODE && !p->key.set && s.source && !*s.source),
+         "UNWIND requires an anonymous CREATE without kid");
     need(!s.pair || p->expand,"expected a relationship");
     need(!p->expand || p->action==READ_GRAPH || p->ntypes==1,"write requires one type");
     need(s.source,"missing MATCH or CREATE");

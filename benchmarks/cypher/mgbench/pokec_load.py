@@ -51,6 +51,13 @@ ALTER TABLE pgadj_p0.person ADD COLUMN age bigint;
 ALTER TABLE pgadj_p0.person ADD COLUMN gender text;
 ALTER TABLE pgadj_p0.person ADD COLUMN completion_percentage bigint;
 ALTER TABLE pgadj_p0.person ADD COLUMN property bigint;
+ALTER TABLE pgadj_p0.person ADD COLUMN p1 boolean;
+ALTER TABLE pgadj_p0.person ADD COLUMN p2 bigint;
+ALTER TABLE pgadj_p0.person ADD COLUMN p3 text;
+ALTER TABLE pgadj_p0.person ADD COLUMN p4 text;
+ALTER TABLE pgadj_p0.person ADD COLUMN p5 numeric;
+ALTER TABLE pgadj_p0.person ADD COLUMN p6 numeric;
+ALTER TABLE pgadj_p0.person ADD COLUMN p7 boolean;
 CREATE INDEX user_id ON pgadj_p0.person USING ubtree(id);""")
     emit(list(users.values()), 'CREATE (n:User {kid:$id,id:$id,age:$age,gender:$gender,completion_percentage:$completion_percentage})')
     emit(friends, 'MATCH (a:User {kid:$s}),(b:User {kid:$d}) CREATE (a)-[:Friend]->(b)')

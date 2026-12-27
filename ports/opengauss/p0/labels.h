@@ -1,5 +1,5 @@
 /* The common grammar covers two labels and property SET/REMOVE. Recognize
- * additional labels on named vertices and a single label-update clause in
+ * additional labels on vertices and a single label-update clause in
  * the original token stream, preserving byte offsets for the shared parser.
  * String values, comments and delimited identifiers never become syntax. */
 #include "parser/ag_scanner.h"
@@ -49,18 +49,23 @@ static const char *label_syntax(const char *query,LabelSyntax *syntax) {
     for (int i=0;i+3<n;i++) {
         bool node=punct(t[i],'(');
         if (!node && !keyword(t[i],"SET") && !keyword(t[i],"REMOVE")) continue;
-        if (!ident(t[i+1]) || !punct(t[i+2],':') || !ident(t[i+3])) continue;
-        int end=i+2;
+        bool anonymous=node && punct(t[i+1],':');
+        int colon=anonymous ? i+1 : i+2;
+        if ((!anonymous && !ident(t[i+1])) || !punct(t[colon],':') || !ident(t[colon+1])) continue;
+        int end=colon;
         while (end+1<n && punct(t[end],':') && ident(t[end+1])) end+=2;
-        if (node && end<=i+6) continue;
-        need((end-i-2)/2<=MAX_LABELS,"too many labels");
+        if (node && end<=colon+4) continue;
+        // The grammar gives an omitted variable location -1. Only fold
+        // additional anonymous labels for a standalone CREATE vertex.
+        if (anonymous) need(i>0 && keyword(t[i-1],"CREATE"),"name multi-label MATCH vertices");
+        need((end-colon)/2<=MAX_LABELS,"too many labels");
         int from;
         LabelList *list;
         if (node) {
             need(syntax->nodes<2,"too many labeled vertices");
             list=&syntax->extra[syntax->nodes++];
-            list->location=t[i+1].location;
-            from=i+6;
+            list->location=anonymous ? -1 : t[i+1].location;
+            from=colon+4;
         } else {
             need(!syntax->variable && (end==n || keyword(t[end],"RETURN") || punct(t[end],';')),
                  "use a single label SET or REMOVE clause");
