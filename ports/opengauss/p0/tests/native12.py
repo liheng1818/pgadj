@@ -143,9 +143,19 @@ def check(db):
     expect_error(db,"SELECT pgadj_p12.guard(42,42,true,false,true)",'invalid lock target')
     print('P1-2-7 PASS lock modes, X1/Dense separation and transaction release')
 
+    register(db,'groups','integer,integer','text')
+    for rows, kb, storage in ((0,1024,'memory'), (300,1024,'memory'), (120000,256,'disk')):
+        result = db.one(f"SELECT pgadj_p12.groups({rows},{kb})").split(';')
+        require(result[0] == storage and int(result[1]) > 0, result[:2])
+        ref = db.query(f"""SELECT g%17, count(*), sum(g) FROM generate_series(1,{rows}) g
+                        WHERE g%11<>0 GROUP BY 1 ORDER BY 1""")
+        require(result[2:-1] == [','.join(row) for row in ref] and int(result[-1]) == rows//11,
+                (result,ref))
+        print('P1-2-8 PASS expression, groups, NULLs, sort', rows, result[:2])
+
 
 def service_check(db):
-    # Required on normal servers. Standalone backends lack normal Ustore
+    # Run with a postmaster. The standalone harness cannot validate Ustore
     # subtransaction setup and cannot accept a second libpq connection.
     db.query("BEGIN")
     try:

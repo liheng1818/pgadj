@@ -21,3 +21,4 @@ Datum p12_abi(PG_FUNCTION_ARGS)
 #include "insert.inc"
 #include "modify.inc"
 #include "locks.inc"
+#include "operators.inc"

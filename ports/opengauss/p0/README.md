@@ -1,6 +1,6 @@
 # pgadj P4 · openGauss 7.0.0 单跳 Cypher 与原生图存储
 
-[架构原则 V1.1](../../../docs/architecture/design-principles.md) · [执行器现状与迁移清单](../../../docs/architecture/executor.md) · [P1-1 多跳执行器](P1-1.md)
+[架构原则 V1.1](../../../docs/architecture/design-principles.md) · [执行器现状与迁移清单](../../../docs/architecture/executor.md) · [P1-1 多跳执行器](P1-1.md) · [P1-2 原生接口验证](P1-2.md)
 
 在仓库根目录运行 `make -C ports/opengauss/p0 check-architecture`。历史实现中的 SPI 和过程语言依赖待迁移，禁止新增。
 
