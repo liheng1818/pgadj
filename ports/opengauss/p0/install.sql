@@ -63,19 +63,134 @@ CREATE TABLE pgadj_p0.xd (
 ) WITH(storage_type=ustore,init_td=8);
 ALTER TABLE pgadj_p0.xd ALTER COLUMN payload SET STORAGE PLAIN;
 
-DO $layout$
-DECLARE
-    body text := '';
-    i integer;
-BEGIN
-    FOR i IN 4..127 LOOP
-        body := body || ', w' || i || ' bigint NOT NULL DEFAULT 0';
-    END LOOP;
-    EXECUTE 'CREATE TABLE pgadj_p0.dense (shard bigint NOT NULL, writes bigint NOT NULL DEFAULT 0,
-        peer bigint NOT NULL, eid bigint NOT NULL DEFAULT 0' || body ||
-        ') WITH(storage_type=ustore,init_td=8,fillfactor=20)';
-END;
-$layout$;
+CREATE TABLE pgadj_p0.dense (
+    shard bigint NOT NULL, writes bigint NOT NULL DEFAULT 0,
+    peer bigint NOT NULL, eid bigint NOT NULL DEFAULT 0,
+    w4 bigint NOT NULL DEFAULT 0,
+    w5 bigint NOT NULL DEFAULT 0,
+    w6 bigint NOT NULL DEFAULT 0,
+    w7 bigint NOT NULL DEFAULT 0,
+    w8 bigint NOT NULL DEFAULT 0,
+    w9 bigint NOT NULL DEFAULT 0,
+    w10 bigint NOT NULL DEFAULT 0,
+    w11 bigint NOT NULL DEFAULT 0,
+    w12 bigint NOT NULL DEFAULT 0,
+    w13 bigint NOT NULL DEFAULT 0,
+    w14 bigint NOT NULL DEFAULT 0,
+    w15 bigint NOT NULL DEFAULT 0,
+    w16 bigint NOT NULL DEFAULT 0,
+    w17 bigint NOT NULL DEFAULT 0,
+    w18 bigint NOT NULL DEFAULT 0,
+    w19 bigint NOT NULL DEFAULT 0,
+    w20 bigint NOT NULL DEFAULT 0,
+    w21 bigint NOT NULL DEFAULT 0,
+    w22 bigint NOT NULL DEFAULT 0,
+    w23 bigint NOT NULL DEFAULT 0,
+    w24 bigint NOT NULL DEFAULT 0,
+    w25 bigint NOT NULL DEFAULT 0,
+    w26 bigint NOT NULL DEFAULT 0,
+    w27 bigint NOT NULL DEFAULT 0,
+    w28 bigint NOT NULL DEFAULT 0,
+    w29 bigint NOT NULL DEFAULT 0,
+    w30 bigint NOT NULL DEFAULT 0,
+    w31 bigint NOT NULL DEFAULT 0,
+    w32 bigint NOT NULL DEFAULT 0,
+    w33 bigint NOT NULL DEFAULT 0,
+    w34 bigint NOT NULL DEFAULT 0,
+    w35 bigint NOT NULL DEFAULT 0,
+    w36 bigint NOT NULL DEFAULT 0,
+    w37 bigint NOT NULL DEFAULT 0,
+    w38 bigint NOT NULL DEFAULT 0,
+    w39 bigint NOT NULL DEFAULT 0,
+    w40 bigint NOT NULL DEFAULT 0,
+    w41 bigint NOT NULL DEFAULT 0,
+    w42 bigint NOT NULL DEFAULT 0,
+    w43 bigint NOT NULL DEFAULT 0,
+    w44 bigint NOT NULL DEFAULT 0,
+    w45 bigint NOT NULL DEFAULT 0,
+    w46 bigint NOT NULL DEFAULT 0,
+    w47 bigint NOT NULL DEFAULT 0,
+    w48 bigint NOT NULL DEFAULT 0,
+    w49 bigint NOT NULL DEFAULT 0,
+    w50 bigint NOT NULL DEFAULT 0,
+    w51 bigint NOT NULL DEFAULT 0,
+    w52 bigint NOT NULL DEFAULT 0,
+    w53 bigint NOT NULL DEFAULT 0,
+    w54 bigint NOT NULL DEFAULT 0,
+    w55 bigint NOT NULL DEFAULT 0,
+    w56 bigint NOT NULL DEFAULT 0,
+    w57 bigint NOT NULL DEFAULT 0,
+    w58 bigint NOT NULL DEFAULT 0,
+    w59 bigint NOT NULL DEFAULT 0,
+    w60 bigint NOT NULL DEFAULT 0,
+    w61 bigint NOT NULL DEFAULT 0,
+    w62 bigint NOT NULL DEFAULT 0,
+    w63 bigint NOT NULL DEFAULT 0,
+    w64 bigint NOT NULL DEFAULT 0,
+    w65 bigint NOT NULL DEFAULT 0,
+    w66 bigint NOT NULL DEFAULT 0,
+    w67 bigint NOT NULL DEFAULT 0,
+    w68 bigint NOT NULL DEFAULT 0,
+    w69 bigint NOT NULL DEFAULT 0,
+    w70 bigint NOT NULL DEFAULT 0,
+    w71 bigint NOT NULL DEFAULT 0,
+    w72 bigint NOT NULL DEFAULT 0,
+    w73 bigint NOT NULL DEFAULT 0,
+    w74 bigint NOT NULL DEFAULT 0,
+    w75 bigint NOT NULL DEFAULT 0,
+    w76 bigint NOT NULL DEFAULT 0,
+    w77 bigint NOT NULL DEFAULT 0,
+    w78 bigint NOT NULL DEFAULT 0,
+    w79 bigint NOT NULL DEFAULT 0,
+    w80 bigint NOT NULL DEFAULT 0,
+    w81 bigint NOT NULL DEFAULT 0,
+    w82 bigint NOT NULL DEFAULT 0,
+    w83 bigint NOT NULL DEFAULT 0,
+    w84 bigint NOT NULL DEFAULT 0,
+    w85 bigint NOT NULL DEFAULT 0,
+    w86 bigint NOT NULL DEFAULT 0,
+    w87 bigint NOT NULL DEFAULT 0,
+    w88 bigint NOT NULL DEFAULT 0,
+    w89 bigint NOT NULL DEFAULT 0,
+    w90 bigint NOT NULL DEFAULT 0,
+    w91 bigint NOT NULL DEFAULT 0,
+    w92 bigint NOT NULL DEFAULT 0,
+    w93 bigint NOT NULL DEFAULT 0,
+    w94 bigint NOT NULL DEFAULT 0,
+    w95 bigint NOT NULL DEFAULT 0,
+    w96 bigint NOT NULL DEFAULT 0,
+    w97 bigint NOT NULL DEFAULT 0,
+    w98 bigint NOT NULL DEFAULT 0,
+    w99 bigint NOT NULL DEFAULT 0,
+    w100 bigint NOT NULL DEFAULT 0,
+    w101 bigint NOT NULL DEFAULT 0,
+    w102 bigint NOT NULL DEFAULT 0,
+    w103 bigint NOT NULL DEFAULT 0,
+    w104 bigint NOT NULL DEFAULT 0,
+    w105 bigint NOT NULL DEFAULT 0,
+    w106 bigint NOT NULL DEFAULT 0,
+    w107 bigint NOT NULL DEFAULT 0,
+    w108 bigint NOT NULL DEFAULT 0,
+    w109 bigint NOT NULL DEFAULT 0,
+    w110 bigint NOT NULL DEFAULT 0,
+    w111 bigint NOT NULL DEFAULT 0,
+    w112 bigint NOT NULL DEFAULT 0,
+    w113 bigint NOT NULL DEFAULT 0,
+    w114 bigint NOT NULL DEFAULT 0,
+    w115 bigint NOT NULL DEFAULT 0,
+    w116 bigint NOT NULL DEFAULT 0,
+    w117 bigint NOT NULL DEFAULT 0,
+    w118 bigint NOT NULL DEFAULT 0,
+    w119 bigint NOT NULL DEFAULT 0,
+    w120 bigint NOT NULL DEFAULT 0,
+    w121 bigint NOT NULL DEFAULT 0,
+    w122 bigint NOT NULL DEFAULT 0,
+    w123 bigint NOT NULL DEFAULT 0,
+    w124 bigint NOT NULL DEFAULT 0,
+    w125 bigint NOT NULL DEFAULT 0,
+    w126 bigint NOT NULL DEFAULT 0,
+    w127 bigint NOT NULL DEFAULT 0
+) WITH(storage_type=ustore,init_td=8,fillfactor=20);
 
 -- Mutable Dense blocks share the fixed 128-word P0 relation, using negative
 -- record tags. Positions below are one-based. See dense.h for the reader.
@@ -89,18 +204,16 @@ CREATE FUNCTION pgadj_p0.scan_words(bigint,integer,integer,integer) RETURNS bigi
 AS '$libdir/pgadj_p0','p2_scan' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.arcs(bigint,integer DEFAULT -1,integer DEFAULT 0)
-RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,$2,$3,0)' LANGUAGE SQL STABLE STRICT;
+RETURNS bigint[] AS '$libdir/pgadj_p0','p13_arcs' LANGUAGE C STABLE STRICT NOT FENCED;
 -- [ordinary outgoing, ordinary incoming, loops]. Counts are part of each
 -- physical shard's row image, so no shared owner or group counter is written.
 CREATE FUNCTION pgadj_p0.degree_counts(bigint,integer DEFAULT -1)
-RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,$2,0,5)' LANGUAGE SQL STABLE STRICT;
+RETURNS bigint[] AS '$libdir/pgadj_p0','p13_counts' LANGUAGE C STABLE STRICT NOT FENCED;
 CREATE FUNCTION pgadj_p0.dense_refs(bigint)
-RETURNS bigint[] AS 'SELECT pgadj_p0.scan_words($1,-1,0,2)' LANGUAGE SQL STABLE STRICT;
+RETURNS bigint[] AS '$libdir/pgadj_p0','p13_refs' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.block_image(tag integer, x bigint, typ integer)
-RETURNS bigint[] AS $image$
-    SELECT ARRAY[$1::bigint,$2,$3::bigint] || array_fill(0::bigint,ARRAY[125])
-$image$ LANGUAGE SQL IMMUTABLE STRICT;
+RETURNS bigint[] AS '$libdir/pgadj_p0','p13_image' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
 -- Generate fixed column expressions once at installation, not per edge.
 -- Dense updates target an existing shard, checking owner, type and ordinal.
@@ -331,37 +444,7 @@ RETURNS void AS '$libdir/pgadj_p0','p13_lock_ref' LANGUAGE C VOLATILE STRICT NOT
 -- Edit one private copy. A shard's header counts and pairs are always
 -- published together. Self loops use one positive EID and one loop count.
 CREATE FUNCTION pgadj_p0.edit_shard(img bigint[], packed bigint, signed_id bigint, removing boolean)
-RETURNS bigint[] AS $leaf$
-DECLARE
-    n integer := img[4];
-    counter integer;
-    i integer := 0;
-BEGIN
-    IF img[1]<>-3 OR pgadj_p0.arc_type(packed)<>img[3] THEN
-        RAISE EXCEPTION 'unexpected Dense shard';
-    END IF;
-    counter := CASE WHEN pgadj_p0.peer_ref(packed)=img[2] THEN 8
-                    WHEN signed_id>0 THEN 6 ELSE 7 END;
-    IF removing THEN
-        WHILE i<n AND (img[9+2*i]<>packed OR img[10+2*i]<>signed_id) LOOP i := i+1; END LOOP;
-        IF i=n OR img[counter]<=0 THEN RAISE EXCEPTION 'missing Dense adjacency'; END IF;
-        n := n-1;
-        img[9+2*i] := img[9+2*n];
-        img[10+2*i] := img[10+2*n];
-        img[9+2*n] := 0;
-        img[10+2*n] := 0;
-        img[counter] := img[counter]-1;
-    ELSE
-        IF n>=60 THEN RAISE EXCEPTION 'Dense shard capacity exceeded (60)'; END IF;
-        img[9+2*n] := packed;
-        img[10+2*n] := signed_id;
-        n := n+1;
-        img[counter] := img[counter]+1;
-    END IF;
-    img[4] := n;
-    RETURN img;
-END;
-$leaf$ LANGUAGE plpgsql IMMUTABLE STRICT;
+RETURNS bigint[] AS '$libdir/pgadj_p0','p13_shard' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.drop_blocks(x bigint, refs bigint[])
 RETURNS void AS $drop$

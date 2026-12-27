@@ -230,6 +230,7 @@ struct Reader {
 
 #include "dense.h"
 #include "cursor.h"
+#include "engine/images.h"
 #include "engine/catalog.h"
 #include "engine/parameters.h"
 #include "engine/access.h"
@@ -304,16 +305,15 @@ extern "C" Datum p2_shard_scan(PG_FUNCTION_ARGS)
     PG_RETURN_ARRAYTYPE_P(cursor.array());
 }
 
-extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
+static ArrayType *scanWords(int64 owner,int type,int direction,int mode)
 {
     Reader r;
-    int64 x[16], owner=PG_GETARG_INT64(0);
-    int mode=PG_GETARG_INT32(3);
+    int64 x[16];
     if (mode<DenseCursor::ARCS || mode>DenseCursor::GROUP_REFS)
         elog(ERROR,"pgadj: invalid scan mode");
     r.load(owner,X1,x);
     if (x[0]) elog(ERROR,"pgadj: fixed graph");
-    DenseCursor cursor(r,owner,DenseCursor::Mode(mode),PG_GETARG_INT32(1),PG_GETARG_INT32(2));
+    DenseCursor cursor(r,owner,DenseCursor::Mode(mode),type,direction);
     // A type lives entirely on one side. A filtered Dense scan (even an
     // empty group) never needs the owner's sparse XD.
     bool typed = cursor.filter>=0 && (mode==DenseCursor::ARCS || mode==DenseCursor::COUNTS);
@@ -327,7 +327,13 @@ extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
     if (mode==DenseCursor::COUNTS)
         for (int i=0; i<3; ++i) cursor.append(cursor.counts[i]);
     r.close();
-    PG_RETURN_ARRAYTYPE_P(cursor.array());
+    return cursor.array();
+}
+
+extern "C" Datum p2_scan(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_ARRAYTYPE_P(scanWords(PG_GETARG_INT64(0),PG_GETARG_INT32(1),
+                                   PG_GETARG_INT32(2),PG_GETARG_INT32(3)));
 }
 
 extern "C" Datum p1_frame(PG_FUNCTION_ARGS)
@@ -513,13 +519,18 @@ static NeighborCursor* start_neighbors(FunctionCallInfo fcinfo, MemoryContext co
     return cursor;
 }
 
-extern "C" Datum p2_neighbors(PG_FUNCTION_ARGS)
+static Datum nextNeighbor(FunctionCallInfo fcinfo,bool record)
 {
     auto* result=reinterpret_cast<ReturnSetInfo*>(fcinfo->resultinfo);
     if (!result || result->type!=T_ReturnSetInfo || !(result->allowedModes & SFRM_ValuePerCall))
         elog(ERROR,"pgadj: neighbors requires a set-valued context");
     if (!fcinfo->flinfo->fn_extra) {
         FuncCallContext* ctx=init_MultiFuncCall(fcinfo);
+        if (record) {
+            if (!result->expectedDesc || result->expectedDesc->natts!=4)
+                elog(ERROR,"pgadj: invalid neighbor output descriptor");
+            ctx->tuple_desc=BlessTupleDesc(result->expectedDesc);
+        }
         ctx->user_fctx=start_neighbors(fcinfo,ctx->multi_call_memory_ctx);
     }
     FuncCallContext* ctx=per_MultiFuncCall(fcinfo);
@@ -537,8 +548,18 @@ extern "C" Datum p2_neighbors(PG_FUNCTION_ARGS)
     result->isDone=ExprMultipleResult;
     Datum data[4];
     for (int i=0; i<4; ++i) data[i]=Int64GetDatum(row[i]);
+    if (record) {
+        data[2]=Int32GetDatum(int32(row[2]));
+        data[3]=Int32GetDatum(int32(row[3]));
+        bool missing[4]={};
+        auto tuple=heap_form_tuple(ctx->tuple_desc,data,missing);
+        PG_RETURN_DATUM(heap_copy_tuple_as_datum(tuple,ctx->tuple_desc));
+    }
     PG_RETURN_ARRAYTYPE_P(construct_array(data,4,INT8_TYPE,sizeof(int64),true,'d'));
 }
+
+extern "C" Datum p2_neighbors(PG_FUNCTION_ARGS) { return nextNeighbor(fcinfo,false); }
+#include "engine/entries.h"
 
 extern "C" Datum p2_profile(PG_FUNCTION_ARGS)
 {

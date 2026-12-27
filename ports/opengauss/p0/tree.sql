@@ -8,13 +8,11 @@ CREATE FUNCTION pgadj_p0.route_probe(bigint,integer,bigint,integer) RETURNS bigi
 AS '$libdir/pgadj_p0','p2_route' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.subwords(bigint[],integer,integer) RETURNS bigint[]
-AS 'SELECT $1[$2 : $3]' LANGUAGE SQL IMMUTABLE STRICT;
+AS '$libdir/pgadj_p0','p13_slice' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
 -- Sort by direction (OUT, LOOP, IN), physical peer and absolute EID.
 CREATE FUNCTION pgadj_p0.order_key(bigint,bigint,bigint) RETURNS bigint
-AS 'SELECT (CASE WHEN pgadj_p0.peer_ref($2)=$1 THEN 1::bigint
-                 WHEN $3>0 THEN 0::bigint ELSE 2::bigint END << 48)
-           | ($2 & 281474976710655)' LANGUAGE SQL IMMUTABLE STRICT;
+AS '$libdir/pgadj_p0','p13_order' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
 -- Return a parent entry (inclusive high pair and this page's address).
 CREATE FUNCTION pgadj_p0.tree_page(x bigint, typ integer, slot_no integer, tag integer,
