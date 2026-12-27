@@ -80,7 +80,7 @@ inline void lockTuple(WriteTarget &target,ItemPointerData tid)
     Buffer buf=InvalidBuffer;
     TM_FailureData failure={};
     TM_Result res=tableam_tuple_lock(target.rel,&tuple,&buf,target.estate->es_output_cid,
-        LockTupleExclusive,LockWaitBlock,&failure,false,false,false,target.estate->es_snapshot,&tid,false);
+        LockTupleExclusive,LockWaitBlock,&failure,target.estate->es_snapshot==SnapshotSelf,false,false,target.estate->es_snapshot,&tid,false);
     if (BufferIsValid(buf)) ReleaseBuffer(buf);
     if (res!=TM_Ok)
         ereport(ERROR,(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),errmsg("pgadj: binding changed")));

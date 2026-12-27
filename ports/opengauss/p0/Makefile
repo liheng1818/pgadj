@@ -11,7 +11,7 @@ check-env:
 	@grep 'DEF_GS_VERSION' "$(inc)/pg_config.h" | grep -qi 'opengauss.*7\.0\.0 ' || { echo "Requires openGauss 7.0.0 headers"; exit 1; }
 	@test -f "$(oginc)/access/ustore/knl_utuple.h" || { echo "Set OG_SRC to matching openGauss 7.0.0 server sources"; exit 1; }
 	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "Requires the SPQ-enabled 7.0.0 ABI"; exit 1; }
-pgadj_p0.so: Makefile $(wildcard engine/*.h) p0.cpp host.cpp og7.h dense.h cursor.h spi7.h properties.h read.h plan.h write.h gateway.h $(wildcard match*.h) scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
+pgadj_p0.so: Makefile $(wildcard engine/*.h) p0.cpp host.cpp og7.h dense.h cursor.h properties.h read.h plan.h write.h gateway.h $(wildcard match*.h) scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
 install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"

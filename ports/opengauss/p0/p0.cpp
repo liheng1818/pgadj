@@ -9,7 +9,9 @@
 extern "C" { PG_MODULE_MAGIC; }
 #include "og7.h"
 #include "engine/dml.h"
-#include "spi7.h"
+#include "plan.h"
+#include "catalog/pg_type.h"
+#include "lib/stringinfo.h"
 #include "utils/array.h"
 
 extern "C" {
@@ -247,7 +249,7 @@ struct Reader {
 #include "engine/topology.h"
 #include "engine/bindings.h"
 #include "engine/retire.h"
-#include "write.h"
+
 }
 
 extern "C" Datum p13_check_writer(PG_FUNCTION_ARGS)

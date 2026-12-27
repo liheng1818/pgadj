@@ -34,17 +34,9 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     }
     if (p.action==READ_GRAPH)
         elog(ERROR,"pgadj: unsupported read shape outside GraphMatch");
-    if (p.action!=READ_GRAPH) {
-        if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: SPI_connect failed");
-    }
-    if (p.native) {
-        Native exec={p,desc,*out};
-        exec.execute();
-        if (SPI_finish()<0) elog(ERROR,"pgadj: SPI_finish failed");
-        return out;
-    }
-    elog(ERROR,"pgadj: unsupported mutation");
-    return nullptr;
+    Mutation exec={{p,desc,*out}};
+    exec.run(mapping);
+    return out;
 }
 
 namespace { struct CypherResult {

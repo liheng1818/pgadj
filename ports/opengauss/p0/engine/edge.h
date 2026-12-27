@@ -9,23 +9,6 @@ static int64 edgeHandle(ItemPointer t,int route=-1)
     return EDGE_TAG | (int64(route)<<STORE_SHIFT) | tid;
 }
 
-// The caller holds endpoint lifetimes and the directed pair. This row is
-// private until the remaining adjacency edits succeed in the same transaction.
-static int64 insertEdge(int64 src,int64 dst,int type,const GraphPlan *p)
-{
-    InsertRow edge={};
-    edge.open("edge");
-    edge.set("src",INT8OID,Int64GetDatum(src));
-    edge.set("dst",INT8OID,Int64GetDatum(dst));
-    edge.set("rel_type",INT4OID,Int32GetDatum(type));
-    for (int i=0;i<p->nwrites;i++) edge.property(*p,p->writes[i]);
-    edge.insert();
-    auto tid=edge.target.finish(edge.row);
-    int64 handle=edgeHandle(tid);
-    pfree(tid);
-    return handle;
-}
-
 // Never treat a physical position as proof of the endpoints.
 static Datum edgeTypeAt(FunctionCallInfo fcinfo)
 {
