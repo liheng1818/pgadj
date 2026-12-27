@@ -63,3 +63,21 @@ taskset -c 96-191 python3 benchmark.py "${common[@]}" --vendor-name neo4j --data
 - 对需要唯一键的新增和删除，去掉定时参数，按有效键数做单次定量执行。定时回放可能重复创建或删除已经不存在的记录。固定输入摘要一致也无法保证两库执行顺序和完成数量相同。
 - `pgadj.cypher` 返回 record。用 `PGADJ_TYPES` 指明一批查询统一的返回列，如 `bigint,bigint`，无 RETURN 时保留一个 bigint 占位列。返回模式不同的查询分开执行。复合类型按文本读取，跨库验证优先使用标量。两边 preloaded 模式均只尝试一次，执行失败时终止，避免重复提交。
 - 补丁同时修正上游定时模式多线程启动时间和输入循环下标的竞争。完整上游工作负载、其他厂商入口和报告工具仍在原目录。旧版本测试结果只供历史参考。
+
+## Pokec Small 验收
+
+在新建的 P4 EdgeRef 库中安装 properties.sql，使用默认映射 lb。下载上游的
+pokec_small_import.cypher。用原文件导入空 Neo4j 库并建立 User.id 索引。
+在 pgadj 侧执行下面的命令。导入器校验文件摘要，在导入阶段把 User.id
+同时用作 kid。属性 id 只有普通 UBTree 索引，允许不同节点使用重复值。
+
+```bash
+python3 "$ADAPTER/pokec_load.py" pokec_small_import.cypher > pokec.sql
+gsql -v ON_ERROR_STOP=1 -f pokec.sql
+python3 "$ADAPTER/pokec_cases.py" "$MG" > cases.jsonl
+python3 "$ADAPTER/validate_pair.py" "$MG" "$BUILD/tests/mgbench/client"
+```
+
+pokec_cases.py 仅选择上游路径，直接调用 get_queries。每个读模板取四组参数，
+写模板取一组。validate_pair.py 默认只读，追加 --include-writes 会在两库提交写入，
+只适用于可丢弃的独立副本。返回空集不能证明写入成功，还要核对写后的点、边及双向邻接。

@@ -166,6 +166,26 @@ struct Native {
         if (p.limit.set) { q.add(" LIMIT "); q.num(p.limit.literal); }
     }
     void read() {
+        // A single match on an indexed business property can anchor the
+        // adjacency scan just like a kid. Use the original read snapshot.
+        // A non-unique match must keep all sources and parallel edges.
+        if (p.expand && !p.key.set) {
+            for (int i=0;i<p.ntests;i++) {
+                const Binding &test=p.tests[i];
+                if (owners[test.field]!=SRC || test.compare!=2) continue;
+                Statement seek;
+                seek.add("SELECT a.kid FROM pgadj_p0.person a WHERE true");
+                constraints(seek,SRC);
+                seek.add(" LIMIT 2");
+                seek.execute(true);
+                if (seek.count==1) {
+                    p.key.literal=seek.field(1).number;
+                    p.key.set=1;
+                }
+                seek.clear();
+                break;
+            }
+        }
         Statement q;
         projection(q);
         if (!p.expand) q.add(" FROM pgadj_p0.person a WHERE true");
