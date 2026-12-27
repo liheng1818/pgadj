@@ -1,14 +1,18 @@
-# pgadj P3 · openGauss 7.0.0 单跳 Cypher 与原生图存储
+# pgadj P4 · openGauss 7.0.0 单跳 Cypher 与原生图存储
 
 本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
 
-## P4 · EdgeRef v2 实验
+## P4 · EdgeRef、原生属性与多标签
+
+[建表、属性读写、标签、关系类型和索引](P4-properties.md) · [本地 GraphCRUD 对比](results/p4/README.md)
+
+P4 在点表和边表的原生列上读写属性，直接使用 UBTree。支持多个顶点标签、关系类型与有向单跳查询。使用当前版本的安装脚本初始化新库。
 
 默认安装 `install.sql` 仍使用 EID。新方案在独立空库执行 `install_edgeref.sql`，使用 16 字节邻接和稳定分片路由，边表无独立 EID、序列、主键索引或 E1。两种安装共用动态库。旧版 EdgeRef 的编码已变，禁止直接替换动态库后复用旧图，请在空库重建。
 
 [可调搬迁率与并发的 EU 短测](EdgeRef-bench.md) · [当前设计、回归与 EU 对比](P4-4.md) · [P4-0 首版历史结果](P4-0.md)
 
-## P3 应用入口
+## P3 应用入口（默认 EID 安装）
 
 使用空的专用库，`install.sql` 一并创建 pgadj 和 pgadj_p0 两个 schema。P2 的表和函数不可直接混装。已有的 P2 客户端仅用于存储测试和维护，不应与 Cypher 同时作为业务写入口。SQL 入口与 PostgreSQL 版形式一致，当前结果列仅支持 bigint，写入无 RETURN 时声明一个占位 bigint 列，结果为空集。
 

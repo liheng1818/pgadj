@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "digest": "d7d0896c7f1996429bc18c96520f00ae236f096ec7c9bb6bb66885d0bc942ade",
+  "nodes": 4000,
+  "edges": 34418,
+  "adjacency": [
+    "OUT",
+    "IN"
+  ],
+  "windows": 84,
+  "upstream": "d7762c23bccc7445a37620373b706a6672580bf0",
+  "opengauss": "(openGauss-lite 7.0.0 build 2397a86f) compiled at 2026-09-23 07:27:10 commit 1003 last mr 9774 release on x86_64-pc-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+  "neo4j": "Neo4j/5.26.12",
+  "fsync": "on",
+  "sync": "on"
+}

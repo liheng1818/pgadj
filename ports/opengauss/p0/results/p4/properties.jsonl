@@ -1,0 +1,3 @@
+{"index_scans": {"p4_age": 3, "p4_weight": 3}}
+{"arcs": 106, "mixed_dense": true, "parallel": true, "types": 2}
+{"concurrent": true, "labels": true, "old_snapshot": true, "relocated": true, "result": "PASS", "rollback": true, "typed_properties": true, "types": true}

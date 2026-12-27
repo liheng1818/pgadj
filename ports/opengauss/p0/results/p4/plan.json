@@ -1,0 +1,1 @@
+{"connections": 128, "count": 288, "distribution": "uniform", "edges": 32000, "mode": "smoke", "names": ["NR", "ER", "RC", "RL", "NU", "EU", "EM1", "NC", "EC", "EM0", "ED", "ND", "hot", "mix"], "seed": 2026, "threads": [1, 32, 96], "variant": "custom", "vertices": 4000, "warmup": 96}

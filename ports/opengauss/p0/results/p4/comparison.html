@@ -1,0 +1,329 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pgadj × Neo4j | mgbench</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.55 system-ui,"Microsoft Yahei",sans-serif;color:#152d44;background:#f3f6f8;
+margin:0;padding:26px 4vw 48px;font-variant-numeric:tabular-nums}
+main{max-width:1130px;margin:auto}h1{font-size:34px;letter-spacing:-.7px;margin:8px 0 14px}small,p,footer{color:#4a6072}
+small{letter-spacing:2px;font-size:12px;font-weight:650}p{margin:6px 0 16px}
+section{background:white;border:1px solid #d6e1e7;border-radius:12px;margin:16px 0;overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{text-align:right;padding:10px 14px;border-bottom:1px solid #e4ebf0}
+th{font-weight:600;background:#eef3f6}th:first-child,td:first-child{text-align:left}
+tr:hover{background:#f5f9fb}b{font-weight:650}code{color:#6a7c8c;font-size:11px;padding-left:8px}
+.pg{color:#007264}.neo{color:#335ebd}.chart{min-width:110px;width:18%}
+i{display:block;height:7px;border-radius:2px;background:#078577;margin:3px 0}
+i+i{background:#5079ce}label{display:inline-block;padding:4px 13px;border:1px solid #ccd8e2;border-radius:6px;
+cursor:pointer;margin:3px;background:white}
+input{position:absolute;opacity:0}input:focus-visible+label{outline:2px solid #5079ce}
+input:checked+label{background:#17364e;color:white;border-color:#17364e}
+
+footer{font-size:13px}summary{cursor:pointer;font-weight:600}details{margin:18px 0}
+@media print{body{padding:0;background:white}section{overflow:visible}table{font-size:11px}
+th,td{padding:5px}label,input{display:none}tr{break-inside:avoid}}
+#w1:checked~section tbody tr:not(.w1),#w1:checked~details tr[data-run]:not(.w1){display:none}#w32:checked~section tbody tr:not(.w32),#w32:checked~details tr[data-run]:not(.w32){display:none}#w96:checked~section tbody tr:not(.w96),#w96:checked~details tr[data-run]:not(.w96){display:none}</style><main><small>MGBENCH &nbsp; / &nbsp; CYPHER</small>
+<h1>openGauss 7.0.0 + pgadj 与 Neo4j 5.26.12</h1><p>P4 · 本地单轮短测 · nproc 9　·　24,192 次计时请求　·　0 次重试　·　校验通过</p><p>CRUD 图 · uniform · 初始 4,000 节点 / 32,000 边
+                      · 终态 4,000 节点 / 34,418 边 · 双向邻接校验通过</p><input id="all" type="radio" name="concurrency" checked><label for="all">全部</label><input id="w1" type="radio" name="concurrency" ><label for="w1">1 并发</label><input id="w32" type="radio" name="concurrency" ><label for="w32">32 并发</label><input id="w96" type="radio" name="concurrency" ><label for="w96">96 并发</label><section><table><thead><tr><th>场景</th><th>并发</th>
+    <th class="pg">pgadj TPS</th><th class="neo">Neo4j TPS</th><th>行内吞吐对比</th><th>TPS 比值</th>
+    <th class="pg">pgadj P99 / ms</th><th class="neo">Neo4j P99 / ms</th></tr></thead><tbody><tr class=w1><td>节点点查<code>NR</code></td>
+            <td>1</td><td class=pg>875.2</td><td class=neo>138.2</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:15.79%"></i></td>
+            <td><b>6.33×</b></td><td>5.028</td><td>16.355</td></tr><tr class=w32><td>节点点查<code>NR</code></td>
+            <td>32</td><td class=pg>298.6</td><td class=neo>742.9</td>
+            <td class=chart><i style="width:40.20%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.40×</b></td><td>682.822</td><td>96.703</td></tr><tr class=w96><td>节点点查<code>NR</code></td>
+            <td>96</td><td class=pg>507.6</td><td class=neo>391.6</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:77.15%"></i></td>
+            <td><b>1.30×</b></td><td>127.562</td><td>175.446</td></tr><tr class=w1><td>边点查<code>ER</code></td>
+            <td>1</td><td class=pg>844.5</td><td class=neo>232.6</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:27.55%"></i></td>
+            <td><b>3.63×</b></td><td>5.621</td><td>13.088</td></tr><tr class=w32><td>边点查<code>ER</code></td>
+            <td>32</td><td class=pg>1,859.6</td><td class=neo>1,690.8</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:90.92%"></i></td>
+            <td><b>1.10×</b></td><td>72.493</td><td>54.167</td></tr><tr class=w96><td>边点查<code>ER</code></td>
+            <td>96</td><td class=pg>1,076.8</td><td class=neo>1,584.3</td>
+            <td class=chart><i style="width:67.97%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.68×</b></td><td>41.543</td><td>28.007</td></tr><tr class=w1><td>出边计数<code>RC</code></td>
+            <td>1</td><td class=pg>1,399.2</td><td class=neo>469.2</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:33.53%"></i></td>
+            <td><b>2.98×</b></td><td>3.682</td><td>7.208</td></tr><tr class=w32><td>出边计数<code>RC</code></td>
+            <td>32</td><td class=pg>1,870.7</td><td class=neo>929.7</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:49.70%"></i></td>
+            <td><b>2.01×</b></td><td>41.838</td><td>89.992</td></tr><tr class=w96><td>出边计数<code>RC</code></td>
+            <td>96</td><td class=pg>518.7</td><td class=neo>950.0</td>
+            <td class=chart><i style="width:54.60%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.55×</b></td><td>89.222</td><td>55.418</td></tr><tr class=w1><td>邻接 Top 20<code>RL</code></td>
+            <td>1</td><td class=pg>546.7</td><td class=neo>153.4</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:28.05%"></i></td>
+            <td><b>3.56×</b></td><td>5.585</td><td>52.045</td></tr><tr class=w32><td>邻接 Top 20<code>RL</code></td>
+            <td>32</td><td class=pg>1,581.0</td><td class=neo>909.1</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:57.50%"></i></td>
+            <td><b>1.74×</b></td><td>51.904</td><td>142.096</td></tr><tr class=w96><td>邻接 Top 20<code>RL</code></td>
+            <td>96</td><td class=pg>272.3</td><td class=neo>1,342.0</td>
+            <td class=chart><i style="width:20.29%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.20×</b></td><td>369.928</td><td>43.565</td></tr><tr class=w1><td>改节点属性<code>NU</code></td>
+            <td>1</td><td class=pg>106.8</td><td class=neo>61.0</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:57.10%"></i></td>
+            <td><b>1.75×</b></td><td>28.950</td><td>47.443</td></tr><tr class=w32><td>改节点属性<code>NU</code></td>
+            <td>32</td><td class=pg>250.0</td><td class=neo>389.5</td>
+            <td class=chart><i style="width:64.18%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.64×</b></td><td>370.459</td><td>156.698</td></tr><tr class=w96><td>改节点属性<code>NU</code></td>
+            <td>96</td><td class=pg>440.8</td><td class=neo>381.3</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:86.50%"></i></td>
+            <td><b>1.16×</b></td><td>447.659</td><td>381.032</td></tr><tr class=w1><td>改边属性<code>EU</code></td>
+            <td>1</td><td class=pg>67.6</td><td class=neo>126.0</td>
+            <td class=chart><i style="width:53.66%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.54×</b></td><td>93.753</td><td>23.547</td></tr><tr class=w32><td>改边属性<code>EU</code></td>
+            <td>32</td><td class=pg>907.6</td><td class=neo>447.4</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:49.29%"></i></td>
+            <td><b>2.03×</b></td><td>66.474</td><td>181.825</td></tr><tr class=w96><td>改边属性<code>EU</code></td>
+            <td>96</td><td class=pg>237.5</td><td class=neo>742.9</td>
+            <td class=chart><i style="width:31.97%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.32×</b></td><td>356.623</td><td>202.814</td></tr><tr class=w1><td>MERGE 命中<code>EM1</code></td>
+            <td>1</td><td class=pg>122.6</td><td class=neo>207.7</td>
+            <td class=chart><i style="width:59.03%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.59×</b></td><td>19.587</td><td>14.241</td></tr><tr class=w32><td>MERGE 命中<code>EM1</code></td>
+            <td>32</td><td class=pg>241.5</td><td class=neo>860.4</td>
+            <td class=chart><i style="width:28.07%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.28×</b></td><td>399.424</td><td>76.410</td></tr><tr class=w96><td>MERGE 命中<code>EM1</code></td>
+            <td>96</td><td class=pg>649.7</td><td class=neo>1,094.9</td>
+            <td class=chart><i style="width:59.34%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.59×</b></td><td>174.262</td><td>79.235</td></tr><tr class=w1><td>新增节点<code>NC</code></td>
+            <td>1</td><td class=pg>137.3</td><td class=neo>157.4</td>
+            <td class=chart><i style="width:87.25%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.87×</b></td><td>38.155</td><td>19.562</td></tr><tr class=w32><td>新增节点<code>NC</code></td>
+            <td>32</td><td class=pg>490.6</td><td class=neo>840.3</td>
+            <td class=chart><i style="width:58.38%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.58×</b></td><td>181.114</td><td>83.867</td></tr><tr class=w96><td>新增节点<code>NC</code></td>
+            <td>96</td><td class=pg>1,014.3</td><td class=neo>1,360.5</td>
+            <td class=chart><i style="width:74.56%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.75×</b></td><td>72.503</td><td>84.200</td></tr><tr class=w1><td>新增边<code>EC</code></td>
+            <td>1</td><td class=pg>122.2</td><td class=neo>187.9</td>
+            <td class=chart><i style="width:65.02%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.65×</b></td><td>29.927</td><td>28.023</td></tr><tr class=w32><td>新增边<code>EC</code></td>
+            <td>32</td><td class=pg>508.7</td><td class=neo>430.6</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:84.66%"></i></td>
+            <td><b>1.18×</b></td><td>185.629</td><td>176.370</td></tr><tr class=w96><td>新增边<code>EC</code></td>
+            <td>96</td><td class=pg>667.6</td><td class=neo>1,124.4</td>
+            <td class=chart><i style="width:59.37%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.59×</b></td><td>250.541</td><td>74.691</td></tr><tr class=w1><td>MERGE 新建<code>EM0</code></td>
+            <td>1</td><td class=pg>100.0</td><td class=neo>108.1</td>
+            <td class=chart><i style="width:92.53%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.93×</b></td><td>20.589</td><td>24.927</td></tr><tr class=w32><td>MERGE 新建<code>EM0</code></td>
+            <td>32</td><td class=pg>955.8</td><td class=neo>389.2</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:40.72%"></i></td>
+            <td><b>2.46×</b></td><td>71.112</td><td>268.172</td></tr><tr class=w96><td>MERGE 新建<code>EM0</code></td>
+            <td>96</td><td class=pg>346.3</td><td class=neo>723.6</td>
+            <td class=chart><i style="width:47.86%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.48×</b></td><td>373.245</td><td>211.890</td></tr><tr class=w1><td>物理删边<code>ED</code></td>
+            <td>1</td><td class=pg>159.5</td><td class=neo>104.4</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:65.43%"></i></td>
+            <td><b>1.53×</b></td><td>12.156</td><td>23.463</td></tr><tr class=w32><td>物理删边<code>ED</code></td>
+            <td>32</td><td class=pg>723.3</td><td class=neo>1,205.5</td>
+            <td class=chart><i style="width:60.00%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.60×</b></td><td>94.737</td><td>48.031</td></tr><tr class=w96><td>物理删边<code>ED</code></td>
+            <td>96</td><td class=pg>493.3</td><td class=neo>641.6</td>
+            <td class=chart><i style="width:76.89%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.77×</b></td><td>307.953</td><td>191.799</td></tr><tr class=w1><td>删除孤立节点<code>ND</code></td>
+            <td>1</td><td class=pg>292.1</td><td class=neo>262.1</td>
+            <td class=chart><i style="width:100.00%"></i><i style="width:89.73%"></i></td>
+            <td><b>1.11×</b></td><td>7.626</td><td>11.202</td></tr><tr class=w32><td>删除孤立节点<code>ND</code></td>
+            <td>32</td><td class=pg>676.3</td><td class=neo>845.6</td>
+            <td class=chart><i style="width:79.98%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.80×</b></td><td>142.856</td><td>77.996</td></tr><tr class=w96><td>删除孤立节点<code>ND</code></td>
+            <td>96</td><td class=pg>714.3</td><td class=neo>1,013.8</td>
+            <td class=chart><i style="width:70.46%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.70×</b></td><td>256.380</td><td>106.484</td></tr><tr class=w1><td>同源新增边<code>hot</code></td>
+            <td>1</td><td class=pg>96.8</td><td class=neo>103.9</td>
+            <td class=chart><i style="width:93.15%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.93×</b></td><td>25.848</td><td>69.362</td></tr><tr class=w32><td>同源新增边<code>hot</code></td>
+            <td>32</td><td class=pg>204.0</td><td class=neo>403.3</td>
+            <td class=chart><i style="width:50.58%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.51×</b></td><td>478.970</td><td>181.538</td></tr><tr class=w96><td>同源新增边<code>hot</code></td>
+            <td>96</td><td class=pg>97.9</td><td class=neo>450.0</td>
+            <td class=chart><i style="width:21.75%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.22×</b></td><td>1354.561</td><td>188.879</td></tr><tr class=w1><td>混合读写<code>mix</code></td>
+            <td>1</td><td class=pg>180.0</td><td class=neo>292.5</td>
+            <td class=chart><i style="width:61.53%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.62×</b></td><td>18.058</td><td>10.647</td></tr><tr class=w32><td>混合读写<code>mix</code></td>
+            <td>32</td><td class=pg>226.9</td><td class=neo>406.4</td>
+            <td class=chart><i style="width:55.83%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.56×</b></td><td>976.157</td><td>126.748</td></tr><tr class=w96><td>混合读写<code>mix</code></td>
+            <td>96</td><td class=pg>153.8</td><td class=neo>735.9</td>
+            <td class=chart><i style="width:20.90%"></i><i style="width:100.00%"></i></td>
+            <td><b>0.21×</b></td><td>848.133</td><td>108.004</td></tr></tbody></table></section>
+        <p>比值为 pgadj TPS ÷ Neo4j TPS。每行上方绿色代表 pgadj，下方蓝色代表 Neo4j。条长按本行较大的 TPS 归一化。P99 越低越好。</p>
+        <details><summary>逐轮数据与执行顺序</summary><section><table>
+        <tr><th>场景</th><th>并发</th><th>轮次</th><th>数据库</th><th>请求数</th><th>TPS</th>
+        <th>P50 / ms</th><th>P95 / ms</th><th>P99 / ms</th><th>重试</th></tr><tr data-run class=w1><td>节点点查</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>138.2</td>
+          <td>6.361</td><td>13.066</td><td>16.355</td><td>0</td></tr><tr data-run class=w1><td>节点点查</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>875.2</td>
+          <td>0.801</td><td>2.776</td><td>5.028</td><td>0</td></tr><tr data-run class=w32><td>节点点查</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>298.6</td>
+          <td>13.327</td><td>563.522</td><td>682.822</td><td>0</td></tr><tr data-run class=w32><td>节点点查</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>742.9</td>
+          <td>25.496</td><td>80.711</td><td>96.703</td><td>0</td></tr><tr data-run class=w96><td>节点点查</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>391.6</td>
+          <td>35.261</td><td>150.163</td><td>175.446</td><td>0</td></tr><tr data-run class=w96><td>节点点查</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>507.6</td>
+          <td>15.601</td><td>82.994</td><td>127.562</td><td>0</td></tr><tr data-run class=w1><td>边点查</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>844.5</td>
+          <td>0.929</td><td>2.098</td><td>5.621</td><td>0</td></tr><tr data-run class=w1><td>边点查</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>232.6</td>
+          <td>3.705</td><td>7.742</td><td>13.088</td><td>0</td></tr><tr data-run class=w32><td>边点查</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,690.8</td>
+          <td>9.631</td><td>37.655</td><td>54.167</td><td>0</td></tr><tr data-run class=w32><td>边点查</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,859.6</td>
+          <td>5.423</td><td>36.580</td><td>72.493</td><td>0</td></tr><tr data-run class=w96><td>边点查</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,076.8</td>
+          <td>4.791</td><td>26.651</td><td>41.543</td><td>0</td></tr><tr data-run class=w96><td>边点查</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,584.4</td>
+          <td>7.582</td><td>20.364</td><td>28.007</td><td>0</td></tr><tr data-run class=w1><td>出边计数</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>469.2</td>
+          <td>1.782</td><td>4.173</td><td>7.208</td><td>0</td></tr><tr data-run class=w1><td>出边计数</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,399.2</td>
+          <td>0.546</td><td>1.361</td><td>3.682</td><td>0</td></tr><tr data-run class=w32><td>出边计数</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,870.7</td>
+          <td>6.016</td><td>25.294</td><td>41.838</td><td>0</td></tr><tr data-run class=w32><td>出边计数</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>929.7</td>
+          <td>19.770</td><td>63.869</td><td>89.991</td><td>0</td></tr><tr data-run class=w96><td>出边计数</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>950.0</td>
+          <td>9.145</td><td>40.419</td><td>55.418</td><td>0</td></tr><tr data-run class=w96><td>出边计数</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>518.7</td>
+          <td>7.509</td><td>57.132</td><td>89.223</td><td>0</td></tr><tr data-run class=w1><td>邻接 Top 20</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>546.7</td>
+          <td>1.464</td><td>3.156</td><td>5.585</td><td>0</td></tr><tr data-run class=w1><td>邻接 Top 20</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>153.4</td>
+          <td>3.364</td><td>13.589</td><td>52.045</td><td>0</td></tr><tr data-run class=w32><td>邻接 Top 20</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>909.1</td>
+          <td>14.496</td><td>103.704</td><td>142.096</td><td>0</td></tr><tr data-run class=w32><td>邻接 Top 20</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,581.0</td>
+          <td>7.118</td><td>33.057</td><td>51.904</td><td>0</td></tr><tr data-run class=w96><td>邻接 Top 20</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>272.3</td>
+          <td>8.613</td><td>74.227</td><td>369.927</td><td>0</td></tr><tr data-run class=w96><td>邻接 Top 20</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,342.0</td>
+          <td>7.825</td><td>22.737</td><td>43.565</td><td>0</td></tr><tr data-run class=w1><td>改节点属性</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>61.0</td>
+          <td>11.426</td><td>26.788</td><td>47.442</td><td>0</td></tr><tr data-run class=w1><td>改节点属性</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>106.8</td>
+          <td>6.152</td><td>17.501</td><td>28.950</td><td>0</td></tr><tr data-run class=w32><td>改节点属性</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>250.0</td>
+          <td>62.623</td><td>325.847</td><td>370.459</td><td>0</td></tr><tr data-run class=w32><td>改节点属性</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>389.5</td>
+          <td>67.253</td><td>136.543</td><td>156.698</td><td>0</td></tr><tr data-run class=w96><td>改节点属性</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>381.3</td>
+          <td>76.144</td><td>333.696</td><td>381.032</td><td>0</td></tr><tr data-run class=w96><td>改节点属性</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>440.8</td>
+          <td>60.299</td><td>377.684</td><td>447.660</td><td>0</td></tr><tr data-run class=w1><td>改边属性</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>67.6</td>
+          <td>7.746</td><td>21.579</td><td>93.753</td><td>0</td></tr><tr data-run class=w1><td>改边属性</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>126.0</td>
+          <td>3.756</td><td>12.226</td><td>23.547</td><td>0</td></tr><tr data-run class=w32><td>改边属性</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>447.4</td>
+          <td>60.460</td><td>124.372</td><td>181.825</td><td>0</td></tr><tr data-run class=w32><td>改边属性</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>907.6</td>
+          <td>23.196</td><td>50.322</td><td>66.474</td><td>0</td></tr><tr data-run class=w96><td>改边属性</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>237.5</td>
+          <td>98.198</td><td>276.823</td><td>356.623</td><td>0</td></tr><tr data-run class=w96><td>改边属性</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>742.9</td>
+          <td>40.138</td><td>157.029</td><td>202.814</td><td>0</td></tr><tr data-run class=w1><td>MERGE 命中</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>207.7</td>
+          <td>3.878</td><td>10.555</td><td>14.241</td><td>0</td></tr><tr data-run class=w1><td>MERGE 命中</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>122.6</td>
+          <td>4.327</td><td>11.436</td><td>19.587</td><td>0</td></tr><tr data-run class=w32><td>MERGE 命中</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>241.5</td>
+          <td>42.657</td><td>332.846</td><td>399.424</td><td>0</td></tr><tr data-run class=w32><td>MERGE 命中</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>860.4</td>
+          <td>27.808</td><td>56.339</td><td>76.410</td><td>0</td></tr><tr data-run class=w96><td>MERGE 命中</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,094.9</td>
+          <td>31.212</td><td>67.602</td><td>79.235</td><td>0</td></tr><tr data-run class=w96><td>MERGE 命中</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>649.7</td>
+          <td>37.377</td><td>141.867</td><td>174.262</td><td>0</td></tr><tr data-run class=w1><td>新增节点</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>137.3</td>
+          <td>4.269</td><td>10.544</td><td>38.155</td><td>0</td></tr><tr data-run class=w1><td>新增节点</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>157.4</td>
+          <td>5.569</td><td>10.912</td><td>19.562</td><td>0</td></tr><tr data-run class=w32><td>新增节点</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>840.3</td>
+          <td>28.275</td><td>64.742</td><td>83.867</td><td>0</td></tr><tr data-run class=w32><td>新增节点</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>490.6</td>
+          <td>41.517</td><td>127.161</td><td>181.114</td><td>0</td></tr><tr data-run class=w96><td>新增节点</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>1,014.3</td>
+          <td>15.681</td><td>45.723</td><td>72.503</td><td>0</td></tr><tr data-run class=w96><td>新增节点</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,360.5</td>
+          <td>15.864</td><td>73.976</td><td>84.200</td><td>0</td></tr><tr data-run class=w1><td>新增边</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>187.9</td>
+          <td>2.452</td><td>5.443</td><td>28.023</td><td>0</td></tr><tr data-run class=w1><td>新增边</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>122.2</td>
+          <td>4.978</td><td>9.350</td><td>29.926</td><td>0</td></tr><tr data-run class=w32><td>新增边</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>508.7</td>
+          <td>37.364</td><td>101.167</td><td>185.629</td><td>0</td></tr><tr data-run class=w32><td>新增边</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>430.6</td>
+          <td>57.203</td><td>152.046</td><td>176.370</td><td>0</td></tr><tr data-run class=w96><td>新增边</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,124.4</td>
+          <td>28.093</td><td>57.982</td><td>74.691</td><td>0</td></tr><tr data-run class=w96><td>新增边</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>667.6</td>
+          <td>66.057</td><td>207.992</td><td>250.541</td><td>0</td></tr><tr data-run class=w1><td>MERGE 新建</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>100.0</td>
+          <td>6.769</td><td>12.827</td><td>20.589</td><td>0</td></tr><tr data-run class=w1><td>MERGE 新建</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>108.1</td>
+          <td>5.851</td><td>14.926</td><td>24.927</td><td>0</td></tr><tr data-run class=w32><td>MERGE 新建</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>389.2</td>
+          <td>39.157</td><td>211.311</td><td>268.172</td><td>0</td></tr><tr data-run class=w32><td>MERGE 新建</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>955.8</td>
+          <td>24.154</td><td>54.680</td><td>71.112</td><td>0</td></tr><tr data-run class=w96><td>MERGE 新建</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>346.3</td>
+          <td>78.313</td><td>322.313</td><td>373.245</td><td>0</td></tr><tr data-run class=w96><td>MERGE 新建</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>723.6</td>
+          <td>46.296</td><td>196.345</td><td>211.890</td><td>0</td></tr><tr data-run class=w1><td>物理删边</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>104.4</td>
+          <td>6.211</td><td>14.545</td><td>23.464</td><td>0</td></tr><tr data-run class=w1><td>物理删边</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>159.5</td>
+          <td>5.858</td><td>10.247</td><td>12.156</td><td>0</td></tr><tr data-run class=w32><td>物理删边</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>723.3</td>
+          <td>31.951</td><td>74.644</td><td>94.737</td><td>0</td></tr><tr data-run class=w32><td>物理删边</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,205.5</td>
+          <td>21.102</td><td>37.647</td><td>48.031</td><td>0</td></tr><tr data-run class=w96><td>物理删边</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>641.6</td>
+          <td>61.751</td><td>172.581</td><td>191.799</td><td>0</td></tr><tr data-run class=w96><td>物理删边</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>493.3</td>
+          <td>61.160</td><td>201.796</td><td>307.953</td><td>0</td></tr><tr data-run class=w1><td>删除孤立节点</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>292.0</td>
+          <td>3.178</td><td>4.961</td><td>7.626</td><td>0</td></tr><tr data-run class=w1><td>删除孤立节点</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>262.1</td>
+          <td>3.234</td><td>6.689</td><td>11.202</td><td>0</td></tr><tr data-run class=w32><td>删除孤立节点</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>845.6</td>
+          <td>29.972</td><td>67.016</td><td>77.995</td><td>0</td></tr><tr data-run class=w32><td>删除孤立节点</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>676.3</td>
+          <td>29.197</td><td>104.619</td><td>142.855</td><td>0</td></tr><tr data-run class=w96><td>删除孤立节点</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>714.3</td>
+          <td>57.770</td><td>214.629</td><td>256.381</td><td>0</td></tr><tr data-run class=w96><td>删除孤立节点</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>1,013.8</td>
+          <td>46.147</td><td>92.840</td><td>106.484</td><td>0</td></tr><tr data-run class=w1><td>同源新增边</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>103.9</td>
+          <td>4.261</td><td>16.657</td><td>69.363</td><td>0</td></tr><tr data-run class=w1><td>同源新增边</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>96.8</td>
+          <td>6.442</td><td>13.327</td><td>25.848</td><td>0</td></tr><tr data-run class=w32><td>同源新增边</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>204.0</td>
+          <td>101.183</td><td>285.035</td><td>478.970</td><td>0</td></tr><tr data-run class=w32><td>同源新增边</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>403.3</td>
+          <td>45.183</td><td>142.744</td><td>181.538</td><td>0</td></tr><tr data-run class=w96><td>同源新增边</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>450.0</td>
+          <td>92.824</td><td>169.740</td><td>188.879</td><td>0</td></tr><tr data-run class=w96><td>同源新增边</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>97.9</td>
+          <td>764.445</td><td>1340.615</td><td>1354.561</td><td>0</td></tr><tr data-run class=w1><td>混合读写</td><td>1</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>180.0</td>
+          <td>1.230</td><td>6.822</td><td>18.058</td><td>0</td></tr><tr data-run class=w1><td>混合读写</td><td>1</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>292.5</td>
+          <td>2.825</td><td>7.410</td><td>10.647</td><td>0</td></tr><tr data-run class=w32><td>混合读写</td><td>32</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>406.4</td>
+          <td>22.158</td><td>77.527</td><td>126.748</td><td>0</td></tr><tr data-run class=w32><td>混合读写</td><td>32</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>226.9</td>
+          <td>45.255</td><td>572.897</td><td>976.157</td><td>0</td></tr><tr data-run class=w96><td>混合读写</td><td>96</td><td>1</td>
+          <td>pgadj</td><td>288</td><td>153.8</td>
+          <td>41.661</td><td>775.676</td><td>848.133</td><td>0</td></tr><tr data-run class=w96><td>混合读写</td><td>96</td><td>1</td>
+          <td>neo4j</td><td>288</td><td>735.9</td>
+          <td>20.812</td><td>86.585</td><td>108.004</td><td>0</td></tr></table></section></details><footer>
+        使用 mgbench 的 Python 客户端。每个请求为一次自动提交，TPS 取成功请求总数除以总计时秒数。分位数取各轮分位数的算术平均。<br>
+        计时含驱动、传输、结果消费、断言和重试。Demo 使用上游查询，其余为 pgadj 自定义负载。短时本机对比仅适用于当前环境和数据分布。
+        </footer></main></html>
