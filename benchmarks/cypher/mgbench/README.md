@@ -66,7 +66,7 @@ taskset -c 96-191 python3 benchmark.py "${common[@]}" --vendor-name neo4j --data
 
 ## Pokec Small 原生 68 项验收
 
-在空库执行 install_edgeref.sql（已包含 properties.sql），使用默认映射 lb。下载上游的
+在空库执行 install.sql，使用默认映射 lb。导入脚本按每 200 个独立命令提交一个事务，写入经过原生 Cypher 入口。下载上游的
 [pokec_small_import.cypher](https://s3.eu-west-1.amazonaws.com/deps.memgraph.io/dataset/pokec/benchmark/pokec_small_import.cypher)。用原文件导入空 Neo4j 库并建立 User.id 索引。
 在 pgadj 侧执行下面的命令。导入器校验文件摘要，在导入阶段把 User.id
 同时用作 kid。属性 id 只有普通 UBTree 索引，允许不同节点使用重复值。

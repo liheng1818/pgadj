@@ -15,7 +15,7 @@ CREATE INDEX person_age ON pgadj_p0.person USING ubtree(age);
 CREATE INDEX edge_weight ON pgadj_p0.edge USING ubtree(weight);
 ```
 
-示例使用已有的 name 列。大写属性名在 SQL DDL 中要用双引号保留大小写。Cypher 不会自动扩表。热路径仍可通过 X1 和邻接直接读取业务键或度数。[P1-3](P1-3.md) 直接从关系描述符和类型目录绑定属性。读取按条件选择 UBTree 或 Ustore 扫描。更新与删除仍有历史 SPI 路径。写入和删除一律走 Cypher，禁止在已有图上直接修改基础表行或重写表。
+示例使用已有的 name 列。大写属性名在 SQL DDL 中要用双引号保留大小写。Cypher 不会自动扩表。热路径仍可通过 X1 和邻接直接读取业务键或度数。[P1-3](P1-3.md) 直接从关系描述符和类型目录绑定属性。读取按条件选择 UBTree 或 Ustore 扫描。更新与删除使用原生执行器接口。写入和删除一律走 Cypher，禁止在已有图上直接修改基础表行或重写表。
 
 ```sql
 SELECT * FROM pgadj.cypher('lb',
@@ -49,8 +49,8 @@ SELECT * FROM pgadj.cypher('lb',
 - 基础标签 V 对图中所有顶点成立，不能移除。附加标签在点表的 labels 数组中维护。多标签模式要求全部匹配。命名点的一个模式或一次标签操作最多 16 个标签。单条标签 SET 或 REMOVE 可改变多个标签，和属性修改分语句执行。labels(n) 返回 text[]，type(r) 返回 text。
 - 每条边只有一种类型。查询可省略类型或用竖线列出最多 16 种，写入只接受一种。指定源点 kid 的遍历从 X1 进入，只有读取或过滤边属性才需要通过 EdgeRef 回边表。没有源点 kid 时，允许从属性索引进入。沿用 [EdgeRef](P4-4.md) 的生命周期锁、端点对锁、分片保护和搬迁修复。
 - 支持原生标量和参数，已测 bigint、integer、boolean、numeric、text、varchar、date、jsonb 和一维 integer[]。数组通过 JSON 参数传入。返回记录的列类型必须和原生列匹配，最多 12 列。REMOVE 属性写入 SQL NULL，非空约束由数据库检查。
-- 仍是单跳 Cypher 子集。支持属性图模式、AND 比较、IS NULL、IS NOT NULL、排序、LIMIT、CREATE、SET、MERGE 关系、DELETE 和 DETACH DELETE。新建点可以省略 kid。更新和删除点、写边的每个端点需要 kid 或匹配单个点的属性条件。多匹配端点报错，平行边按条件逐条处理。MATCH 未命中时不会隐式创建端点。事务写入要求 READ COMMITTED。
-- 新增类型只在第一次分配时串行化，类型号从预置的 R（7）向上递增，不回收。物理列 x1ref、src、dst、rel_type、labels 和 eid 保留，禁止作为属性读写。没有通用的 Cypher DDL 或多跳执行器。
+- 以下说明单跳写入和基本查询。支持属性图模式、AND 比较、IS NULL、IS NOT NULL、排序、LIMIT、CREATE、SET、MERGE 关系、DELETE 和 DETACH DELETE。新建点可以省略 kid。更新和删除点、写边的每个端点需要 kid 或匹配单个点的属性条件。多匹配端点报错，平行边按条件逐条处理。MATCH 未命中时不会隐式创建端点。事务写入要求 READ COMMITTED。
+- 新增类型只在第一次分配时串行化，默认类型 R 保留编号 7，其他类型从 8 向上递增，不回收。物理列 x1ref、src、dst、rel_type 和 labels 保留，禁止作为属性读写。属性 DDL 由客户端执行。多跳读取见 [P1-1](P1-1.md)。
 
 ## Pokec 模式的扩展
 

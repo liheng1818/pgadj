@@ -1,6 +1,6 @@
 # openGauss 图存储约定
 
-遵循[设计原则 V1.1](design-principles.md)。当前存储基线为 P4 EdgeRef，入口为 [install_edgeref.sql](../../ports/opengauss/p0/install_edgeref.sql)。旧 EID 安装路径仅用于历史兼容。
+遵循[设计原则 V1.1](design-principles.md)。当前存储基线为 X1Ref 和 EdgeRef v2，入口为 [install.sql](../../ports/opengauss/p0/install.sql)。旧 EID 路径已删除，旧库必须在空库重新导入业务数据。
 
 | 对象 | 持有内容与约束 |
 | --- | --- |
