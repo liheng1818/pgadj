@@ -225,9 +225,7 @@ struct Native {
         Dml sql;
         for (int i=0;i<64;i++,seed+=UINT64_C(0x9e3779b97f4a7c15)) {
             Scalar k=val(-1-int64(seed & INT64_MAX));
-            sql.exec("SELECT pg_try_advisory_xact_lock($1)::int8",{k});
-            bool locked=sql.field(1).number!=0;
-            sql.clear();
+            bool locked=DatumGetBool(DirectFunctionCall1(pg_try_advisory_xact_lock_int8,Int64GetDatum(k.number)));
             if (!locked) continue;
             sql.exec("SELECT kid FROM pgadj_p0.person WHERE kid=$1",{k});
             bool exists=sql.count!=0;
@@ -242,7 +240,7 @@ struct Native {
         Scalar key;
         if (target.set) {
             key=val(target.literal);
-            sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+            lockKey(key.number,false);
         } else {
             key=allocate_key();
             target.literal=key.number;
@@ -272,8 +270,7 @@ struct Native {
     void vertex() {
         Scalar key=val(p.key.literal);
         Dml sql;
-        sql.perform(p.action==CHANGE_NODE ? "SELECT pg_advisory_xact_lock_shared($1)" :
-                    "SELECT pg_advisory_xact_lock($1)",{key});
+        lockKey(key.number,p.action==CHANGE_NODE);
         Statement q;
         if (p.action==CHANGE_NODE) {
             q.add("UPDATE pgadj_p0.person a SET ");
@@ -408,8 +405,7 @@ struct Native {
     }
     void execute() {
         metadata();
-        Dml sql;
-        sql.perform("SELECT pgadj_p0.check_writer()");
+        checkGraphWriter();
         if (p.action==NEW_NODE) {
             Input requested=p.key;
             for (int i=0;i<p.repeat;i++) {

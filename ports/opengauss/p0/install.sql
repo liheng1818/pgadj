@@ -303,14 +303,7 @@ END;
 $update$ LANGUAGE plpgsql VOLATILE STRICT;
 
 CREATE FUNCTION pgadj_p0.check_writer()
-RETURNS void AS $writer_mode$
-BEGIN
-    IF current_setting('transaction_isolation') <> 'read committed' THEN
-        RAISE EXCEPTION 'cannot serialize graph mutation under a fixed snapshot, use READ COMMITTED'
-            USING ERRCODE='40001';
-    END IF;
-END;
-$writer_mode$ LANGUAGE plpgsql VOLATILE;
+RETURNS void AS '$libdir/pgadj_p0','p13_check_writer' LANGUAGE C VOLATILE NOT FENCED;
 
 -- A mutable vertex reference has no lifetime outside the graph's versioned rows and their reading snapshot.
 -- The lifecycle API takes business keys. The bigint advisory-lock namespace
@@ -333,16 +326,7 @@ $create$ LANGUAGE plpgsql VOLATILE STRICT;
 -- Two-int keys retain the store bits. X1 owners and Dense shards cannot
 -- collide with each other or the bigint business-key lifetime locks.
 CREATE FUNCTION pgadj_p0.lock_ref(r bigint, share_mode boolean)
-RETURNS void AS $lock$
-BEGIN
-    IF (r >> 48) NOT IN (1,3) THEN RAISE EXCEPTION 'invalid lock target'; END IF;
-    IF share_mode THEN
-        PERFORM pg_advisory_xact_lock_shared((r >> 24)::integer,(r & 16777215)::integer);
-    ELSE
-        PERFORM pg_advisory_xact_lock((r >> 24)::integer,(r & 16777215)::integer);
-    END IF;
-END;
-$lock$ LANGUAGE plpgsql VOLATILE STRICT;
+RETURNS void AS '$libdir/pgadj_p0','p13_lock_ref' LANGUAGE C VOLATILE STRICT NOT FENCED;
 
 -- Edit one private copy. A shard's header counts and pairs are always
 -- published together. Self loops use one positive EID and one loop count.

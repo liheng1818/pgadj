@@ -36,7 +36,7 @@ static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
     Dml sql;
     Scalar key=fields[SOURCE_KEY], ts={p.value.literal,!p.value.set};
     if (p.action==NEW_NODE) {
-        sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+        lockKey(key.number,false);
         sql.exec("INSERT INTO pgadj_p0.x1(flags,reserved_word,kid) VALUES(0,1,$1) "
                  "RETURNING pgadj_p0.ref(1,ctid)",{key});
         Scalar x=sql.field(1);
@@ -47,13 +47,13 @@ static void write_vertex(const GraphPlan &p,Scalar *fields,Result &out)
         sql.changed();
         fields[SOURCE_TS]=ts;
     } else if (p.action==CHANGE_NODE) {
-        sql.perform("SELECT pg_advisory_xact_lock_shared($1)",{key});
+        lockKey(key.number,true);
         sql.exec("UPDATE pgadj_p0.person SET ts=$2 WHERE kid=$1",{key,ts});
         if (!sql.count) { sql.clear(); return; }
         sql.changed();
         fields[SOURCE_TS]=ts;
     } else {
-        sql.perform("SELECT pg_advisory_xact_lock($1)",{key});
+        lockKey(key.number,false);
         Entity old;
         if (!old.lookup(key.number,false)) return;
         fields[SOURCE_TS]=old.ts;
@@ -117,18 +117,12 @@ static double edge_clock_us()
 
 static void lock_pair(Scalar src,Scalar dst,bool creating)
 {
-    Dml sql;
-    sql.perform("SELECT pg_advisory_xact_lock_shared(least($1,$2))",{src,dst});
-    if (src.number!=dst.number)
-        sql.perform("SELECT pg_advisory_xact_lock_shared(greatest($1,$2))",{src,dst});
+    lockKey(Min(src.number,dst.number),true);
+    if (src.number!=dst.number) lockKey(Max(src.number,dst.number),true);
     // Serialize the absent-edge check for MERGE, before resolving the
     // current snapshot. Negative first keys are disjoint from P2's positive
     // store references. Colliding pairs can wait but never share results.
-    Scalar first=val(-1-int64(uint64(src.number)&0x3fffffff));
-    Scalar second=val(int64(uint64(dst.number)&0x7fffffff));
-    sql.perform(creating ?
-        "SELECT pg_advisory_xact_lock_shared($1::integer,$2::integer)" :
-        "SELECT pg_advisory_xact_lock($1::integer,$2::integer)",{first,second});
+    lockParts(-1-int32(uint64(src.number)&0x3fffffff),int32(uint64(dst.number)&0x7fffffff),creating);
 }
 
 static void lock_parallel(Scalar s,Scalar d,int type,const Query &matches)
@@ -258,8 +252,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
 }
 static void execute_write(const GraphPlan &p,int type,Result &out)
 {
-    Dml sql;
-    sql.perform("SELECT pgadj_p0.check_writer()");
+    checkGraphWriter();
     Scalar fields[DEGREE+1]={};
     fields[SOURCE_KEY]=val(p.key.literal);
     fields[PEER_KEY]=val(p.peer.literal);

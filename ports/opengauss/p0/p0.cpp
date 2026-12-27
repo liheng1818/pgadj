@@ -11,6 +11,8 @@ extern "C" { PG_MODULE_MAGIC; }
 #include "utils/array.h"
 
 extern "C" {
+PG_FUNCTION_INFO_V1(p13_check_writer);
+PG_FUNCTION_INFO_V1(p13_lock_ref);
 PG_FUNCTION_INFO_V1(p0_ref);
 PG_FUNCTION_INFO_V1(p1_pack_peer);
 PG_FUNCTION_INFO_V1(p1_peer);
@@ -232,12 +234,25 @@ struct Reader {
 #include "engine/parameters.h"
 #include "engine/access.h"
 #include "read.h"
+#include "engine/locks.h"
 #include "write.h"
 }
 
 extern "C" Datum p2_bucket(PG_FUNCTION_ARGS)
 {
     PG_RETURN_INT32(bucket(PG_GETARG_INT64(0)));
+}
+
+extern "C" Datum p13_check_writer(PG_FUNCTION_ARGS)
+{
+    checkGraphWriter();
+    PG_RETURN_VOID();
+}
+
+extern "C" Datum p13_lock_ref(PG_FUNCTION_ARGS)
+{
+    lockOwner(PG_GETARG_INT64(0),PG_GETARG_BOOL(1));
+    PG_RETURN_VOID();
 }
 
 extern "C" Datum p2_record(PG_FUNCTION_ARGS)
