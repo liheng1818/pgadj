@@ -28,7 +28,7 @@ grammar.o: $(pgsrc)/generated/cypher_gram.c
 keywords.o: $(pgsrc)/cypher_keywords.c
 parser.o: $(pgsrc)/cypher_parser.c
 runtime.o: runtime.c
-bind.o: bind.c plan.h labels.h
+bind.o: bind.c plan.h labels.h match.h match_bind.inc $(pgsrc)/hop_bounds.h
 $(grammar): $(wildcard $(pgsrc)/include/*/*.h $(pgsrc)/generated/parser/*.h) $(pgsrc)/names.inc
 	@grep -q '^#define PG_VERSION_NUM 18' "$(PG18_INCLUDEDIR)/pg_config.h" || { echo "Set PG18_INCLUDEDIR to PostgreSQL 18 server headers"; exit 1; }
 	$(CC) $(pgflags) -std=gnu11 -DYYREALLOC=repalloc -O2 -fPIC -fvisibility=hidden -c $(filter %.c,$^) -o $@

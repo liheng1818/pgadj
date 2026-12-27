@@ -462,3 +462,5 @@ void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     need((p->action!=DROP_NODE && p->action!=DROP_EDGE) || s.with || !p->ncols,
          "project deleted properties with WITH before DELETE");
 }
+
+#include "match_bind.inc"

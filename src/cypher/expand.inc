@@ -138,14 +138,9 @@ unique_var(List **names_,char *name)
     *names_=lappend(*names_,k);
 }
 
-/* No syntactic dependency on hop count or benchmark labels. */
-static int
-bound_int(Node *n)
-{
-    require(n && IsA(n,A_Const) && !((A_Const *)n)->isnull &&
-            IsA(&((A_Const *)n)->val,Integer),"pgadj: expected bounded integer hop count");
-    return intVal(&((A_Const *)n)->val);
-}
+#define PGADJ_CHECK_BOUND require
+#include "hop_bounds.h"
+#undef PGADJ_CHECK_BOUND
 
 static ParseNamespaceItem *
 graph_rte(ParseState *ps,Var *seed,ExpandSpec *spec)
