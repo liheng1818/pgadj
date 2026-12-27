@@ -3,12 +3,14 @@
 #ifdef PGADJ_PROFILE_EDGE_UPDATE
 #include <time.h>
 #endif
+#include "postgres.h"
+#include "fmgr.h"
+extern "C" { PG_MODULE_MAGIC; }
 #include "og7.h"
 #include "spi7.h"
 #include "utils/array.h"
 
 extern "C" {
-PG_MODULE_MAGIC;
 PG_FUNCTION_INFO_V1(p0_ref);
 PG_FUNCTION_INFO_V1(p1_pack_peer);
 PG_FUNCTION_INFO_V1(p1_peer);
@@ -148,7 +150,7 @@ struct Reader {
     void close()
     {
         for (int i = 1; i <= Dense; i++)
-            if (rel[i]) table_close(rel[i], READ_LOCK);
+            if (rel[i]) relation_close(rel[i], READ_LOCK);
     }
     int load(int64 ref, int expected, int64* words)
     {
@@ -159,9 +161,9 @@ struct Reader {
         if (!rel[k]) {
             Oid oid = get_relname_relid(names[k], get_namespace_oid("pgadj_p0", false));
             if (!OidIsValid(oid)) elog(ERROR, "pgadj_p0: missing store");
-            rel[k] = table_open(oid, READ_LOCK);
+            rel[k] = relation_open(oid, READ_LOCK);
             if (!RelationIsUStoreFormatByOid(oid)) elog(ERROR, "pgadj_p0: expected Ustore");
-            blocks[k] = RelationGetNumberOfBlocksInFork(rel[k], 0, false);
+            blocks[k] = RelationGetNumberOfBlocks(rel[k]);
         }
         if (ItemPointerGetBlockNumber(&tid) >= blocks[k])
             elog(ERROR, "pgadj_p0: block outside store");

@@ -1,6 +1,5 @@
 // The private grammar operates entirely in the caller's memory context.
 #include "og7.h"
-extern int GetDatabaseEncoding();
 extern "C" {
 void *og_alloc(size_t n) { return palloc(n); }
 void *og_resize(void *ptr,size_t n) { return repalloc(ptr,n); }

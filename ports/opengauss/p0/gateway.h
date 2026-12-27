@@ -1,9 +1,12 @@
+#include "match_api.h"
+#include <new>
 // The application-facing entry point. Only bound plans reach the executor.
 extern "C" {
 PG_FUNCTION_INFO_V1(p3_cypher);
 PG_FUNCTION_INFO_V1(p4_cypher);
 }
 
+namespace {
 static void resolve_parameters(GraphPlan &p,Datum json)
 {
     Oid type=3802; // jsonb
@@ -129,5 +132,6 @@ static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
     PG_RETURN_DATUM(heap_copy_tuple_as_datum(tuple,ctx->tuple_desc));
 }
 
+}
 extern "C" Datum p3_cypher(PG_FUNCTION_ARGS) { return cypher_entry(fcinfo,false); }
 extern "C" Datum p4_cypher(PG_FUNCTION_ARGS) { return cypher_entry(fcinfo,true); }

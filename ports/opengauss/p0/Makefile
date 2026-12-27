@@ -9,8 +9,10 @@ all: pgadj_p0.so
 check-env:
 	@test -n "$(GAUSSHOME)" && test -f "$(inc)/postgres.h" || { echo "Set GAUSSHOME to the openGauss 7.0.0 installation"; exit 1; }
 	@grep 'DEF_GS_VERSION' "$(inc)/pg_config.h" | grep -qi 'opengauss.*7\.0\.0 ' || { echo "Requires openGauss 7.0.0 headers"; exit 1; }
-pgadj_p0.so: p0.cpp host.cpp og7.h dense.h cursor.h spi7.h properties.h read.h plan.h write.h gateway.h $(wildcard match*.h) scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
+	@test -f "$(oginc)/access/ustore/knl_utuple.h" || { echo "Set OG_SRC to matching openGauss 7.0.0 server sources"; exit 1; }
+	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "Requires the SPQ-enabled 7.0.0 ABI"; exit 1; }
+pgadj_p0.so: Makefile $(wildcard engine/*.h) p0.cpp host.cpp og7.h dense.h cursor.h spi7.h properties.h read.h plan.h write.h gateway.h $(wildcard match*.h) scanner.o grammar.o keywords.o parser.o runtime.o bind.o | check-env
+	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ p0.cpp host.cpp $(grammar)
 install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
@@ -45,7 +47,7 @@ graph_plan.o: graph_plan.cpp graph_reader.h match_plan.inc match_api.h match.h p
 	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "plan requires the SPQ-enabled 7.0.0 server ABI"; exit 1; }
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -c -o $@ $<
 pgadj_p0_plan.so: pgadj_p0.so graph_plan.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DPGADJ_GRAPH_PLAN -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
+	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -Wno-write-strings -DPGADJ_GRAPH_PLAN -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
 install-plan: pgadj_p0_plan.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
@@ -60,8 +62,6 @@ check-architecture:
 .PHONY: probe install-probe
 probe: pgadj_p12.so
 pgadj_p12.so: $(wildcard native/*.cpp native/*.h native/*.inc) Makefile | check-env
-	@test -f "$(oginc)/access/ustore/knl_utuple.h" || { echo "Set OG_SRC to matching 7.0.0 sources"; exit 1; }
-	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "Requires 7.0.0 SPQ ABI"; exit 1; }
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ native/probe.cpp
 	@! nm -DC --undefined-only $@ | grep -E 'SPI_|raw_parser'
 install-probe: probe

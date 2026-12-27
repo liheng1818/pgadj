@@ -1,14 +1,5 @@
 // Execution-only state. No physical address or resolved parameter is cached
-// in a prepared plan. This file is compiled with the small Lite reader ABI.
-#include "match_api.h"
-#include <new>
-
-extern THR_LOCAL volatile bool InterruptPending;
-extern void ProcessInterrupts();
-extern Datum jsonb_out(PG_FUNCTION_ARGS);
-extern Datum jsonb_in(PG_FUNCTION_ARGS);
-extern Oid get_array_type(Oid);
-extern void get_typlenbyvalalign(Oid,int16*,bool*,char*);
+// in a prepared plan. Only the current execution owns the bound state.
 
 namespace {
 struct SlotData {

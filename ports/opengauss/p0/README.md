@@ -39,7 +39,7 @@ SELECT * FROM pgadj.cypher('lb',
 - 单库一张可变图。初始映射为 lb、顶点 V、关系 R（类型号 7）。pgadj_p0.graph_mapping 由管理员在空图配置，已有数据时请勿更改。kid 和 eid 为唯一键，ts 为可空 bigint。X1 的第三个字存放只读业务键副本，可由相邻顶点的 X1Ref 直接取得 kid。没有独立 VID 或反向查找索引。关系属性按 eid 分批查边表。自动 eid 由序列发放，回滚可留空洞。
 - 复用 src/cypher 的词法器、GLR 语法器和 AST。P3 的绑定器与执行器针对单跳属性图。支持按 kid 匹配顶点、左右有向单跳、端点过滤、一个整数属性比较、投影、count(r)、别名排序和 LIMIT。无条件出入度使用分片计数，带属性或目标过滤时遍历计数。带排序的 LIMIT 在检查候选项时维护有界堆，不依赖物理顺序。
 - 支持单点 CREATE、双端已绑定的关系 CREATE/MERGE、SET ts、WITH 保存旧值后 DELETE、DETACH DELETE。MERGE 按有向端点对加锁后重新匹配，已有平行边会全部匹配。事务隔离与 P2 的重试约定相同。当前不支持任意属性类型、实体结果、可变长度路径、完整 WITH、全图扫描、多图、完整 openCypher 或 Bolt。
-- 仅对专用库管理员开放。加载进程内扩展需要与目标实例匹配的 openGauss 7.0.0 SDK。另需 **PostgreSQL 18 服务端头文件**，设置 PG18_INCLUDEDIR 或确保 pg_config 对应 18 版。仅用于语法树的独立 C 编译单元，不需要 PostgreSQL 运行实例或链接 PostgreSQL 库。Lite 的 SPI 与返回集合 ABI 位于 spi7.h 和 og7.h。
+- 仅对专用库管理员开放。加载进程内扩展需要与目标实例匹配的 openGauss 7.0.0 SDK。另需 **PostgreSQL 18 服务端头文件**，设置 PG18_INCLUDEDIR 或确保 pg_config 对应 18 版。仅用于语法树的独立 C 编译单元，不需要 PostgreSQL 运行实例或链接 PostgreSQL 库。普通版和计划版都需要设置 OG_SRC 指向匹配目标的 openGauss 7.0.0 源码根目录及 SPQ 构建。Lite 缺少的头文件由该目录补齐，libaio、cJSON 依赖可用 OG_PLAN_INCLUDES 指定额外的 -I 路径。
 - 在新安装的空库运行 `python3 tests/cypher.py`，验证 8 个会话竞争同一个 MERGE、旧快照、错误回滚、过滤、排序、计数与删除。该脚本保留部分数据。
 
 ## 存储能力
@@ -76,6 +76,7 @@ export PATH="$GAUSSHOME/bin:$PATH"
 export LD_LIBRARY_PATH="$GAUSSHOME/lib:${LD_LIBRARY_PATH:-}"
 : "${PGDATABASE:?select a new disposable PG-compatible database}"
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -c 'SELECT version(); SHOW sql_compatibility; SHOW block_size; SHOW enable_ustore; SHOW undo_zone_count; SHOW max_connections;'
+export OG_SRC=/path/to/openGauss-server
 export PG18_INCLUDEDIR="${PG18_INCLUDEDIR:-$(pg_config --includedir-server)}"
 make clean
 make
@@ -119,7 +120,7 @@ ROLLBACK;
 - 每个邻接项占 16B。首字保留邻居的 48 位物理 TID，高 16 位存关系类型，按无符号位模式读写。peer_ref 恢复 X1Ref，arc_type 解出类型。次字保存带符号 EID，零对代表空位。
 - X1 每行有 16 个 bigint，共 128B 有效载荷。前六项依次为布局标志、最小分片数、标签、写计数、XD 引用和 Dense 根引用。后面是五对邻接引用与带方向的 EID。固定图的 XD 和 Dense 分别为 1536B 和 1024B。Dense 根的 shard 为 0，第 1 至 32 个字保存叶引用。
 - walk(ref,hops,route) 返回终点 X1Ref，空路径缺少下一跳时返回 NULL。默认 route=-1 先选稀疏邻接，稀疏部分为空时再选 Dense 中的首个邻接，不过滤方向。固定图可指定 0 经 XD 或 1 至 32 经 Dense 叶，只有首跳用指定路径。word(ref,idx) 按零起始字序号读取。
-- 发行包开发头缺少 Ustore 内部类型，og7.h 将少量内部 ABI 声明集中管理。依据 [7.0.0 的元组布局](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/include/access/ustore/knl_utuple.h#L144-L183) 和 [UHeapFetch](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/gausskernel/storage/access/ustore/knl_uheap.cpp#L1096-L1156)。本地验证用 openGauss-Lite 7.0.0 build 2397a86f x86_64。编译断言不能替代跨构建 ABI 验证，其他构建需先核对符号与结构。禁止在生产实例加载。
+- 发行包开发头缺少 Ustore 内部类型，og7.h 直接包含匹配内核的真实头文件。依据 [7.0.0 的元组布局](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/include/access/ustore/knl_utuple.h#L144-L183) 和 [UHeapFetch](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/gausskernel/storage/access/ustore/knl_uheap.cpp#L1096-L1156)。本地验证用 openGauss-Lite 7.0.0 build 2397a86f x86_64。编译断言不能替代跨构建 ABI 验证，其他构建需先核对符号与结构。禁止在生产实例加载。
 
 ## 本地验证范围
 
@@ -184,7 +185,7 @@ Dense 继续使用同一张无索引的 Ustore 表。每行 128 个 bigint，前
 
 `neighbors(x1ref, type, direction, peer, max_rows)` 返回 neighbor、eid、rel_type、direction。四个可选参数的默认值依次是 -1（全部类型）、0（双向）、0（全部邻居）和 -1（全部结果）。输入方向 1 代表出，-1 代表入。自环可由任一方向读到，结果方向为 0。边号为正数。peer 也是当前快照中的 X1Ref。返回顺序不保证稳定，max_rows 只限制条数，无属性排序语义。
 
-底层 `expand` 逐条产生四字数组，遍历栈中只保留各层的行副本。持有的 Relation 在本次返回前关闭，SQL 执行器仍可能缓存返回的行。显式传入 max_rows 可以在游标内部提前停止。方向和邻居过滤会在 B+ 树中排除范围不相交的子树，只有 EID 才能直接定位单个哈希分片。旧的 arcs 仍为物化诊断接口。当前 Lite SDK 缺少 funcapi.h，og7.h 依据 2397a86f 的 FuncCallContext 和 ReturnSetInfo 补充了 ABI 声明，其他构建需重新核对。
+底层 `expand` 逐条产生四字数组，遍历栈中只保留各层的行副本。持有的 Relation 在本次返回前关闭，SQL 执行器仍可能缓存返回的行。显式传入 max_rows 可以在游标内部提前停止。方向和邻居过滤会在 B+ 树中排除范围不相交的子树，只有 EID 才能直接定位单个哈希分片。旧的 arcs 仍为物化诊断接口。通过 OG_SRC 补齐 Lite 缺少的 funcapi.h。
 
 ```sql
 SELECT * FROM pgadj_p0.neighbors(
