@@ -36,14 +36,16 @@ $(grammar): $(wildcard $(pgsrc)/include/*/*.h $(pgsrc)/generated/parser/*.h) $(p
 # P1-0 is opt-in. Lite ships pg_config.h but omits the planner headers.
 # Use the source tree for the same server build, never PG18 executor headers.
 oginc := $(OG_SRC)/src/include
-planflags := -DPGXC $(OG_PLAN_INCLUDES) -I$(oginc) -I$(oginc)/knl -I$(oginc)/libpq -I$(oginc)/port -I$(oginc)/port/linux
+# SPQ shifts NodeTag and several executor layouts, even in 7.0.0 Lite.
+planflags := -DPGXC -DUSE_SPQ $(OG_PLAN_INCLUDES) -I$(oginc) -I$(oginc)/knl -I$(oginc)/libpq -I$(oginc)/port -I$(oginc)/port/linux
 .PHONY: plan install-plan
 plan: pgadj_p0_plan.so
-graph_plan.o: graph_plan.cpp | check-env
+graph_plan.o: graph_plan.cpp graph_reader.h | check-env
 	@test -f "$(oginc)/executor/node/nodeExtensible.h" || { echo "Set OG_SRC to the matching openGauss 7.0.0 source root"; exit 1; }
+	@nm -D "$(GAUSSHOME)/bin/gaussdb" | grep -q "spq_do_query" || { echo "plan requires the SPQ-enabled 7.0.0 server ABI"; exit 1; }
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -c -o $@ $<
 pgadj_p0_plan.so: pgadj_p0.so graph_plan.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DPGADJ_GRAPH_PLAN -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
 install-plan: pgadj_p0_plan.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"

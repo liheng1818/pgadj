@@ -534,3 +534,33 @@ extern "C" Datum p2_profile(PG_FUNCTION_ARGS)
 }
 #include "properties.h"
 #include "gateway.h"
+
+#ifdef PGADJ_GRAPH_PLAN
+#include "graph_reader.h"
+
+struct GraphReader {
+    NeighborCursor cursor;
+};
+
+GraphReader* newGraphReader()
+{
+    return static_cast<GraphReader*>(palloc0(sizeof(GraphReader)));
+}
+
+void startGraphReader(GraphReader* graph, const Datum args[5])
+{
+    Reader r;
+    graph->cursor = NeighborCursor{};
+    graph->cursor.start(r, DatumGetInt64(args[0]), DatumGetInt32(args[1]),
+                        DatumGetInt32(args[2]), DatumGetInt64(args[3]), DatumGetInt64(args[4]));
+    r.close();
+}
+
+bool nextGraphReader(GraphReader* graph, int64 result[4])
+{
+    Reader r;
+    bool ok = graph->cursor.next(r, result);
+    r.close();
+    return ok;
+}
+#endif

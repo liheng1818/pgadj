@@ -8,16 +8,156 @@ PG_FUNCTION_INFO_V1(p1_enable_graph_expand);
 #include "executor/executor.h"
 #include "executor/node/nodeExtensible.h"
 #include "miscadmin.h"
+#include "optimizer/paths.h"
+#include "optimizer/nodegroups.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/plancat.h"
+#include "optimizer/restrictinfo.h"
+#include "parser/parse_func.h"
+#include "utils/lsyscache.h"
+#include "graph_reader.h"
 
-
+// Port of src/access/expand.c. Keep the planner / pull / rescan split, with
+// openGauss Extensible* callbacks and the existing snapshot-aware P2 cursor.
 namespace {
+static_assert(T_FunctionScan == 126 && offsetof(ExtensiblePlan, methods) == 464 &&
+              offsetof(ExtensiblePlanState, methods) == 368, "unexpected 7.0.0 SPQ layout");
 char name[] = "pgadj.GraphExpand";
+struct State {
+    ExtensiblePlanState node;
+    GraphReader* cursor;
+    Datum args[5];
+    bool started, done;
+};
+
+void begin(ExtensiblePlanState* node, EState*, int)
+{
+    if (!superuser()) elog(ERROR, "pgadj: GraphExpand requires a private admin session");
+    State* s = (State*)node;
+    auto plan = (ExtensiblePlan*)node->ss.ps.plan;
+    if (list_length(plan->extensible_exprs) != 5 ||
+        node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts != 4)
+        elog(ERROR, "pgadj: invalid GraphExpand layout");
+    s->cursor = newGraphReader();
+    int i = 0;
+    ListCell* lc;
+    foreach (lc, plan->extensible_exprs) {
+        Const* c = (Const*)lfirst(lc);
+        if (c->constisnull) s->done = true;
+        s->args[i++] = c->constvalue;
+    }
+}
+
+TupleTableSlot* pull(ScanState* scan)
+{
+    State* s = (State*)scan;
+    auto out = ExecClearTuple(scan->ss_ScanTupleSlot);
+    if (s->done) return out;
+    if (!s->started) {
+        startGraphReader(s->cursor, s->args);
+        s->started = true;
+    }
+    int64 row[4];
+    if (!nextGraphReader(s->cursor, row)) {
+        s->done = true;
+        return out;
+    }
+    out->tts_values[0] = Int64GetDatum(row[0]);
+    out->tts_values[1] = Int64GetDatum(row[1]);
+    out->tts_values[2] = Int32GetDatum((int32)row[2]);
+    out->tts_values[3] = Int32GetDatum((int32)row[3]);
+    for (int i = 0; i < 4; ++i) out->tts_isnull[i] = false;
+    return ExecStoreVirtualTuple(out);
+}
+
+bool recheck(ScanState*, TupleTableSlot*) { return true; }
+
+TupleTableSlot* run(ExtensiblePlanState* node)
+{
+    if (node->ss.ps.state->es_epqTupleSet)
+        elog(ERROR, "pgadj: GraphExpand does not support row-lock rechecks");
+    return ExecScan(&node->ss, pull, recheck);
+}
+
+void finish(ExtensiblePlanState* node)
+{
+    ExecClearTuple(node->ss.ss_ScanTupleSlot);
+}
+
+void rescan(ExtensiblePlanState* node)
+{
+    State* s = (State*)node;
+    finish(node);
+    if (s->started) s->started = s->done = false;
+    // No base RTI for EvalPlanQual. Do not index es_epqScanDone[-1].
+    if (node->ss.ps.state->es_epqScanDone)
+        elog(ERROR, "pgadj: GraphExpand does not support row-lock rechecks");
+    ExecScanReScan(&node->ss);
+}
+
+ExtensibleExecMethods exec = {name, begin, run, finish, rescan, nullptr};
+
 Node* createState(ExtensiblePlan*)
 {
-    elog(ERROR, "pgadj: no GraphExpand path installed");
-    return nullptr;
+    auto s = (State*)palloc0(sizeof(State));
+    NodeSetTag(&s->node, T_ExtensiblePlanState);
+    s->node.methods = &exec;
+    return (Node*)s;
 }
 ExtensiblePlanMethods plans = {name, createState};
+
+Plan* planExpand(PlannerInfo* root, RelOptInfo* rel, ExtensiblePath* path,
+                 List* tl, List* clauses, List*)
+{
+    auto c = makeNode(ExtensiblePlan);
+    auto f = (FuncExpr*)root->simple_rte_array[rel->relid]->funcexpr;
+    c->scan.plan.targetlist = tl;
+    // Aggregate and join planning need the same placement as a FunctionScan.
+    c->scan.plan.exec_type = EXEC_ON_DATANODES;
+    c->scan.plan.exec_nodes = ng_convert_to_exec_nodes(
+        &path->path.distribution, path->path.locator_type, RELATION_ACCESS_READ);
+    c->scan.plan.qual = extract_actual_clauses(clauses, false);
+    // scanrelid zero: the underlying RTE is a function, not a table to open.
+    c->extensible_plan_tlist = build_physical_tlist(root, rel);
+    ListCell *col, *attr;
+    forboth(col, c->extensible_plan_tlist, attr, root->simple_rte_array[rel->relid]->eref->colnames)
+        ((TargetEntry*)lfirst(col))->resname = pstrdup(strVal(lfirst(attr)));
+    c->extensible_exprs = (List*)copyObject(f->args);
+    c->flags = path->flags;
+    c->methods = &plans;
+    return &c->scan.plan;
+}
+ExtensiblePathMethods paths = {name, planExpand};
+THR_LOCAL set_rel_pathlist_hook_type prior = nullptr;
+THR_LOCAL bool installed = false;
+
+void consider(PlannerInfo* root, RelOptInfo* rel, Index idx, RangeTblEntry* e)
+{
+    if (prior) prior(root, rel, idx, e);
+    if (e->rtekind != RTE_FUNCTION || e->funcordinality || !e->funcexpr || !IsA(e->funcexpr, FuncExpr) ||
+        rel->reloptkind != RELOPT_BASEREL || list_length(rel->pathlist) != 1 ||
+        root->parse->commandType != CMD_SELECT || root->parse->rowMarks) return;
+    auto f = (FuncExpr*)e->funcexpr;
+    if (!f->funcretset || list_length(f->args) != 5 || f->funcresulttype != RECORDOID) return;
+    auto label = get_func_name(f->funcid);
+    if (!label || strcmp(label, "graph_expand") || !superuser()) return;
+    const Oid types[] = {INT8OID, INT4OID, INT4OID, INT8OID, INT8OID};
+    List* qualified = list_make2(makeString(pstrdup("pgadj_p0")), makeString(label));
+    if (f->funcid != LookupFuncName(qualified, 5, types, true)) return;
+    auto base = (Path*)linitial(rel->pathlist);
+    if (base->pathtype != T_FunctionScan || base->param_info) return;
+    ListCell* lc;
+    foreach (lc, f->args) if (!IsA(lfirst(lc), Const)) return;
+    auto p = makeNode(ExtensiblePath);
+    p->path = *base;  // Preserve the original distribution, cost and row estimates.
+    NodeSetTag(&p->path, T_ExtensiblePath);
+    p->path.pathtype = T_ExtensiblePlan;
+    p->flags = EXTENSIBLEPATH_SUPPORT_PROJECTION;
+    p->methods = &paths;
+    rel->pathlist = list_make1(p);
+    // Unlike PostgreSQL, set_function_pathlist already ran set_cheapest.
+    set_cheapest(rel, root);
+}
 
 // The methods hash belongs to the process, whereas planner hooks are TLS.
 // Serialize only first registration, including concurrent first connections.
@@ -47,5 +187,10 @@ void registerPlan()
 extern "C" Datum p1_enable_graph_expand(PG_FUNCTION_ARGS)
 {
     registerPlan();
+    if (!installed) {
+        prior = set_rel_pathlist_hook;
+        set_rel_pathlist_hook = consider;
+        installed = true;
+    }
     PG_RETURN_BOOL(true);
 }
