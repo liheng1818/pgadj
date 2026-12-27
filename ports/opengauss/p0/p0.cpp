@@ -563,4 +563,14 @@ bool nextGraphReader(GraphReader* graph, int64 result[4])
     r.close();
     return ok;
 }
+
+// Same order as pgadj_p0.scan_profile(). Height is a high-water mark.
+void addGraphStats(const GraphReader* graph, int64 totals[10])
+{
+    for (int i = 0; i < 10; ++i) {
+        int64 value = graph->cursor.stats[i];
+        if (i == 8) totals[i] = Max(totals[i], value);
+        else totals[i] += value;
+    }
+}
 #endif

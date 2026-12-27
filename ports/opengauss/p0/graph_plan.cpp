@@ -15,6 +15,7 @@ PG_FUNCTION_INFO_V1(p1_enable_graph_expand);
 #include "optimizer/restrictinfo.h"
 #include "parser/parse_func.h"
 #include "utils/lsyscache.h"
+#include "commands/explain.h"
 #include "graph_reader.h"
 
 // Port of src/access/expand.c. Keep the planner / pull / rescan split, with
@@ -28,6 +29,7 @@ struct State {
     GraphReader* cursor;
     ExprState* args[5];
     bool started, done;
+    int64 scans, nulls, completed[10];
 };
 
 void begin(ExtensiblePlanState* node, EState*, int)
@@ -59,11 +61,13 @@ TupleTableSlot* pull(ScanState* scan)
             bool isNull = false;
             args[i] = ExecEvalExprSwitchContext(s->args[i], scan->ps.ps_ExprContext, &isNull);
             if (isNull) {
+                ++s->nulls;
                 s->done = true;
                 return out;
             }
         }
         startGraphReader(s->cursor, args);
+        ++s->scans;
         s->started = true;
     }
     int64 row[4];
@@ -97,6 +101,7 @@ void rescan(ExtensiblePlanState* node)
 {
     State* s = (State*)node;
     finish(node);
+    if (s->started) addGraphStats(s->cursor, s->completed);
     s->started = s->done = false;
     // No base RTI for EvalPlanQual. Do not index es_epqScanDone[-1].
     if (node->ss.ps.state->es_epqScanDone)
@@ -104,7 +109,28 @@ void rescan(ExtensiblePlanState* node)
     ExecScanReScan(&node->ss);
 }
 
-ExtensibleExecMethods exec = {name, begin, run, finish, rescan, nullptr};
+void explain(ExtensiblePlanState* node, List*, ExplainState* es)
+{
+    State* s = (State*)node;
+    ExplainPropertyText("Traversal", "One hop, streaming", es);
+    if (!es->analyze) return;
+
+    // Include a partially consumed final scan, e.g. LIMIT stopped the parent.
+    // Do not advance the cursor or mutate the counters during EXPLAIN.
+    int64 totals[10];
+    memcpy(totals, s->completed, sizeof(totals));
+    if (s->started) addGraphStats(s->cursor, totals);
+    ExplainPropertyLong("Seed scans", s->scans, es);
+    ExplainPropertyLong("Null inputs", s->nulls, es);
+    const char* labels[] = {
+        "Arcs before SQL filter", "Arcs examined", "XD frames", "Dense directory blocks",
+        "Dense groups", "Dense shard heads", "Dense internal blocks", "Dense leaves",
+        "Max tree height", "Pruned children"
+    };
+    for (int i = 0; i < 10; ++i) ExplainPropertyLong(labels[i], totals[i], es);
+}
+
+ExtensibleExecMethods exec = {name, begin, run, finish, rescan, explain};
 
 Node* createState(ExtensiblePlan*)
 {

@@ -43,6 +43,7 @@ def check(db):
     rescan(db, x, peer, typ)
     joins(db)
     grouped(db)
+    statistics(db)
     print('PASS registration, scoped hook, constant seeds and filters')
 
 
@@ -56,6 +57,9 @@ def rescan(db, x, peer, typ):
     sql = f"""SELECT s.i,n.neighbor,n.eid,n.rel_type,n.direction FROM {values}
               CROSS JOIN pgadj_p0.graph_expand(s.seed,s.t,s.d,s.peer,s.lim) n"""
     actual_plan, rows = compare(db, sql, operators=('Nested Loop', 'loops=6'))
+    m = metrics(actual_plan)
+    require(m['Seed scans'] == 5 and m['Null inputs'] == 1
+            and m['Arcs before SQL filter'] == len(rows), actual_plan)
     require({int(r[0]) for r in rows} == {1, 3, 4, 5}, actual_plan)
     compare(db, sql.replace('CROSS JOIN', 'LEFT JOIN') + ' ON true')
     print('PASS six correlated scans including empty, NULL and repeated inputs')
@@ -127,6 +131,36 @@ def grouped(db):
     _, empty = compare(db, 'SELECT count(*) ' + HOPS.replace('8552', '3270'))
     require(empty == [('0',)], 'empty aggregate did not produce zero')
     print('PASS grouped and distinct top-N, offset, duplicates and empty input')
+
+
+def metrics(text):
+    values = {}
+    for line in text.splitlines():
+        label, _, number = line.strip().partition(': ')
+        if number.isdigit():
+            values[label] = int(number)
+    return values
+
+
+def statistics(db):
+    labels = ('Arcs before SQL filter', 'Arcs examined', 'XD frames', 'Dense directory blocks',
+              'Dense groups', 'Dense shard heads', 'Dense internal blocks', 'Dense leaves',
+              'Max tree height', 'Pruned children')
+    for user in (3270, 8552, 4113):  # X1, XD, Dense on Pokec Small
+        x = int(db.one(f'SELECT x1ref FROM pgadj_p0.person WHERE id={user}'))
+        sql = f'SELECT * FROM pgadj_p0.graph_expand({x})'
+        plain = '\n'.join(r[0] for r in db.query('EXPLAIN ' + sql))
+        require('pgadj.GraphExpand ' in plain and 'Arcs examined' not in plain, plain)
+        text, rows = compare(db, sql)
+        profile = tuple(map(int, db.one(f'SELECT pgadj_p0.scan_profile({x})').strip('{}').split(',')))
+        m = metrics(text)
+        require(tuple(m[k] for k in labels) == profile and len(rows) == profile[0], text)
+    require(m['Dense groups'] > 0 and len(rows) > 3, 'expected Dense seed')
+    limited = metrics(plan(db, sql + ' LIMIT 3'))
+    require(limited['Arcs before SQL filter'] == limited['Arcs examined'] == 3, limited)
+    filtered = metrics(plan(db, sql + ' WHERE direction=42'))
+    require(filtered['Arcs before SQL filter'] == len(rows), filtered)
+    print('PASS X1/XD/Dense counters, SQL filtering and early LIMIT')
 
 
 if __name__ == '__main__':
