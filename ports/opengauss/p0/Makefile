@@ -15,7 +15,7 @@ install: pgadj_p0.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
 clean:
-	rm -f pgadj_p0.so $(grammar)
+	rm -f pgadj_p0.so pgadj_p0_plan.so graph_plan.o $(grammar)
 
 # The graph grammar is the same as the PostgreSQL extension's. PG18 headers
 # describe private parse trees only; no PostgreSQL libraries are linked.
@@ -32,3 +32,18 @@ bind.o: bind.c plan.h labels.h
 $(grammar): $(wildcard $(pgsrc)/include/*/*.h $(pgsrc)/generated/parser/*.h) $(pgsrc)/names.inc
 	@grep -q '^#define PG_VERSION_NUM 18' "$(PG18_INCLUDEDIR)/pg_config.h" || { echo "Set PG18_INCLUDEDIR to PostgreSQL 18 server headers"; exit 1; }
 	$(CC) $(pgflags) -std=gnu11 -DYYREALLOC=repalloc -O2 -fPIC -fvisibility=hidden -c $(filter %.c,$^) -o $@
+
+# P1-0 is opt-in. Lite ships pg_config.h but omits the planner headers.
+# Use the source tree for the same server build, never PG18 executor headers.
+oginc := $(OG_SRC)/src/include
+planflags := -DPGXC $(OG_PLAN_INCLUDES) -I$(oginc) -I$(oginc)/knl -I$(oginc)/libpq -I$(oginc)/port -I$(oginc)/port/linux
+.PHONY: plan install-plan
+plan: pgadj_p0_plan.so
+graph_plan.o: graph_plan.cpp | check-env
+	@test -f "$(oginc)/executor/node/nodeExtensible.h" || { echo "Set OG_SRC to the matching openGauss 7.0.0 source root"; exit 1; }
+	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -c -o $@ $<
+pgadj_p0_plan.so: pgadj_p0.so graph_plan.o
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++11 -fPIC -shared -o $@ p0.cpp host.cpp $(grammar) graph_plan.o
+install-plan: pgadj_p0_plan.so
+	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
+	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
