@@ -3,6 +3,7 @@ from collections import Counter
 import json
 from cypher import cypher
 from test_db import DB, require
+from lifecycle import graph
 from graph_match import enable, graph_plan, match
 
 CREATE = ('MATCH (x:V {kid:1}),(y:V {kid:$t}) '
@@ -59,7 +60,22 @@ def vertices(db):
 def check(db):
     for name in ['person','edge','x1','xd','dense']:
         require(db.one(f'SELECT count(*) FROM pgadj_p0.{name}')=='0', 'requires an empty EdgeRef graph')
+    require(db.one("SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang "
+                   "JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('pgadj','pgadj_p0') "
+                   "AND l.lanname<>'c'") == '0', 'non-native routine')
+    require(db.one("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                   "WHERE n.nspname IN ('pgadj','pgadj_p0') AND c.relkind='S'") == '0', 'sequence')
     vertices(db)
+    db.query('BEGIN')
+    try:
+        cypher(db, 'CREATE ()-[:TempEdge]->()')
+        people, arcs = graph(db)
+        require(len(people)==2 and sum(arcs.values())==2, 'new endpoints in one command')
+    finally:
+        db.query('ROLLBACK')
+    require(graph(db)==({}, {}), 'rollback left new endpoints')
+    require(db.one("SELECT count(*) FROM pgadj_p0.relationship_types WHERE type_name='TempEdge'")=='0',
+            'rolled-back type still in catalog')
     db.query("SELECT count(pgadj_p0.create_person(i,'V')) FROM generate_series(1,135)i")
     for k in range(1,135):
         require(cypher(db,CREATE,t=k)==[(str(k),)], 'edge create')
@@ -93,6 +109,10 @@ def check(db):
     db.query("SELECT pgadj_p0.maintain_dense(1)")
     require(db.one("SELECT count(*) FROM pgadj_p0.dense")=='0','Dense not reclaimed')
     verify(db,24)
+    graph(db)
+    cypher(db, 'MATCH (v:V {kid:1}) DETACH DELETE v')
+    people, arcs = graph(db)
+    require(len(people)==134 and 1 not in people and not arcs, 'orphan after detach')
     print('PASS Dense promotion, old snapshot, rollback, delete, demotion and both directions')
 
 

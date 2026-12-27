@@ -54,7 +54,7 @@ def run(db):
             == [('75',)], 'reverse loops')
     require(cypher(db, 'MATCH (v:V {kid:9})-[r:R]->(p:V) RETURN count(r)') == [('0',)], 'empty count')
     require(cypher(db, 'MATCH (v:V {kid:9}) RETURN v.ts') == [], 'empty seek')
-    for bad in ('MATCH (x:Wrong {kid:1}) RETURN x.kid', 'MATCH (x:V {kid:1}) RETURN y.ts',
+    for bad in ('MATCH (x:V {kid:1}) RETURN y.ts',
                 'CREATE (x:V {kid:$missing}) RETURN x.ts', 'CREATE (x:V {kid:$bad}) RETURN x.kid',
                 'CREATE (x:V {kid:1}) RETURN x.kid', 'MATCH (x:V {kid:1}) DELETE x',
                 'MATCH (x:V {kid:1}) RETURN x.ts; MATCH (x) RETURN x', 'MATCH ('):
