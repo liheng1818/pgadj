@@ -136,6 +136,24 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
                      "FROM pgadj_p0.neighbors($1,$2::integer,1,$3) n)) "
                      "AND src=$1 AND dst=$3 AND rel_type=$2 ORDER BY 1",
                      {val(a.ref),typ,val(b.ref)});
+        // Directed pairs can have multiple parallel edges. Lock the full
+        // set in physical order once before the first adjacency edit. Pure
+        // in-place property updates never request either structural lock.
+        bool guarded=false;
+        auto guardParallel=[&]() {
+            if (guarded || !p.physical_edges || matches.count<2) return;
+            auto keys=static_cast<Datum*>(palloc(sizeof(Datum)*matches.count));
+            for (uint32 j=0;j<matches.count;++j) keys[j]=Int64GetDatum(matches.field(1,j).number);
+            auto refs=construct_array(keys,matches.count,INT8_TYPE,sizeof(int64),true,'d');
+            Oid types[]={INT8_TYPE,INT8_TYPE,INT8_TYPE,1016};
+            Datum args[]={Int64GetDatum(a.ref),Int64GetDatum(b.ref),Int64GetDatum(type),PointerGetDatum(refs)};
+            sql.run("SELECT pgadj_p0.lock_existing($1,$2,$3::integer,$4)",false,4,types,args);
+            sql.clear();
+            pfree(refs);
+            pfree(keys);
+            guarded=true;
+        };
+        if (p.action==DROP_EDGE) guardParallel();
         for (uint32 i=0;i<matches.count;i++) {
             Scalar id=matches.field(1,i);
             fields[REL_ID]=id;
@@ -150,9 +168,11 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
                     if (sql.count!=1) sql.changed();
                     Scalar next=sql.field(1);
                     sql.clear();
-                    if (next.number!=id.number)
+                    if (next.number!=id.number) {
+                        guardParallel();
                         sql.perform("SELECT pgadj_p0.retarget($1,$2,$3::integer,$4,$5)",
                                     {val(a.ref),val(b.ref),typ,id,next});
+                    }
                 } else {
                     sql.exec("UPDATE pgadj_p0.edge SET ts=$1 WHERE eid=$2 AND src=$3 AND dst=$4",
                              {ts,id,val(a.ref),val(b.ref)});

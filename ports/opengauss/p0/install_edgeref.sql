@@ -58,6 +58,45 @@ $rows$ LANGUAGE plpgsql VOLATILE STRICT;
 
 \ir retarget.sql
 
+-- The lifetime and exclusive directed pair locks protect the matched rows
+-- from DELETE, DETACH and other writers, even before the new TID is known.
+-- No bucket changes on relocation. Use the same non-growing probe as ED.
+-- Order owners first, then the union of BOTH owners' physical shard sets.
+CREATE FUNCTION pgadj_p0.lock_existing(s bigint,d bigint,typ integer,handles bigint[])
+RETURNS void AS $locks$
+DECLARE
+    a bigint := least(s,d);
+    b bigint := greatest(s,d);
+    l bigint;
+    r bigint := 0;
+    shard_ref bigint;
+BEGIN
+    IF handles[1] IS NULL THEN RAISE EXCEPTION 'missing matched edge'; END IF;
+    l := pgadj_p0.guard_route(a,typ,handles[1],true);
+    IF a<>b THEN r := pgadj_p0.guard_route(b,typ,handles[1],true); END IF;
+    IF array_length(handles,1)=1 THEN
+        IF least(l,r)>0 AND l<>r THEN PERFORM pgadj_p0.lock_ref(least(l,r),false); END IF;
+        IF greatest(l,r)>0 THEN PERFORM pgadj_p0.lock_ref(greatest(l,r),false); END IF;
+    ELSIF l>0 OR r>0 THEN
+        -- A type lives wholly in one group or wholly under exclusive owner
+        -- protection. The owner guards now pin the layout across waits.
+        FOR shard_ref IN
+            WITH h AS (SELECT v FROM unnest(handles) v)
+            SELECT ref FROM (
+                SELECT pgadj_p0.dense_route(a,typ,v) AS ref FROM h WHERE l>0
+                UNION
+                SELECT pgadj_p0.dense_route(b,typ,v) AS ref FROM h WHERE r>0
+            ) routes ORDER BY ref
+        LOOP
+            IF shard_ref<=0 THEN
+                RAISE EXCEPTION 'Dense layout changed' USING ERRCODE='40001';
+            END IF;
+            PERFORM pgadj_p0.lock_ref(shard_ref,false);
+        END LOOP;
+    END IF;
+END;
+$locks$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- Caller holds both lifetime locks and the exclusive directed pair lock
 -- from before the match, and has the UPDATE RETURNING result. No stale
 -- edge handle is accepted from the application. The tree order can change.
@@ -68,8 +107,7 @@ BEGIN
     IF pgadj_p0.bucket(prev)<>pgadj_p0.bucket(nxt) THEN
         RAISE EXCEPTION 'EdgeRef relocation changed bucket';
     END IF;
-    PERFORM pgadj_p0.lock_ref(least(s,d),false);
-    IF s<>d THEN PERFORM pgadj_p0.lock_ref(greatest(s,d),false); END IF;
+    PERFORM pgadj_p0.lock_existing(s,d,typ,ARRAY[prev]);
     PERFORM pgadj_p0.replace_side(s,d,typ,prev,nxt);
     IF s<>d THEN PERFORM pgadj_p0.replace_side(d,s,typ,-prev,-nxt); END IF;
 END;
