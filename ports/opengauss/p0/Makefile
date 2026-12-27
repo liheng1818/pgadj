@@ -49,3 +49,9 @@ pgadj_p0_plan.so: pgadj_p0.so graph_plan.o
 install-plan: pgadj_p0_plan.so
 	install -m 755 $< "$(DESTDIR)$(lib)/pgadj_p0.so.new"
 	mv -f "$(DESTDIR)$(lib)/pgadj_p0.so.new" "$(DESTDIR)$(lib)/pgadj_p0.so"
+
+# Runs from a checkout or an unpacked archive without a server installation.
+.PHONY: check-architecture
+check-architecture:
+	python3 -B tests/check_architecture.py
+	python3 -B tests/test_architecture.py
