@@ -13,6 +13,7 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
     if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open graph SPI");
     MemoryContext spi=MemoryContextSwitchTo(state);
     setup(graph,params);
+    demand.bind(*p);
     for (int j=0;j<p->ncols;j++) {
         MatchColumn &c=p->cols[j];
         auto attr=TupleDescAttr(desc,j);
@@ -32,15 +33,21 @@ bool refill() {
     batch->pos=batch->size=0;
     MemoryContext old=MemoryContextSwitchTo(state);
     Reader reader;
-    while (batch->size<MATCH_BATCH) {
+    int cap=MATCH_BATCH;
+    if (!p->aggregate && !p->nsort && !p->distinct && p->limit.set)
+        cap=int(Min(int64(cap),p->limit.literal-stats.emitted));
+    while (batch->size<cap) {
         if (!candidate(reader)) { exhausted=true; break; }
         ++stats.matches;
-        batch->add(*p,values);
+        if (demand.keep(values,stats)) batch->add(*p,values);
     }
     if (batch->size) {
         if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open batch SPI");
         MemoryContext spi=MemoryContextSwitchTo(batchContext);
-        for (int i=0;i<p->nslots;i++) batch->fetch(reader,*p,i,*data[i].native,stats);
+        for (int k=0;k<demand.nfetch;k++) {
+            int i=demand.order[k];
+            batch->fetch(reader,*p,i,*data[i].native,stats);
+        }
         MemoryContextSwitchTo(spi);
         if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close batch SPI");
     }
@@ -56,7 +63,10 @@ Row *nextBinding() {
     }
 }
 Row *next() {
-    if (p->limit.set && stats.emitted>=p->limit.literal) return nullptr;
+    if (p->limit.set && stats.emitted>=p->limit.literal) {
+        stats.stopped=!exhausted;
+        return nullptr;
+    }
     Row *r=nextBinding();
     if (r) ++stats.emitted;
     return r;

@@ -44,10 +44,12 @@ struct StartNodes {
 #include "match_walk.h"
 #include "match_frontier.h"
 #include "match_batch.h"
+#include "match_demand.h"
 
 struct MatchScan {
     MatchProgram *p;
     MatchWalk walk;
+    MatchDemand demand;
     Frontier frontier;
     SlotData data[GM_SLOTS];
     StartNodes seeds;
