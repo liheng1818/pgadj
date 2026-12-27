@@ -243,6 +243,7 @@ struct Reader {
 #include "engine/edge.h"
 #include "engine/change.h"
 #include "engine/tree.h"
+#include "engine/directory.h"
 #include "write.h"
 }
 
