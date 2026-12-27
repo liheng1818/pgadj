@@ -139,16 +139,13 @@ struct Native {
             else { q.add(ops[b.compare]); input(q,b); }
         }
     }
-    void assignments(Statement &q,bool insert) {
-        int first=insert ? 0 : p.merge_keys;
-        for (int i=first;i<p.nwrites;i++) {
-            if (i>first || insert) q.add(",");
+    void assignments(Statement &q) {
+        for (int i=p.merge_keys;i<p.nwrites;i++) {
+            if (i>p.merge_keys) q.add(",");
             q.add(names[p.writes[i].field]);
-            if (!insert) { q.add("="); input(q,p.writes[i]); }
+            q.add("=");
+            input(q,p.writes[i]);
         }
-    }
-    void values(Statement &q) {
-        for (int i=0;i<p.nwrites;i++) { q.add(","); input(q,p.writes[i]); }
     }
     void projection(Statement &q) {
         q.add("SELECT ");
@@ -229,7 +226,7 @@ struct Native {
                     q.add("labels=ARRAY(SELECT DISTINCT v FROM unnest(a.labels || ARRAY[");
                 for (int i=0;i<p.edit_count;i++) { if (i) q.add(","); q.str(p.edited[i]); }
                 q.add(p.remove_labels ? "]::text[]) ORDER BY v)" : "]::text[]) v ORDER BY v)");
-            } else assignments(q,false);
+            } else assignments(q);
         } else q.add("SELECT a.x1ref FROM pgadj_p0.person a");
         q.add(" WHERE a.kid="); q.num(key.number);
         constraints(q,SRC);
@@ -279,17 +276,7 @@ struct Native {
             matches.clear();
             if (p.action!=MERGE_EDGE) return;
         }
-        Statement insert;
-        insert.add("INSERT INTO pgadj_p0.edge(src,dst,rel_type");
-        assignments(insert,true);
-        insert.add(") VALUES(");
-        insert.num(s.number); insert.add(","); insert.num(d.number);
-        insert.add(","); insert.num(type.number); insert.add("::int");
-        values(insert);
-        insert.add(") RETURNING pgadj_p0.edge_ref(ctid)");
-        insert.execute();
-        Scalar handle=insert.field(1);
-        insert.clear();
+        Scalar handle=val(insertEdge(s.number,d.number,type.number,&p));
         change_adjacency(s,d,handle,type,val(0),false,true);
         returned(&handle,1);
     }
@@ -311,7 +298,7 @@ struct Native {
             } else if (p.nwrites>p.merge_keys) {
                 Statement q;
                 q.add("UPDATE pgadj_p0.edge SET ");
-                assignments(q,false);
+                assignments(q);
                 q.add(" WHERE ctid=pgadj_p0.edge_tid("); q.num(old.number);
                 q.add(") AND src="); q.num(s.number); q.add(" AND dst="); q.num(d.number);
                 q.add(" AND rel_type="); q.num(type.number);

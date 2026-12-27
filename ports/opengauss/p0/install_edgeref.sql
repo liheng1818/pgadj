@@ -35,9 +35,7 @@ CREATE FUNCTION pgadj_p0.edge_tid(bigint) RETURNS tid
 AS '$libdir/pgadj_p0','p4_edge_tid' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
 CREATE OR REPLACE FUNCTION pgadj_p0.edge_type_at(edge_key bigint, s bigint, d bigint)
-RETURNS integer AS 'SELECT rel_type FROM pgadj_p0.edge
-    WHERE ctid=pgadj_p0.edge_tid($1) AND src=$2 AND dst=$3'
-LANGUAGE SQL STABLE STRICT;
+RETURNS integer AS '$libdir/pgadj_p0','p13_edge_type' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE OR REPLACE FUNCTION pgadj_p0.detach_rows(x bigint, incident bigint[])
 RETURNS TABLE(edge_key bigint,source_ref bigint,target_ref bigint,typ integer)

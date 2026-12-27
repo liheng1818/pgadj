@@ -152,11 +152,7 @@ struct PropertyBatch {
             UHeapTuple row=nullptr;
             if (physical) {
                 auto tid=edgePosition(DatumGetInt64(ids[i]));
-                alignas(8) char bytes[BLCKSZ];
-                UHeapTupleData tuple={};
-                tuple.t_bucketId=InvalidBktId;
-                tuple.disk_tuple=(UHeapDiskTuple)bytes;
-                if (UHeapFetchRow(rel,&tid,GetActiveSnapshot(),slot,&tuple))
+                if (graphDml::getTid(rel,tid,slot))
                     row=(UHeapTuple)slot->tts_tuple;
             } else {
                 path.seek(ids[i]);

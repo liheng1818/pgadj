@@ -78,11 +78,9 @@ static Scalar change_adjacency(Scalar src,Scalar dst,Scalar handle,Scalar type,S
                  "DELETE FROM pgadj_p0.edge WHERE ctid=pgadj_p0.edge_tid($1) AND src=$2 AND dst=$3 AND rel_type=$4 RETURNING ts" :
                  "DELETE FROM pgadj_p0.edge WHERE eid=$1 AND src=$2 AND dst=$3 AND rel_type=$4",
                  {handle,s,t,type});
-    else if (!physical)
-        sql.exec("INSERT INTO pgadj_p0.edge(eid,src,dst,rel_type,ts) VALUES($1,$2,$3,$4::integer,$5)",
-                 {handle,s,t,type,ts});
+    else if (!physical) insertEdge(s.number,t.number,type.number,nullptr,ts,handle.number);
     if (physical && deleting && sql.count==1) ts=sql.field(1);
-    if (deleting || !physical) sql.changed();
+    if (deleting) sql.changed();
     auto side=[&](bool inbound) {
         sql.perform("SELECT pgadj_p0.edit_side($1,$2,$3,$4::integer,$5=1,$6=0)",
                     {inbound?t:s,inbound?s:t,val(inbound ? -handle.number : handle.number),
@@ -218,13 +216,7 @@ static void write_relationship(const GraphPlan &p,int type,Scalar *fields,Result
     }
     Scalar id=val(p.eid.literal);
     if (p.physical_edges) {
-        // Both endpoint lifetimes and the pair are already protected. An
-        // unpublished insert is private until both sides have been installed.
-        sql.exec("INSERT INTO pgadj_p0.edge(src,dst,rel_type,ts) VALUES($1,$2,$3::integer,$4) "
-                 "RETURNING pgadj_p0.edge_ref(ctid)",{s,d,typ,ts});
-        if (sql.count!=1) elog(ERROR,"pgadj: missing inserted edge");
-        id=sql.field(1);
-        sql.clear();
+        id=val(insertEdge(s.number,d.number,type,nullptr,ts));
     } else if (!p.eid.set) {
         do {
             sql.exec("SELECT nextval('pgadj_p0.cypher_eid')::bigint");

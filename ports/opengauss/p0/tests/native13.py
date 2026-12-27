@@ -14,6 +14,10 @@ COUNT = 'MATCH (a:V {kid:1})-[e:R]->() RETURN count(e)'
 def verify(db, expected):
     edges = Counter(db.query("SELECT src,dst,rel_type,ctid FROM pgadj_p0.edge"))
     require(sum(edges.values()) == expected, 'wrong edge count')
+    wrong = db.one('''SELECT count(*) FROM pgadj_p0.edge
+                      WHERE pgadj_p0.edge_type_at(pgadj_p0.edge_ref(ctid),src,dst) IS DISTINCT FROM rel_type
+                         OR pgadj_p0.edge_type_at(pgadj_p0.edge_ref(ctid),src,0) IS NOT NULL''')
+    require(wrong == '0', 'incorrect edge type or endpoint validation')
     for d, fields in [(1,'p.x1ref,n.neighbor'),(-1,'n.neighbor,p.x1ref')]:
         found = db.query(f"""SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.eid)
                     FROM pgadj_p0.person p CROSS JOIN pgadj_p0.neighbors(p.x1ref,7,{d}) n""")

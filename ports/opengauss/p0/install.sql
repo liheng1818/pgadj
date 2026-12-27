@@ -428,8 +428,7 @@ $guard$ LANGUAGE plpgsql VOLATILE STRICT;
 
 -- Handle-dependent operations shared by the two installation profiles.
 CREATE FUNCTION pgadj_p0.edge_type_at(edge_key bigint, s bigint, d bigint)
-RETURNS integer AS 'SELECT rel_type FROM pgadj_p0.edge WHERE eid=$1 AND src=$2 AND dst=$3'
-LANGUAGE SQL STABLE STRICT;
+RETURNS integer AS '$libdir/pgadj_p0','p13_eid_type' LANGUAGE C STABLE STRICT NOT FENCED;
 
 CREATE FUNCTION pgadj_p0.detach_rows(x bigint, incident bigint[])
 RETURNS TABLE(edge_key bigint,source_ref bigint,target_ref bigint,typ integer)

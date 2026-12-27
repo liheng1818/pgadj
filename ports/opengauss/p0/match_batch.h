@@ -99,11 +99,7 @@ struct MatchBatch {
                 UHeapTuple row;
                 if (edge) {
                     auto tid=edgePosition(ref);
-                    alignas(8) char bytes[BLCKSZ];
-                    UHeapTupleData tuple={};
-                    tuple.t_bucketId=InvalidBktId;
-                    tuple.disk_tuple=(UHeapDiskTuple)bytes;
-                    if (!UHeapFetchRow(rel,&tid,GetActiveSnapshot(),buffer,&tuple))
+                    if (!graphDml::getTid(rel,tid,buffer))
                         elog(ERROR,"pgadj: missing edge property row");
                     row=(UHeapTuple)buffer->tts_tuple;
                     hit.src=DatumGetInt64(required(rel,row,project.source));

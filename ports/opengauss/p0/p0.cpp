@@ -239,6 +239,7 @@ struct Reader {
 #include "engine/locks.h"
 #include "engine/projection.h"
 #include "engine/vertex.h"
+#include "engine/edge.h"
 #include "write.h"
 }
 
@@ -437,12 +438,8 @@ extern "C" Datum p0_ref(PG_FUNCTION_ARGS)
 extern "C" Datum p4_edge_ref(PG_FUNCTION_ARGS)
 {
     auto t = reinterpret_cast<ItemPointer>(PG_GETARG_POINTER(0));
-    if (!ItemPointerIsValid(t) || ItemPointerGetBlockNumber(t)==InvalidBlockNumber)
-        elog(ERROR,"pgadj: invalid edge TID");
-    const int64 tid=(int64(ItemPointerGetBlockNumber(t))<<BLOCK_SHIFT) | ItemPointerGetOffsetNumber(t);
-    // Only new edges derive a bucket from their TID. Moves keep the old one.
-    const int route=PG_NARGS()==2 ? edgeBucket(PG_GETARG_INT64(1)) : bucket(tid);
-    PG_RETURN_INT64(EDGE_TAG | (int64(route)<<STORE_SHIFT) | tid);
+    // Moves retain the original shard bucket.
+    PG_RETURN_INT64(edgeHandle(t,PG_NARGS()==2 ? edgeBucket(PG_GETARG_INT64(1)) : -1));
 }
 
 extern "C" Datum p4_edge_tid(PG_FUNCTION_ARGS)
