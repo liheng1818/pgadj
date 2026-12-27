@@ -1,0 +1,15 @@
+{"clients": 4, "count": 512, "iteration": 1, "mean_ms": 8.746, "mode": "A", "op": "EU", "p99_ms": 27.521, "tps": 448.98}
+{"clients": 4, "count": 512, "iteration": 1, "mean_ms": 9.621, "mode": "B", "op": "EU", "p99_ms": 32.155, "tps": 408.41}
+{"clients": 4, "count": 512, "iteration": 2, "mean_ms": 12.291, "mode": "B", "op": "EU", "p99_ms": 32.041, "tps": 311.17}
+{"clients": 4, "count": 512, "iteration": 2, "mean_ms": 13.285, "mode": "A", "op": "EU", "p99_ms": 39.273, "tps": 270.43}
+{"clients": 4, "count": 512, "iteration": 3, "mean_ms": 9.23, "mode": "A", "op": "EU", "p99_ms": 35.155, "tps": 403.78}
+{"clients": 4, "count": 512, "iteration": 3, "mean_ms": 10.872, "mode": "B", "op": "EU", "p99_ms": 28.075, "tps": 358.7}
+{"clients": 4, "count": 512, "iteration": 4, "mean_ms": 10.309, "mode": "B", "op": "EU", "p99_ms": 73.222, "tps": 381.35}
+{"clients": 4, "count": 512, "iteration": 4, "mean_ms": 7.224, "mode": "A", "op": "EU", "p99_ms": 22.365, "tps": 536.83}
+{"clients": 4, "count": 512, "iteration": 5, "mean_ms": 13.468, "mode": "A", "op": "EU", "p99_ms": 68.999, "tps": 289.78}
+{"clients": 4, "count": 512, "iteration": 5, "mean_ms": 13.118, "mode": "B", "op": "EU", "p99_ms": 52.712, "tps": 294.42}
+{"clients": 4, "count": 512, "iteration": 6, "mean_ms": 13.152, "mode": "B", "op": "EU", "p99_ms": 45.706, "tps": 299.76}
+{"mode": "B", "sizes": {"dense": 0, "edge": 442368, "edge_index": 0, "edge_main": 417792, "person": 188416, "total": 1228800, "x1": 106496, "xd": 491520}}
+{"clients": 4, "count": 512, "iteration": 6, "mean_ms": 10.028, "mode": "A", "op": "EU", "p99_ms": 38.085, "tps": 389.69}
+{"mode": "A", "sizes": {"dense": 0, "edge": 524288, "edge_index": 229376, "edge_main": 270336, "person": 188416, "total": 1318912, "x1": 106496, "xd": 499712}}
+{"result": "PASS"}

@@ -408,6 +408,20 @@ BEGIN
 END;
 $guard$ LANGUAGE plpgsql VOLATILE STRICT;
 
+-- Handle-dependent operations shared by the two installation profiles.
+CREATE FUNCTION pgadj_p0.edge_type_at(edge_key bigint, s bigint, d bigint)
+RETURNS integer AS 'SELECT rel_type FROM pgadj_p0.edge WHERE eid=$1 AND src=$2 AND dst=$3'
+LANGUAGE SQL STABLE STRICT;
+
+CREATE FUNCTION pgadj_p0.detach_rows(x bigint, incident bigint[])
+RETURNS TABLE(edge_key bigint,source_ref bigint,target_ref bigint,typ integer)
+AS $rows$
+BEGIN
+    RETURN QUERY DELETE FROM pgadj_p0.edge
+        WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type;
+END;
+$rows$ LANGUAGE plpgsql VOLATILE STRICT;
+
 -- The snapshots in these VOLATILE functions must advance after a wait.
 -- No physical lock upgrade. Order all keys within each class before DML:
 -- lifetime, owner, physical shard, then edge row. Null type means delete.
@@ -429,7 +443,7 @@ BEGIN
     d := (SELECT x1ref FROM pgadj_p0.person WHERE kid=dst_key);
     IF s IS NULL OR d IS NULL THEN RETURN NULL; END IF;
     IF typ IS NULL THEN
-        typ := (SELECT rel_type FROM pgadj_p0.edge WHERE eid=edge_key AND src=s AND dst=d);
+        typ := pgadj_p0.edge_type_at(edge_key,s,d);
         IF typ IS NULL THEN RETURN NULL; END IF;
     END IF;
     left_shard := pgadj_p0.guard_route(least(s,d),typ,edge_key,deleting);
@@ -712,11 +726,10 @@ BEGIN
             END IF;
             incident := array_append(incident,abs(arcs[2*i]));
         END LOOP;
-        FOR e IN DELETE FROM pgadj_p0.edge
-            WHERE eid=ANY(incident) AND (src=x OR dst=x) RETURNING eid,src,dst,rel_type LOOP
+        FOR e IN SELECT * FROM pgadj_p0.detach_rows(x,incident) LOOP
             removed := removed+1;
-            IF e.src<>x THEN PERFORM pgadj_p0.edit_side(e.src,x,e.eid,e.rel_type,true); END IF;
-            IF e.dst<>x THEN PERFORM pgadj_p0.edit_side(e.dst,x,-e.eid,e.rel_type,true); END IF;
+            IF e.source_ref<>x THEN PERFORM pgadj_p0.edit_side(e.source_ref,x,e.edge_key,e.typ,true); END IF;
+            IF e.target_ref<>x THEN PERFORM pgadj_p0.edit_side(e.target_ref,x,-e.edge_key,e.typ,true); END IF;
         END LOOP;
         IF removed<>(coalesce(array_length(arcs,1),0)/2) THEN RAISE EXCEPTION 'incomplete detach'; END IF;
     END IF;

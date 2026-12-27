@@ -11,6 +11,8 @@ PG_FUNCTION_INFO_V1(p1_pack_peer);
 PG_FUNCTION_INFO_V1(p1_peer);
 PG_FUNCTION_INFO_V1(p1_type);
 PG_FUNCTION_INFO_V1(p0_tid);
+PG_FUNCTION_INFO_V1(p4_edge_ref);
+PG_FUNCTION_INFO_V1(p4_edge_tid);
 PG_FUNCTION_INFO_V1(p0_word);
 PG_FUNCTION_INFO_V1(p0_walk);
 PG_FUNCTION_INFO_V1(p1_frame);
@@ -42,14 +44,31 @@ const unsigned widths[] = {0, 16, MAX_WORDS, 128};
 static_assert(sizeof(Datum) == sizeof(int64), "64-bit server required");
 
 int kind(int64 ref) { return int(uint64(ref) >> STORE_SHIFT); }
-ItemPointerData position(int64 ref)
+ItemPointerData decodeTid(int64 ref)
 {
-    if (kind(ref) < X1 || kind(ref) > Dense || !(ref & 0xffff) ||
+    if (!(ref & 0xffff) ||
         BlockNumber(uint64(ref) >> BLOCK_SHIFT) == InvalidBlockNumber)
         elog(ERROR, "pgadj_p0: invalid reference");
     ItemPointerData tid;
     ItemPointerSet(&tid, BlockNumber(uint64(ref) >> BLOCK_SHIFT), ref & 0xffff);
     return tid;
+}
+
+ItemPointerData position(int64 ref)
+{
+    if (kind(ref)<X1 || kind(ref)>Dense)
+        elog(ERROR,"pgadj_p0: invalid store");
+    return decodeTid(ref);
+}
+
+// The P4-0 fixture has one edge relation. Tag 4 never enters Reader's
+// store arrays. Incoming arcs negate the entire positive reference.
+constexpr int64 EDGE_TAG = int64(4) << STORE_SHIFT;
+ItemPointerData edgePosition(int64 ref)
+{
+    if (kind(ref)!=4)
+        elog(ERROR,"pgadj: invalid EdgeRef tag");
+    return decodeTid(ref);
 }
 
 // An adjacency always targets X1, so its high 16 bits hold the type
@@ -357,6 +376,22 @@ extern "C" Datum p0_ref(PG_FUNCTION_ARGS)
         elog(ERROR, "pgadj_p0: invalid physical address");
     PG_RETURN_INT64((int64(k) << STORE_SHIFT) |
                    (int64(ItemPointerGetBlockNumber(t)) << BLOCK_SHIFT) | ItemPointerGetOffsetNumber(t));
+}
+
+extern "C" Datum p4_edge_ref(PG_FUNCTION_ARGS)
+{
+    auto t = reinterpret_cast<ItemPointer>(PG_GETARG_POINTER(0));
+    if (!ItemPointerIsValid(t) || ItemPointerGetBlockNumber(t)==InvalidBlockNumber)
+        elog(ERROR,"pgadj: invalid edge TID");
+    PG_RETURN_INT64(EDGE_TAG | (int64(ItemPointerGetBlockNumber(t))<<BLOCK_SHIFT)
+                    | ItemPointerGetOffsetNumber(t));
+}
+
+extern "C" Datum p4_edge_tid(PG_FUNCTION_ARGS)
+{
+    auto t = static_cast<ItemPointer>(palloc(sizeof(ItemPointerData)));
+    *t = edgePosition(PG_GETARG_INT64(0));
+    PG_RETURN_POINTER(t);
 }
 
 extern "C" Datum p0_tid(PG_FUNCTION_ARGS)

@@ -1,5 +1,8 @@
 // The only application-facing entry point. No SQL is generated from text.
-extern "C" { PG_FUNCTION_INFO_V1(p3_cypher); }
+extern "C" {
+PG_FUNCTION_INFO_V1(p3_cypher);
+PG_FUNCTION_INFO_V1(p4_cypher);
+}
 
 static void resolve_parameters(GraphPlan &p,Datum json)
 {
@@ -24,7 +27,7 @@ static void resolve_parameters(GraphPlan &p,Datum json)
     if (p.eid.set && p.eid.literal<1) elog(ERROR,"pgadj: invalid eid");
 }
 
-static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,TupleDesc desc)
+static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,TupleDesc desc,bool physical)
 {
     auto out=static_cast<Result*>(MemoryContextAllocZero(context,sizeof(Result)));
     out->context=context;
@@ -35,7 +38,7 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     catalog.run("SELECT vertex_label,edge_label,rel_type::bigint FROM pgadj_p0.graph_mapping "
                 "WHERE graph_name=$1",true,1,&type,&graph);
     if (catalog.count!=1) elog(ERROR,"pgadj: unknown graph");
-    Mapping mapping={catalog.string(1),catalog.string(2),int(catalog.field(3).number)};
+    Mapping mapping={catalog.string(1),catalog.string(2),int(catalog.field(3).number),physical};
     GraphPlan p;
     og_bind(text_to_cstring(PG_GETARG_TEXT_P(1)),&mapping,&p);
     catalog.clear();
@@ -55,7 +58,7 @@ static Result *execute_graph(FunctionCallInfo fcinfo,MemoryContext context,Tuple
     return out;
 }
 
-extern "C" Datum p3_cypher(PG_FUNCTION_ARGS)
+static Datum cypher_entry(FunctionCallInfo fcinfo,bool physical)
 {
     auto *rs=reinterpret_cast<ReturnSetInfo*>(fcinfo->resultinfo);
     if (!rs || rs->type!=T_ReturnSetInfo || !rs->expectedDesc || !(rs->allowedModes&SFRM_ValuePerCall))
@@ -63,7 +66,7 @@ extern "C" Datum p3_cypher(PG_FUNCTION_ARGS)
     if (!fcinfo->flinfo->fn_extra) {
         FuncCallContext *ctx=init_MultiFuncCall(fcinfo);
         ctx->tuple_desc=BlessTupleDesc(rs->expectedDesc);
-        ctx->user_fctx=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc);
+        ctx->user_fctx=execute_graph(fcinfo,ctx->multi_call_memory_ctx,ctx->tuple_desc,physical);
     }
     FuncCallContext *ctx=per_MultiFuncCall(fcinfo);
     Result *out=static_cast<Result*>(ctx->user_fctx);
@@ -77,3 +80,6 @@ extern "C" Datum p3_cypher(PG_FUNCTION_ARGS)
     auto tuple=heap_form_tuple(ctx->tuple_desc,row.data,row.missing);
     PG_RETURN_DATUM(heap_copy_tuple_as_datum(tuple,ctx->tuple_desc));
 }
+
+extern "C" Datum p3_cypher(PG_FUNCTION_ARGS) { return cypher_entry(fcinfo,false); }
+extern "C" Datum p4_cypher(PG_FUNCTION_ARGS) { return cypher_entry(fcinfo,true); }

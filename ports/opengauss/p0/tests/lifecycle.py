@@ -138,7 +138,13 @@ def graph(db):
     live = set(people.values())
     require(len(live) == len(people), 'aliased X1 in person')
     edges = Counter()
-    for e, s, d, t in db.query('SELECT eid,src,dst,rel_type FROM pgadj_p0.edge'):
+    physical = db.one("SELECT count(*) FROM pg_attribute WHERE attrelid='pgadj_p0.edge'::regclass "
+                      "AND attname='eid' AND NOT attisdropped") == '0'
+    key = 'ctid' if physical else 'eid'
+    for e, s, d, t in db.query(f'SELECT {key},src,dst,rel_type FROM pgadj_p0.edge'):
+        if physical:
+            block, offset = map(int, e.strip('()').split(','))
+            e = (4 << 48) | (block << 16) | offset
         s, d, e = int(s), int(d), int(e)
         require(s in live and d in live and e > 0, 'dangling endpoint')
         edges[s, d, e, int(t)] += 1

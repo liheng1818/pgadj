@@ -1,0 +1,5 @@
+{"mode": "A"}
+{"loop": true, "moves": [["(0,1)", "(0,134)"], ["(0,131)", "(0,135)"], ["(0,132)", "(0,136)"], ["(0,6)", "(0,137)"]], "parallel_edges": true, "rollback": true, "snapshot": true, "test": "relocation"}
+{"blocked": 8, "expected_edges": 165, "growths": 80, "shared_source": 1, "test": "concurrency", "workers": 8}
+{"batch": 1, "former": 312, "replacement": 916, "retired": 400, "reused": 135, "reused_while_reading": 0, "seconds": 5.61, "test": "reuse", "tid": "(2,2)"}
+{"mode": "A", "result": "PASS"}

@@ -1,0 +1,19 @@
+                                             QUERY PLAN
+----------------------------------------------------------------------------------------------------
+ Index Scan using edge_pkey on edge  (cost=10.26..53.01 rows=1 width=16)
+   Index Cond: (eid = ANY ($0))
+   Filter: ((src = 281474976710657::bigint) AND (dst = 281474976710659::bigint) AND (rel_type = 7))
+   InitPlan 1 (returns $0)
+     ->  Function Scan on neighbors n  (cost=0.25..10.25 rows=1000 width=8)
+(5 rows)
+
+                                                QUERY PLAN
+----------------------------------------------------------------------------------------------------------
+ Sort  (cost=52.95..52.95 rows=1 width=14)
+   Sort Key: (pgadj_p0.edge_ref(edge.ctid))
+   InitPlan 1 (returns $0)
+     ->  Function Scan on neighbors n  (cost=0.25..12.75 rows=1000 width=8)
+   ->  Tid Scan on edge  (cost=0.01..40.19 rows=1 width=14)
+         TID Cond: (ctid = ANY ($0))
+         Filter: ((src = 281474976710657::bigint) AND (dst = 281474976710659::bigint) AND (rel_type = 7))
+(7 rows)

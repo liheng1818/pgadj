@@ -2,6 +2,10 @@
 
 本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
 
+## P4-0 可选实验
+
+[EdgeRef 与 EID 的验证方法和结果](P4-0.md)。默认安装保留 EID。仅在独立空库中使用 `install_edgeref.sql` 验证直接物理寻址。两种布局不能混用。
+
 ## P3 应用入口
 
 使用空的专用库，`install.sql` 一并创建 pgadj 和 pgadj_p0 两个 schema。P2 的表和函数不可直接混装。已有的 P2 客户端仅用于存储测试和维护，不应与 Cypher 同时作为业务写入口。SQL 入口与 PostgreSQL 版形式一致，当前结果列仅支持 bigint，写入无 RETURN 时声明一个占位 bigint 列，结果为空集。

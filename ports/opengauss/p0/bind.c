@@ -32,7 +32,7 @@ static Field property(Scope *s,Node *n) {
     if (eq(s->source,v) && eq(key,"ts")) return SOURCE_TS;
     if (eq(s->peer,v) && eq(key,"kid")) return PEER_KEY;
     if (eq(s->edge,v) && eq(key,"ts")) return REL_TS;
-    if (eq(s->edge,v) && eq(key,"eid")) return REL_ID;
+    if (!s->map->physical_edges && eq(s->edge,v) && eq(key,"eid")) return REL_ID;
     og_parse_error("unbound variable or unmapped property");
 }
 static Input value(Node *n) {
@@ -74,7 +74,7 @@ static void props(Scope *s,Node *n,Input *key,bool creating,bool rel) {
         Input *dest=NULL;
         if (!rel && eq(name,"kid")) dest=key;
         if (creating && eq(name,"ts")) dest=&s->p->value;
-        if (rel && creating && eq(name,"eid")) dest=&s->p->eid;
+        if (!s->map->physical_edges && rel && creating && eq(name,"eid")) dest=&s->p->eid;
         need(dest && !dest->set,"unsupported or repeated property");
         *dest=value(list_nth(pairs,i+1));
     }
@@ -214,6 +214,7 @@ static void project(Scope *s,cypher_return *ret) {
 void og_bind(const char *query,const Mapping *catalog,GraphPlan *p) {
     List *ast=og_parse(query);
     memset(p,0,sizeof(*p));
+    p->physical_edges=catalog->physical_edges;
     Scope s={.map=catalog,.p=p};
     for (int i=0;i<list_length(ast)-1;i++) {
         Node *n=list_nth(ast,i);

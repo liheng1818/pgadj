@@ -29,7 +29,11 @@ class OpenGaussClient(DB):
 
     def fetch(self, query, params):
         from paired import CASES
-        cols = b'dst bigint, ts bigint' if query == CASES['RL'] else b'v bigint'
+        return self.fetch_params(query, params, query == CASES['RL'])
+
+    def fetch_params(self, query, params, top20=False):
+        # Also usable by standalone CRUD probes without a built mgbench.
+        cols = b'dst bigint, ts bigint' if top20 else b'v bigint'
         sql = b"SELECT * FROM pgadj.cypher('lb',$1::text,$2::jsonb) AS t(" + cols + b")"
         args = (c.c_char_p * 2)(query.encode(), json.dumps(params).encode())
         lib = self.lib

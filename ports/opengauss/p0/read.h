@@ -125,13 +125,26 @@ struct PropertyBatch {
     Datum ids[N];
     int64 keys[N];
     Scalar values[N];
-    void load()
+    void load(bool physical)
     {
-        ArrayType *a=construct_array(ids,count,INT8_TYPE,sizeof(int64),true,'d');
-        Oid type=1016; // int8[]
+        // Keep the original keys for restoring traversal order. A native
+        // tid[] predicate lets Ustore fetch with the caller's MVCC snapshot.
+        ItemPointerData tids[N];
+        Datum args[N];
+        if (physical) {
+            for (int i=0;i<count;i++) {
+                tids[i]=edgePosition(DatumGetInt64(ids[i]));
+                args[i]=PointerGetDatum(&tids[i]);
+            }
+        }
+        ArrayType *a=physical ? construct_array(args,count,27,sizeof(ItemPointerData),false,'s')
+                              : construct_array(ids,count,INT8_TYPE,sizeof(int64),true,'d');
+        Oid type=physical ? 1010 : 1016; // tid[] or int8[]
         Datum arg=PointerGetDatum(a);
         Query q;
-        q.run("SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY($1)",true,1,&type,&arg);
+        q.run(physical ?
+              "SELECT pgadj_p0.edge_ref(ctid),ts FROM pgadj_p0.edge WHERE ctid=ANY($1)" :
+              "SELECT eid,ts FROM pgadj_p0.edge WHERE eid=ANY($1)",true,1,&type,&arg);
         if (q.count!=uint32(count)) elog(ERROR,"pgadj: missing edge property row");
         int index[2*N]={};
         for (int i=0;i<count;i++) {
@@ -210,7 +223,7 @@ static void execute_read(const GraphPlan &p,int type,Result &out)
             }
             if (count && !p.filter.set) fields[DEGREE].number+=b.count;
             else {
-                if (props && b.count) b.load();
+                if (props && b.count) b.load(p.physical_edges);
                 for (int i=0;i<b.count;i++) {
                     fields[REL_ID].number=DatumGetInt64(b.ids[i]);
                     fields[REL_TS]=b.values[i];
