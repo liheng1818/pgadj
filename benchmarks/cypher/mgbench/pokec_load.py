@@ -31,16 +31,13 @@ def data(path):
 
 def emit(rows, statement):
     for pos in range(0, len(rows), 200):
-        batch = json.dumps(rows[pos:pos + 200], separators=(',', ':'))
-        print(f"""DO $load$
-DECLARE v text;
-BEGIN
-    FOR v IN SELECT value FROM json_array_elements_text($batch${batch}$batch$::json)
-    LOOP
-        PERFORM * FROM pgadj.cypher('lb', $q${statement}$q$, v::jsonb) AS r(c bigint);
-    END LOOP;
-END;
-$load$;""")
+        # Each call is a separate command, so later writes in a batch can
+        # see earlier adjacency changes through normal command snapshots.
+        print("BEGIN;")
+        for row in rows[pos:pos + 200]:
+            params = json.dumps(row, separators=(',', ':')).replace("'", "''")
+            print(f"SELECT * FROM pgadj.cypher('lb', $q${statement}$q$, '{params}'::jsonb) AS r(c bigint);")
+        print("COMMIT;")
 
 
 if __name__ == '__main__':
@@ -63,10 +60,6 @@ CREATE INDEX user_id ON pgadj_p0.person USING ubtree(id);""")
     emit(friends, 'MATCH (a:User {kid:$s}),(b:User {kid:$d}) CREATE (a)-[:Friend]->(b)')
     print("""ANALYZE pgadj_p0.person;
 ANALYZE pgadj_p0.edge;
-DO $check$
-BEGIN
-    IF (SELECT count(*) FROM pgadj_p0.person) <> 10000 OR (SELECT count(*) FROM pgadj_p0.edge) <> 121716 THEN
-        RAISE EXCEPTION 'Unexpected Pokec counts';
-    END IF;
-END;
-$check$;""")
+SELECT 1 / CASE WHEN (SELECT count(*) FROM pgadj_p0.person) = 10000
+                   AND (SELECT count(*) FROM pgadj_p0.edge) = 121716
+                THEN 1 ELSE 0 END AS pokec_counts_ok;""")
