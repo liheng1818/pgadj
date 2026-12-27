@@ -42,6 +42,7 @@ def check(db):
     compare(db, f'SELECT eid FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
     rescan(db, x, peer, typ)
     joins(db)
+    grouped(db)
     print('PASS registration, scoped hook, constant seeds and filters')
 
 
@@ -97,6 +98,35 @@ def joins(db):
                     CROSS JOIN pgadj_p0.graph_expand(a.x1ref,-1,1) x WHERE a.kid={kid}""",
             operators=('Index Scan using', 'Nested Loop'))
     print('PASS UBTree Index Scan feeding GraphExpand')
+
+
+def grouped(db):
+    # 1570 reaches some users through distinct edges. Deduplication is only
+    # correct when the query requests it. Keep a total order for LIMIT/OFFSET.
+    hops = HOPS.replace('8552', '1570')
+    table = HOPS_TABLE.replace('8552', '1570')
+    cases = [
+        ('count(*),count(DISTINCT b.id)', '', ('Aggregate',)),
+        ('b.age,count(*)', ' GROUP BY b.age ORDER BY count(*) DESC,b.age LIMIT 5 OFFSET 2',
+         ('Aggregate', 'Sort', 'Limit')),
+        ('DISTINCT b.id', ' ORDER BY b.id LIMIT 20', ('Limit', 'Sort')),
+        ('b.id', ' ORDER BY b.id LIMIT 20', ('Limit', 'Sort')),
+    ]
+    for projection, suffix, ops in cases:
+        prefix = 'SELECT ' + projection + ' '
+        actual_plan, rows = compare(db, prefix + hops + suffix, ordered=True, operators=ops)
+        expected = db.query(prefix + table + suffix)
+        require(rows == expected, f'{projection} vs table: {rows} != {expected}')
+        if not suffix:
+            total, unique = map(int, rows[0])
+            require(total > unique > 20, 'need duplicate paths')
+            print(f'PASS count and count distinct, {total} paths to {unique} users')
+        if projection.startswith('DISTINCT'):
+            require('Aggregate' in actual_plan or 'Unique' in actual_plan, actual_plan)
+            require(len(set(rows)) == len(rows) == 20, 'distinct top 20')
+    _, empty = compare(db, 'SELECT count(*) ' + HOPS.replace('8552', '3270'))
+    require(empty == [('0',)], 'empty aggregate did not produce zero')
+    print('PASS grouped and distinct top-N, offset, duplicates and empty input')
 
 
 if __name__ == '__main__':
