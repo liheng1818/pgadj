@@ -1,3 +1,4 @@
+#include "../engine/dml.h"
 #include "access/genam.h"
 #include "catalog/pg_am.h"
 #include "utils/fmgroids.h"
@@ -9,16 +10,7 @@ inline TupleTableSlot *makeSlot(Relation rel)
     return MakeSingleTupleTableSlot(RelationGetDescr(rel),false,rel->rd_tam_ops);
 }
 
-inline bool getTid(Relation rel,ItemPointerData tid,TupleTableSlot *slot)
-{
-    if (!ItemPointerIsValid(&tid) ||
-        ItemPointerGetBlockNumber(&tid)>=RelationGetNumberOfBlocks(rel)) return false;
-    alignas(8) char bytes[BLCKSZ];
-    UHeapTupleData tuple={};
-    tuple.t_bucketId=InvalidBktId;
-    tuple.disk_tuple=(UHeapDiskTuple)bytes;
-    return UHeapFetchRow(rel,&tid,GetActiveSnapshot(),slot,&tuple);
-}
+using graphDml::getTid;
 
 static void collect(StringInfo result,Relation r,UHeapTuple row,const char *label)
 {

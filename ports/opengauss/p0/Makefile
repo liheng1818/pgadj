@@ -61,7 +61,7 @@ check-architecture:
 # Standalone, optional native API probes. No PG18 parser, Lite ABI shims or SPI.
 .PHONY: probe install-probe
 probe: pgadj_p12.so
-pgadj_p12.so: $(wildcard native/*.cpp native/*.h native/*.inc) Makefile | check-env
+pgadj_p12.so: engine/dml.h $(wildcard native/*.cpp native/*.h native/*.inc) Makefile | check-env
 	$(CXX) $(CPPFLAGS) $(planflags) $(CXXFLAGS) -std=c++11 -Wno-write-strings -fPIC -shared -o $@ native/probe.cpp
 	@! nm -DC --undefined-only $@ | grep -E 'SPI_|raw_parser'
 install-probe: probe

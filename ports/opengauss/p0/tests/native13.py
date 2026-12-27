@@ -1,0 +1,56 @@
+"""Native Dense lifecycle on a disposable, empty EdgeRef installation."""
+from collections import Counter
+from cypher import cypher
+from test_db import DB, require
+
+CREATE = ('MATCH (x:V {kid:1}),(y:V {kid:$t}) '
+          'CREATE (x)-[e:R]->(y) SET e.ts=$t RETURN e.ts')
+MATCH = 'MATCH (a:V {kid:1})-[e:R]->(b:V {kid:$t}) '
+COUNT = 'MATCH (a:V {kid:1})-[e:R]->() RETURN count(e)'
+
+
+def verify(db, expected):
+    edges = Counter(db.query("SELECT src,dst,rel_type,ctid FROM pgadj_p0.edge"))
+    require(sum(edges.values()) == expected, 'wrong edge count')
+    for d, fields in [(1,'p.x1ref,n.neighbor'),(-1,'n.neighbor,p.x1ref')]:
+        found = db.query(f"""SELECT {fields},n.rel_type,pgadj_p0.edge_tid(n.eid)
+                    FROM pgadj_p0.person p CROSS JOIN pgadj_p0.neighbors(p.x1ref,7,{d}) n""")
+        require(Counter(found) == edges, f'wrong endpoints, type or EdgeRef in direction {d}')
+    require(cypher(db,COUNT) == [(str(expected),)], 'wrong Cypher count')
+
+
+def check(db):
+    for name in ['person','edge','x1','xd','dense']:
+        require(db.one(f'SELECT count(*) FROM pgadj_p0.{name}')=='0', 'requires an empty EdgeRef graph')
+    db.query("SELECT count(pgadj_p0.create_person(i,'V')) FROM generate_series(1,135)i")
+    for k in range(1,135):
+        require(cypher(db,CREATE,t=k)==[(str(k),)], 'edge create')
+    verify(db,134)
+    x=db.one("SELECT x1ref FROM pgadj_p0.person WHERE kid=1")
+    require(db.one(f"SELECT pgadj_p0.degree_counts({x},7)")=='{133,0,1}', 'wrong loop count')
+    require(int(db.one("SELECT count(*) FROM pgadj_p0.dense"))>0, 'not dense')
+    before=db.query("SELECT ctid,shard,writes,peer,eid FROM pgadj_p0.dense ORDER BY ctid")
+    db.query('BEGIN')
+    try:
+        db.query("DECLARE prior NO SCROLL CURSOR FOR SELECT pgadj_p0.degree_counts("+x+",7)")
+        require(cypher(db,CREATE,t=135)==[('135',)], 'uncommitted edge')
+        require(db.one("FETCH NEXT FROM prior")=='{133,0,1}', 'old statement snapshot')
+        verify(db,135)
+    finally:
+        db.query("ROLLBACK")
+    verify(db,134)
+    require(db.query("SELECT ctid,shard,writes,peer,eid FROM pgadj_p0.dense ORDER BY ctid")==before,
+            'changed Dense metadata after rollback')
+    delete=MATCH+'WITH e,e.ts AS old DELETE e RETURN old'
+    for k in range(134,24,-1):
+        require(cypher(db,delete,t=k)==[(str(k),)], 'delete')
+    verify(db,24)
+    db.query("SELECT pgadj_p0.maintain_dense(1)")
+    require(db.one("SELECT count(*) FROM pgadj_p0.dense")=='0','Dense not reclaimed')
+    verify(db,24)
+    print('PASS Dense promotion, old snapshot, rollback, delete, demotion and both directions')
+
+
+if __name__=='__main__':
+    with DB() as db:
+        check(db)

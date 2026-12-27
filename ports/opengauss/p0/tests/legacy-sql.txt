@@ -33,7 +33,6 @@ ports/opengauss/p0/install.sql sql 904d7a354327171145d7e8d5
 ports/opengauss/p0/install.sql sql 99df740c23344abbf4451800
 ports/opengauss/p0/install.sql sql 9e32f1ec0d1f4b4aeb638bcb
 ports/opengauss/p0/install.sql sql 9ffca8571f8dabf9b7db7235
-ports/opengauss/p0/install.sql sql a0d20a304d54901fca206117
 ports/opengauss/p0/install.sql sql b6c56d1b2a09823d624ef7b6
 ports/opengauss/p0/install.sql sql b9e78f16b8796265d0fc2375
 ports/opengauss/p0/install.sql sql bbaa4f8c8bc3d5ccbfb7430d

@@ -2,12 +2,12 @@
 
 // Bind relation identities under a statement snapshot. Never cache a borrowed
 // tuple descriptor or pass a pointer into a scan to the graph executor.
-static Relation graphRelation(const char *name)
+static Relation graphRelation(const char *name,LOCKMODE mode=AccessShareLock)
 {
     Oid ns=get_namespace_oid("pgadj_p0",false);
     Oid oid=get_relname_relid(name,ns);
     if (!OidIsValid(oid)) elog(ERROR,"pgadj: missing relation %s",name);
-    Relation r=relation_open(oid,AccessShareLock);
+    Relation r=relation_open(oid,mode);
     if (r->rd_tam_ops!=TableAmUstore || RELATION_IS_PARTITIONED(r) ||
         r->rd_rel->relkind!=RELKIND_RELATION || r->rd_rlsdesc)
         elog(ERROR,"pgadj: expected plain Ustore graph table %s without RLS",name);

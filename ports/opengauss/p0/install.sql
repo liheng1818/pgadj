@@ -215,47 +215,9 @@ RETURNS bigint[] AS '$libdir/pgadj_p0','p13_refs' LANGUAGE C STABLE STRICT NOT F
 CREATE FUNCTION pgadj_p0.block_image(tag integer, x bigint, typ integer)
 RETURNS bigint[] AS '$libdir/pgadj_p0','p13_image' LANGUAGE C IMMUTABLE STRICT NOT FENCED;
 
--- Generate fixed column expressions once at installation, not per edge.
--- Dense updates target an existing shard, checking owner, type and ordinal.
-DO $writer$
-DECLARE
-    vals text := '';
-    assignments text := '';
-    col text;
-BEGIN
-    FOR i IN 1..128 LOOP
-        col := CASE i WHEN 1 THEN 'shard' WHEN 2 THEN 'writes'
-               WHEN 3 THEN 'peer' WHEN 4 THEN 'eid' ELSE 'w'||(i-1) END;
-        IF i>1 THEN
-            vals := vals||',';
-            assignments := assignments||',';
-        END IF;
-        vals := vals||'img['||i||']';
-        assignments := assignments||col||'=img['||i||']';
-    END LOOP;
-    EXECUTE $ddl$CREATE FUNCTION pgadj_p0.put_block(img bigint[], r bigint DEFAULT 0)
-    RETURNS bigint AS $put$
-    DECLARE
-        actual tid;
-    BEGIN
-        IF array_dims(img) IS DISTINCT FROM '[1:128]' OR img[1] NOT BETWEEN -7 AND -1
-           OR img[2] >> 48 <> 1 THEN RAISE EXCEPTION 'invalid Dense image'; END IF;
-        IF r=0 THEN
-            INSERT INTO pgadj_p0.dense VALUES($ddl$||vals||$ddl$) RETURNING ctid INTO actual;
-        ELSE
-            -- Compact leaf references may change in place under the exclusive owner lock.
-            IF r >> 48 <> 3 OR img[1]=-4 THEN RAISE EXCEPTION 'invalid Dense update'; END IF;
-            UPDATE pgadj_p0.dense SET $ddl$||assignments||$ddl$
-                WHERE ctid=pgadj_p0.pos(r) AND writes=img[2]
-                  AND (shard=img[1] OR (shard IN (-3,-5) AND img[1] IN (-3,-5)))
-                  AND peer=img[3] AND w4=img[5] RETURNING ctid INTO actual;
-            IF NOT FOUND OR actual<>pgadj_p0.pos(r) THEN RAISE EXCEPTION 'Dense shard moved'; END IF;
-        END IF;
-        RETURN pgadj_p0.ref(3,actual);
-    END;
-    $put$ LANGUAGE plpgsql VOLATILE STRICT;$ddl$;
-END;
-$writer$;
+-- Lock the physical tuple before updating an existing Dense image.
+CREATE FUNCTION pgadj_p0.put_block(img bigint[], r bigint DEFAULT 0)
+RETURNS bigint AS '$libdir/pgadj_p0','p13_put_block' LANGUAGE C VOLATILE STRICT NOT FENCED;
 
 -- Directory leaves hold either an ordinary pair or (type + Group TID, 0).
 -- Rebuild directory pages only on structural changes. Leave referenced

@@ -7,6 +7,7 @@
 #include "fmgr.h"
 extern "C" { PG_MODULE_MAGIC; }
 #include "og7.h"
+#include "engine/dml.h"
 #include "spi7.h"
 #include "utils/array.h"
 

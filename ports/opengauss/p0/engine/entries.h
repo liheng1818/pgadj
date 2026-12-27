@@ -56,3 +56,56 @@ Datum p13_neighbors(PG_FUNCTION_ARGS)
     return nextNeighbor(fcinfo,true);
 }
 }
+
+extern "C" {
+PG_FUNCTION_INFO_V1(p13_put_block);
+Datum p13_put_block(PG_FUNCTION_ARGS)
+{
+    checkGraphWriter();
+    DenseBlock img;
+    readImage(PG_GETARG_ARRAYTYPE_P(0),img);
+    int64 ref=PG_GETARG_INT64(1);
+    if (img.w[0]<INTERNAL || img.w[0]>-1 || kind(img.w[1])!=X1)
+        elog(ERROR,"pgadj: invalid Dense image");
+    if (ref && (kind(ref)!=Dense || img.tag()==BRANCH))
+        elog(ERROR,"pgadj: invalid Dense update");
+    auto rel=graphRelation("dense",RowExclusiveLock);
+    if (pg_class_aclcheck(RelationGetRelid(rel),GetUserId(),ref ? ACL_UPDATE : ACL_INSERT)!=ACLCHECK_OK)
+        ereport(ERROR,(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),errmsg("pgadj: cannot write Dense")));
+    if (rel->rd_att->natts!=128) elog(ERROR,"pgadj: unexpected Dense width");
+    graphDml::WriteTarget target={};
+    target.open(rel);
+    auto row=target.slot();
+    for (int i=0;i<128;i++) {
+        auto attr=TupleDescAttr(rel->rd_att,i);
+        if (attr->attisdropped || attr->atttypid!=INT8OID || !attr->attnotnull)
+            elog(ERROR,"pgadj: unexpected Dense column");
+        row->tts_values[i]=Int64GetDatum(img.w[i]);
+        row->tts_isnull[i]=false;
+    }
+    ExecStoreVirtualTuple(row);
+    if (!ref) ExecSimpleRelationInsert(target.estate,row,&target.part);
+    else {
+        auto tid=position(ref);
+        auto old=target.slot();
+        if (!graphDml::getTid(rel,tid,old)) elog(ERROR,"pgadj: missing Dense block");
+        graphDml::lockTuple(target,tid);
+        auto word=[&](int i) {
+            bool missing;
+            Datum v=tableam_tslot_getattr(old,i+1,&missing);
+            if (missing) elog(ERROR,"pgadj: null Dense column");
+            return DatumGetInt64(v);
+        };
+        int64 tag=word(0);
+        bool headChange=(tag==SHARD || tag==TREE) && (img.tag()==SHARD || img.tag()==TREE);
+        if ((tag!=img.tag() && !headChange) || word(1)!=img.w[1] || word(2)!=img.w[2] || word(4)!=img.w[4])
+            elog(ERROR,"pgadj: stale Dense owner, type or ordinal");
+        graphDml::update(target,old,row);
+    }
+    auto actual=target.finish(row);
+    int64 result=(int64(Dense)<<STORE_SHIFT) | (int64(ItemPointerGetBlockNumber(actual))<<BLOCK_SHIFT)
+                 | ItemPointerGetOffsetNumber(actual);
+    if (ref && result!=ref) elog(ERROR,"pgadj: Dense shard moved");
+    PG_RETURN_INT64(result);
+}
+}
