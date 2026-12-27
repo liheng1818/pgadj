@@ -22,8 +22,12 @@ struct Change {
         target.estate->es_snapshot=view;
         old=target.slot();
         if (!graphDml::getTid(rel,tid,old,view)) changedBinding();
-        graphDml::lockTuple(target,tid);
+        // DELETE already takes its own Ustore tuple lock. The graph guard
+        // (pair, lifetime or physical owner) protects the checked binding
+        // through ExecSimpleRelationDelete. Avoid a second FOR UPDATE step
+        // on the same TID, especially after an off-page update.
         if (!deleting) {
+            graphDml::lockTuple(target,tid);
             row=target.slot();
             for (int i=0;i<rel->rd_att->natts;i++)
                 row->tts_values[i]=tableam_tslot_getattr(old,i+1,&row->tts_isnull[i]);
