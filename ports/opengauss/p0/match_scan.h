@@ -2,6 +2,7 @@
 // in a prepared plan. Only the current execution owns the bound state.
 
 namespace {
+#include "engine/access.h"
 struct SlotData {
     Native *native;
     int ntypes, types[MAX_TYPES];
@@ -12,18 +13,47 @@ struct StartNodes {
     int64 *refs;
     uint32 size, pos;
 
-    // Use ordinary typed predicates so that the host can choose the actual
-    // access path (including UBTree). Never assume property uniqueness.
-    void open(Native &n) {
-        Statement q;
-        q.add("SELECT a.x1ref FROM pgadj_p0.person a WHERE true");
-        n.constraints(q,SRC);
-        q.execute(true);
-        size=q.count;
-        if (size>0x3fffffffU/sizeof(int64)) elog(ERROR,"pgadj: too many start nodes");
-        if (size) refs=(int64*)palloc(sizeof(int64)*size);
-        for (uint32 i=0;i<size;i++) refs[i]=q.field(1,i).number;
-        q.clear();
+    void open(Native &n,MatchMetrics &stats) {
+        auto r=graphRelation("person");
+        int ref=graphAtt(r,"x1ref",INT8OID);
+        Filter filter={};
+        filter.bind(r,n.p);
+        if (!filter.empty) {
+            IndexAccess path={};
+            uint32 capacity=0;
+            MemoryContext owner=CurrentMemoryContext;
+            auto scratch=AllocSetContextCreate(owner,"pgadj predicate",ALLOCSET_DEFAULT_SIZES);
+            auto emit=[&](UHeapTuple row) {
+                MemoryContextSwitchTo(scratch);
+                bool keep=filter.accepts(r,row);
+                MemoryContextSwitchTo(owner);
+                MemoryContextReset(scratch);
+                if (!keep) return;
+                if (size==capacity) {
+                    if (capacity>=1U<<26) elog(ERROR,"pgadj: too many start nodes");
+                    capacity=capacity ? capacity*2 : 64;
+                    refs=(int64*)(refs ? repalloc(refs,capacity*sizeof(int64)) : palloc(capacity*sizeof(int64)));
+                }
+                refs[size++]=DatumGetInt64(required(r,row,ref));
+            };
+            for (int pass=0;pass<2 && !path.index;pass++) {
+                for (int j=0;j<filter.count;j++) {
+                    auto &t=filter.tests[j];
+                    if ((t.cmp==2)!=(pass==0)) continue;
+                    if (path.open(r,t.att,t.cmp,t.arg)) { path.seek(t.arg); break; }
+                }
+            }
+            if (path.index) {
+                ++stats.seeks;
+                while (auto row=path.next()) { CHECK_FOR_INTERRUPTS(); emit(row); }
+                path.close();
+            } else {
+                ++stats.scans;
+                visitRows(r,emit);
+            }
+            MemoryContextDelete(scratch);
+        }
+        relation_close(r,AccessShareLock);
     }
     bool next(int64 &ref) {
         if (pos>=size) return false;
@@ -90,7 +120,7 @@ struct MatchScan {
                 }
             });
         }
-        if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native);
+        if (!p->limit.set || p->limit.literal) seeds.open(*data[p->anchor].native,stats);
         stats.starts=seeds.size;
     }
     #include "match_stream.h"

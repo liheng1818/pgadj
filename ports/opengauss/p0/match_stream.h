@@ -12,8 +12,6 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
     state=CurrentMemoryContext;
     batchContext=AllocSetContextCreate(state,"pgadj graph batch",0,8192,1048576,STANDARD_CONTEXT,0,false);
     batch=(MatchBatch*)palloc0(sizeof(*batch));
-    if (SPI_connect(DestSPI,nullptr,nullptr)<0) elog(ERROR,"pgadj: cannot open graph SPI");
-    MemoryContext spi=MemoryContextSwitchTo(state);
     setup(graph,params);
     demand.bind(*p);
     for (int j=0;j<p->ncols;j++) {
@@ -30,8 +28,6 @@ void start(MatchProgram *plan,TupleDesc result,Datum graph,Datum params) {
         if (attr->attisdropped || type!=attr->atttypid)
             elog(ERROR,"pgadj: invalid column type at position %d",j+1);
     }
-    MemoryContextSwitchTo(spi);
-    if (SPI_finish()<0) elog(ERROR,"pgadj: cannot close graph SPI");
 }
 #include "match_render.h"
 

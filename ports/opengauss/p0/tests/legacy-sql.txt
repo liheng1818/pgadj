@@ -74,12 +74,7 @@ ports/opengauss/p0/match_batch.h sql-text 95466bbf96ec60ce74ba52e2
 ports/opengauss/p0/match_batch.h sql-text 969f67ff09aba2d7e05ba0f8
 ports/opengauss/p0/match_batch.h wrapper 5a2c536d89a486f282305104
 ports/opengauss/p0/match_batch.h wrapper 70173b8401d14fab21d5dd5c
-ports/opengauss/p0/match_scan.h sql-text 85fa78fb596f24f9ca9d8a2b
-ports/opengauss/p0/match_scan.h wrapper 5a2c536d89a486f282305104
-ports/opengauss/p0/match_scan.h wrapper 70173b8401d14fab21d5dd5c
 ports/opengauss/p0/match_stream.h spi 2922c321be12518db1f93bc7
-ports/opengauss/p0/match_stream.h spi 297f539007b0c9adb0ba838b
-ports/opengauss/p0/match_stream.h spi 40e4c5d0b26dda533abae577
 ports/opengauss/p0/match_stream.h spi 4e043df0abecdc8cb6561437
 ports/opengauss/p0/match_stream.h spi 5511d4f7d937b60e33fadb10
 ports/opengauss/p0/match_stream.h spi 8e54cd9d7102dbed9baf8c70

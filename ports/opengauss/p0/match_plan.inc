@@ -145,6 +145,8 @@ void describeMatch(ExtensiblePlanState *node,List*,ExplainState *es)
     if (!es->analyze) return;
     MatchMetrics total=s->completed;
     total.add(s->now);
+    ExplainPropertyLong("UBTree starts",total.seeks,es);
+    ExplainPropertyLong("Ustore scans",total.scans,es);
     for (int i=0;i<p.nsteps;i++) {
         auto m=total.steps[i];
         if (p.steps[i].search==GM_BFS) {

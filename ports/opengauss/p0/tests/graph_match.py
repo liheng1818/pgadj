@@ -22,6 +22,13 @@ def graph_plan(db, sql, *operators):
 def check(db):
     enable(db)
     start = 'MATCH (s:User {id:1570})'
+    graph_plan(db, match(start + ' RETURN s.id'), 'UBTree starts: 1', 'Ustore scans: 0')
+    graph_plan(db, match('MATCH (n:User) RETURN count(*)'), 'Ustore scans: 1')
+    interval = match('MATCH (n:User) WHERE n.id>=9995 AND n.id<9998 RETURN n.id')
+    graph_plan(db, interval, 'UBTree starts: 1')
+    require(sorted(db.query(interval)) == [('9995',),('9996',),('9997',)], 'UBTree range and residual')
+    require(db.one(match('MATCH (n:User {id:$id}) RETURN count(*)',params="'{\"id\":null}'::jsonb")) == '0', 'NULL key')
+
     hops = match(start + '-->()-->(n) RETURN count(*)')
     graph_plan(db, hops, 'Step 2: Fixed', 'Topology matches: 332', 'Property batches: 0',
                'Vertex rows fetched: 0', 'Edge rows fetched: 0')

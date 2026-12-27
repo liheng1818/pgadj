@@ -2,11 +2,11 @@
 #include "match.h"
 
 struct MatchMetrics {
-    int64 starts, arcs, expansions, matches, rejected, visits, duplicate, batches,
+    int64 seeks,scans,starts, arcs, expansions, matches, rejected, visits, duplicate, batches,
           vertices, edges, hits, stopped, emitted, maxDepth;
     struct Step { int64 opens, examined, repeated, yields; } steps[GM_STEPS];
     void add(const MatchMetrics &m) {
-        starts+=m.starts; arcs+=m.arcs; expansions+=m.expansions;
+        seeks+=m.seeks; scans+=m.scans; starts+=m.starts; arcs+=m.arcs; expansions+=m.expansions;
         matches+=m.matches; rejected+=m.rejected; visits+=m.visits;
         duplicate+=m.duplicate; batches+=m.batches; vertices+=m.vertices;
         edges+=m.edges; hits+=m.hits; stopped+=m.stopped; emitted+=m.emitted;
