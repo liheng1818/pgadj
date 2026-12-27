@@ -26,7 +26,7 @@ char name[] = "pgadj.GraphExpand";
 struct State {
     ExtensiblePlanState node;
     GraphReader* cursor;
-    Datum args[5];
+    ExprState* args[5];
     bool started, done;
 };
 
@@ -42,9 +42,7 @@ void begin(ExtensiblePlanState* node, EState*, int)
     int i = 0;
     ListCell* lc;
     foreach (lc, plan->extensible_exprs) {
-        Const* c = (Const*)lfirst(lc);
-        if (c->constisnull) s->done = true;
-        s->args[i++] = c->constvalue;
+        s->args[i++] = ExecInitExpr((Expr*)lfirst(lc), &node->ss.ps);
     }
 }
 
@@ -54,7 +52,18 @@ TupleTableSlot* pull(ScanState* scan)
     auto out = ExecClearTuple(scan->ss_ScanTupleSlot);
     if (s->done) return out;
     if (!s->started) {
-        startGraphReader(s->cursor, s->args);
+        // Like the PG CustomScan, evaluate only when the outer Params exist.
+        // All five inputs are pass-by-value. A NULL argument means zero rows.
+        Datum args[5];
+        for (int i = 0; i < 5; ++i) {
+            bool isNull = false;
+            args[i] = ExecEvalExprSwitchContext(s->args[i], scan->ps.ps_ExprContext, &isNull);
+            if (isNull) {
+                s->done = true;
+                return out;
+            }
+        }
+        startGraphReader(s->cursor, args);
         s->started = true;
     }
     int64 row[4];
@@ -88,7 +97,7 @@ void rescan(ExtensiblePlanState* node)
 {
     State* s = (State*)node;
     finish(node);
-    if (s->started) s->started = s->done = false;
+    s->started = s->done = false;
     // No base RTI for EvalPlanQual. Do not index es_epqScanDone[-1].
     if (node->ss.ps.state->es_epqScanDone)
         elog(ERROR, "pgadj: GraphExpand does not support row-lock rechecks");
@@ -145,9 +154,14 @@ void consider(PlannerInfo* root, RelOptInfo* rel, Index idx, RangeTblEntry* e)
     List* qualified = list_make2(makeString(pstrdup("pgadj_p0")), makeString(label));
     if (f->funcid != LookupFuncName(qualified, 5, types, true)) return;
     auto base = (Path*)linitial(rel->pathlist);
-    if (base->pathtype != T_FunctionScan || base->param_info) return;
+    if (base->pathtype != T_FunctionScan) return;
     ListCell* lc;
-    foreach (lc, f->args) if (!IsA(lfirst(lc), Const)) return;
+    // Do not change evaluation semantics of volatile or set-valued inputs.
+    // Keep Vars in extensible_exprs for create_extensible_plan to parameterize.
+    foreach (lc, f->args) {
+        Node* a = (Node*)lfirst(lc);
+        if (!IsA(a, Const) && !IsA(a, Param) && !IsA(a, Var)) return;
+    }
     auto p = makeNode(ExtensiblePath);
     p->path = *base;  // Preserve the original distribution, cost and row estimates.
     NodeSetTag(&p->path, T_ExtensiblePath);

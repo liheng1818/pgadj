@@ -40,7 +40,23 @@ def check(db):
                  f'{x},-1,1,0,1', 'NULL::bigint']:
         compare(db, f'SELECT * FROM pgadj_p0.graph_expand({args})')
     compare(db, f'SELECT eid FROM pgadj_p0.graph_expand({x}) WHERE rel_type={typ}')
+    rescan(db, x, peer, typ)
     print('PASS registration, scoped hook, constant seeds and filters')
+
+
+def rescan(db, x, peer, typ):
+    # Different direction, empty seed between nonempty ones, repeated seed,
+    # typed peer and per-seed limits. Preserve duplicates and unmatched rows.
+    values = f"""(VALUES (1,{x}::bigint,-1,1,0::bigint,1::bigint),
+                        (2,NULL,-1,1,0,-1), (3,{peer},-1,-1,0,-1),
+                        (4,{x},{typ},1,{peer},-1), (5,{x},-1,1,0,1),
+                        (6,{x},-1,0,0,0)) AS s(i,seed,t,d,peer,lim)"""
+    sql = f"""SELECT s.i,n.neighbor,n.eid,n.rel_type,n.direction FROM {values}
+              CROSS JOIN pgadj_p0.graph_expand(s.seed,s.t,s.d,s.peer,s.lim) n"""
+    actual_plan, rows = compare(db, sql, operators=('Nested Loop', 'loops=6'))
+    require({int(r[0]) for r in rows} == {1, 3, 4, 5}, actual_plan)
+    compare(db, sql.replace('CROSS JOIN', 'LEFT JOIN') + ' ON true')
+    print('PASS six correlated scans including empty, NULL and repeated inputs')
 
 
 if __name__ == '__main__':
