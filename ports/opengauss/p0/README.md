@@ -2,6 +2,8 @@
 
 本目录是独立的存储实验，针对单节点、PG 兼容模式、8 KiB 页、64 位 openGauss 7.0.0。只在独立测试实例使用。原 PostgreSQL 18 代码、构建和磁盘格式不变。此版本沿用 pgadj_p0 命名空间，但 XD 表定义、动态库与函数签名已变更。请在空测试库中配套安装，旧引用不可导入。
 
+性能测试见 [上游 mgbench 与 pgadj C++ 适配器](../../../benchmarks/cypher/mgbench/README.md)。下文的历史成绩使用旧客户端，不能与新基线混用。固定环快照回归在独立空库中运行 `python3 tests/ring_snapshot.py`。
+
 ## P4 · EdgeRef、原生属性与多标签
 
 [建表、属性读写、标签、关系类型和索引](P4-properties.md) · [本地 GraphCRUD 对比](results/p4/README.md)
@@ -10,7 +12,7 @@ P4 在点表和边表的原生列上读写属性，直接使用 UBTree。支持�
 
 默认安装 `install.sql` 仍使用 EID。新方案在独立空库执行 `install_edgeref.sql`，使用 16 字节邻接和稳定分片路由，边表无独立 EID、序列、主键索引或 E1。两种安装共用动态库。旧版 EdgeRef 的编码已变，禁止直接替换动态库后复用旧图，请在空库重建。
 
-[可调搬迁率与并发的 EU 短测](EdgeRef-bench.md) · [当前设计、回归与 EU 对比](P4-4.md) · [P4-0 首版历史结果](P4-0.md)
+[当前设计、回归与 EU 对比](P4-4.md) · [P4-0 首版历史结果](P4-0.md)
 
 ## P3 应用入口（默认 EID 安装）
 
@@ -34,35 +36,15 @@ SELECT * FROM pgadj.cypher('lb',
 - 仅对专用库管理员开放。加载进程内扩展需要与目标实例匹配的 openGauss 7.0.0 SDK。另需 **PostgreSQL 18 服务端头文件**，设置 PG18_INCLUDEDIR 或确保 pg_config 对应 18 版。仅用于语法树的独立 C 编译单元，不需要 PostgreSQL 运行实例或链接 PostgreSQL 库。Lite 的 SPI 与返回集合 ABI 位于 spi7.h 和 og7.h。
 - 在新安装的空库运行 `python3 tests/cypher.py`，验证 8 个会话竞争同一个 MERGE、旧快照、错误回滚、过滤、排序、计数与删除。该脚本保留部分数据。
 
-## P3-6 · mgbench GraphCRUD 端到端校验
-
-环境沿用下方部署说明。构建 mgbench 前先安装 [Python 依赖](../../../benchmarks/cypher/mgbench/requirements.txt)，准备与 [UPSTREAM](../../../benchmarks/cypher/mgbench/UPSTREAM) 对应的 Memgraph tests/mgbench 目录。使用新的构建目录，旧的 Python 驱动没有 openGauss 分支。这里的命令在 ports/opengauss/p0 下执行。
-
-```bash
-export MGBENCH="$PWD/../../../build/mgbench-og"
-mkdir -p "$(dirname "$MGBENCH")"
-bash ../../../benchmarks/cypher/mgbench/build.sh /path/to/memgraph/tests/mgbench "$MGBENCH"
-# 或用 build.sh --fetch "$MGBENCH" 从上游取固定版本
-# 在已安装 P3 的独立空图上运行，PGHOST / PGPORT / PGUSER / PGDATABASE 指向该实例
-python3 tests/graphcrud.py --vertices 320 --edges 3200 --distribution uniform \
-    --threads 1,4 --warmup 4 --count 16
-```
-
-- 由仓库的 mgbench GraphCrud 工作负载和 Python 多进程客户端实际运行 12 个 CRUD 查询、hot 和 mix。沿用 GraphCRUD 的参数生成、屏障、重试和逐请求结果检查。单端验证不需要运行 PostgreSQL 或 Neo4j。测试不包括另一个图模型上的 Demo。
-- 使用目标 openGauss 的 libpq，PQexecParams 将 Cypher 原文和 JSON 参数分别传给 pgadj.cypher。初始导入也使用 NC、EC 原始语句。时间窗口之外使用独立的存储解码器和 mgbench 的预期变更模型全量核对顶点、属性、边、双向邻接与物理引用。
-- 四种分布为 uniform、supernode、powerlaw、zipfian。每次使用新库。运行器创建独立的 og-graphcrud- 结果目录，保存 plan.json、driver.log、raw/ 下逐窗口 JSON 及核对成功后的 summary.json。原始 JSON 以 pgadj 为 vendor，摘要标识 openGauss。正式计数不包含导入和预热，预热写入计入最终图。
-- 这是小规模正确性运行器。串行 Cypher 导入和全量校验不适用于直接装载大图。扩大并发时需同时增加 warmup 和 count 到至少最大并发数，并留足独立写键和数据库连接数。额外的存储读接口用于时间窗口以外的核对。
-
-## 四项能力
+## 存储能力
 
 | 项目 | 实现 | 验证 |
 |---|---|---|
 | 物理引用直达 | C++ 通过 UHeapFetch 读取指定块和行指针，整个遍历使用调用语句的快照。物化遍历对每个用到的 Store 只打开一次关系，逐条返回游标在返回前关闭关系 | 8 跳环形读取、跨页和回绕，三个邻接 Store 都没有索引 |
 | 记录地址稳定 | 固定宽度、非空 bigint，按 TID 和布局标志更新，RETURNING 检查实际 TID。地址变化或记录缺失会中止事务 | 每次写检查位置，每个窗口核对全部物理引用和计数 |
 | 快照与回滚 | X1、XD、Dense 由 Ustore 管理，无 slot_history 和 retired_aux | 同一语句更新后读取旧邻接，模拟 XD 迁移并删除旧行，独立会话验证 REPEATABLE READ、提交、回滚、并发删点与加边、原地址复用 |
-| 争用与写放大 | 比较单热点和 32 个 Dense 叶块，比较同一 XD 中相邻和分散字段。使用 Ustore 事务槽和原生 WAL | 记录 TPS、平均时延、P50/P95/P99、等待、WAL/次、UNDO 状态。每个窗口检查有无丢写、错写和地址变化 |
 
-## 两种测试
+## 图模型
 
 - **可删改图**使用提供业务键的示例表 person(kid, name, x1ref) 和 edge(eid, src, dst, rel_type)。两个端点保存物理 X1Ref。对外写接口只收业务键。add_edge 的第四个参数是 0～65535 的关系类型，省略时为 1。每个 X1 内联 5 个邻接项，溢出后由 XD 承载稀疏邻接，正 EID 表示出边，负 EID 表示入边，自环占一个正值槽。超出容量时整个操作回滚。删除时从 X1、XD 和 Dense 取边号，按 EID 和端点核对并删除边，同时清除对端的邻接。三张邻接表都没有索引。
 - **固定压测图**是 seed(n) 生成的有向环和一个带 32 个叶块的热点目录。仅固定图允许 replace_arc 和跨窗口缓存引用。它测量物理邻接替换，一次调用不代表双端 EC。固定图和可删改图各用一个空测试库。
@@ -80,7 +62,7 @@ python3 tests/graphcrud.py --vertices 320 --edges 3200 --distribution uniform \
 
 1. 使用独立的 openGauss 7.0.0 单节点实例，确认 Ustore 已启用、undo_zone_count 非零、连接数有足够余量。96 并发使用 96 条常驻工作连接和 1 条观察连接，建议至少留 110 个可用连接并关闭该测试实例的线程池复用。只使用空的 PG 兼容测试库。不要覆盖已有实例的同名动态库。
 2. 使用与目标实例匹配的头文件、C++ 工具链和库。以实例安装用户运行，设置 GAUSSHOME、PGHOST、PGPORT、PGUSER、PGDATABASE，确保本机 gsql 和 libpq 可以非交互连接。使用测试库管理员加载进程内扩展，并读取统计视图。Python 驱动支持 libpq 连接环境变量，包括可选的 PGPASSWORD。
-3. 在本目录执行下列命令。bench.py 仅依赖 Python 3.8+ 标准库和目标实例的 libpq.so。不要使用 PostgreSQL 的 libpq 代替。
+3. 在本目录执行下列命令。存储回归测试仅依赖 Python 3.8+ 标准库和目标实例的 libpq.so。不要使用 PostgreSQL 的 libpq 代替。
 
 ```bash
 set -euo pipefail
@@ -94,7 +76,7 @@ make
 make install
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f install.sql
 gsql -X -d "$PGDATABASE" -v ON_ERROR_STOP=1 -f tests/smoke.sql
-python3 tests/test_bench.py
+
 python3 tests/transitions.py
 python3 tests/lifecycle.py --rounds 16 --timeout 60
 ```
@@ -104,14 +86,6 @@ smoke.sql 必须返回 checks_passed=14 及 remaining_vertices=0。测试夹具�
 在另一个空库安装后，运行 `python3 tests/reclaim.py --timeout 90` 检查 XD 回收。该脚本会提交测试数据，依次验证四次升档与四次降档的旧快照和回滚，随后跨会话执行普通 VACUUM 并反复增删，直到观察到相同页号和槽号分给不同顶点。超时会报错，不能仅根据表大小判断精确复用。
 
 在单独的空库安装后，运行 `python3 tests/migration_races.py --workers 8` 检查并发迁移。脚本需要工作连接以外的两个会话和读取 pg_locks 的权限。每次迁移先保持写事务未提交，确认其他写进程确实在等待，再提交并核对旧快照、新邻接和 XD 归属。还会验证双端同时晋升后回滚、反向写入、无关顶点并行写入、删点与迁移竞争以及相邻顶点同时删除。脚本会提交测试数据。
-
-要跑原有微基准，先在另一个空测试库执行 install.sql，然后运行下面的命令。
-
-```bash
-python3 tests/bench.py --clients 1,32,96 --nodes 8192 --warmup 2 --seconds 10 --out p0-results.jsonl
-```
-
-bench.py 会一次性装入数据并保留结果供检查。脚本拒绝覆盖已有结果文件。重复完整测试请使用另一个新库和新结果路径。无需重新启动其他数据库。
 
 ## 可删改图示例
 
@@ -140,23 +114,6 @@ ROLLBACK;
 - X1 每行有 16 个 bigint，共 128B 有效载荷。前六项依次为布局标志、最小分片数、标签、写计数、XD 引用和 Dense 根引用。后面是五对邻接引用与带方向的 EID。固定图的 XD 和 Dense 分别为 1536B 和 1024B。Dense 根的 shard 为 0，第 1 至 32 个字保存叶引用。
 - walk(ref,hops,route) 返回终点 X1Ref，空路径缺少下一跳时返回 NULL。默认 route=-1 先选稀疏邻接，稀疏部分为空时再选 Dense 中的首个邻接，不过滤方向。固定图可指定 0 经 XD 或 1 至 32 经 Dense 叶，只有首跳用指定路径。word(ref,idx) 按零起始字序号读取。
 - 发行包开发头缺少 Ustore 内部类型，og7.h 将少量内部 ABI 声明集中管理。依据 [7.0.0 的元组布局](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/include/access/ustore/knl_utuple.h#L144-L183) 和 [UHeapFetch](https://github.com/opengauss-mirror/openGauss-server/blob/2397a86f246a072012668abd83d5d5cf38edb254/src/gausskernel/storage/access/ustore/knl_uheap.cpp#L1096-L1156)。本地验证用 openGauss-Lite 7.0.0 build 2397a86f x86_64。编译断言不能替代跨构建 ABI 验证，其他构建需先核对符号与结构。禁止在生产实例加载。
-
-## 如何解读结果
-
-| case | 一次请求 | 要回答的问题 |
-|---|---|---|
-| walk8 | 起点引用已在客户端，8 跳加终点可见性检查 | 原生直接遍历能否正确扩展 |
-| x1 | 随机替换 128B 主行中的一对引用和 EID | 小记录的同页写竞争 |
-| xd | 随机替换 1536B 中相邻的计数、邻居、EID | 相邻字段写日志量 |
-| xd_far | 同样的逻辑操作，实验用 EID 放在第 191 号字 | 变化范围拉大后的 WAL 差异 |
-| hot1 | 所有连接写节点 1 的第一个叶块 | 单行串行化上限 |
-| hot32 | 同一节点，均匀选择 32 个叶块 | 分散热点的效果 |
-
-计时窗口前单独预热。活跃客户端每个进程独占一个长连接，其余连接保持空闲。每次调用独立自动提交，无失败重试。时延含客户端请求与响应，按微秒直方图合并。写入窗口会按记录累计已完成操作数，并用服务端返回的更新序号找出最后一次写入，逐条校验计数、目标和 EID。异常立即退出。末行应有 result=PASS 和 timed_windows=18。
-
-- 核对 dense_leaf_pages 是否接近 32。fillfactor=20 是本次隔离叶块页面争用的实验参数。等待通过 pg_thread_wait_status 每约 200ms 采样，mean_backends 为每个状态的平均活跃后端数。
-- wal_bytes_per_op 根据实例写入 LSN 差值计算，受其他写入、全页镜像和检查点影响。undo_before 和 undo_after 分别报告 gs_stat_undo() 的 curr_used_undo_size、total_undo_chain_len、max_undo_chain_len，保留数据库原单位。它们是实例状态，不能相减充当单次写入的 UNDO 字节数。
-- tests/wal.sql 是可选的单事务复查。在另一个空 P0 库先提交 SELECT pgadj_p0.seed(8192)，再运行该文件。四轮按相邻、分散、分散、相邻顺序各写 1,000 次，verified 应为 1,000，随后回滚。此结果不等同于并发自动提交的日志量。
 
 ## 本地验证范围
 
@@ -236,5 +193,4 @@ scan_profile 接受相同参数。数组依次为结果条数、检查的邻接�
 
 - `python3 tests/tree_capacity.py` 写入同一顶点、同一类型的 4,608 条自环，超过原有 64 × 60 容量。核对全量游标、度数、物理布局和提前停止。
 - `python3 tests/tree_races.py` 检查分裂、同片等待、降级提交和回滚、旧快照、方向和邻居过滤。等待期间路由从 Dense 退回稀疏时，旧的共享锁计划会返回 40001，需要重试整个事务。
-- `python3 tests/dense_bench.py --clients 8 --requests 384 --distribution sequential` 检查双热点真实增边、遍历前 20 条、删边。换新库并指定 one-bucket 可将全部增删请求集中到一个逻辑桶。每个窗口请求总数相同，窗口外核对所有物理块和预期边。输出 TPS、时延分位数、WAL/次、UNDO、等待采样、分片页数及树形变化。日志量是实例级差值，运行时避免其他负载。Python 驱动用作诊断，结果不能代替独立性能机器上的吞吐测试。
 - 恢复验证只在可丢弃的独立实例执行，开启 fsync 和 synchronous_commit。运行 `python3 tests/recovery.py prepare`，等待 READY。脚本保留一个未提交事务 180 秒，期间由外部测试环境异常终止该实例。准备脚本预期断连，它本身不会停止数据库。重启同一实例，确认日志完成 redo 后直接运行 `python3 tests/recovery.py verify`，中间不要重装或重置数据。四个顶点分别覆盖已提交的树增长和降级、未提交的降级和树增长。验证逻辑边、物理引用、度数、游标、布局及恢复后写入。正常超时回滚不能替代崩溃测试。

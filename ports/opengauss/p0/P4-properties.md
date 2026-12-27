@@ -54,13 +54,4 @@ SELECT * FROM pgadj.cypher('lb',
 
 ## 验证
 
-在独立空库安装 EdgeRef 后运行 `python3 tests/p4_properties.py`。用另一组空库运行双库短测。提前按 README 构建 MGBENCH，配置 openGauss 的连接环境，Neo4j 使用独立空实例、回环地址和无认证 Bolt。两端的测试数据都会保留。不要在仍需保留现有数据的实例上运行。
-
-```bash
-export PG_MAX_CONNECTIONS=128
-export NEO_PORT=17839
-python3 tests/graphcrud_pair.py --vertices 4000 --edges 32000 \
-  --distribution uniform --threads 1,32,96 --warmup 96 --count 288
-```
-
-程序输出到当前目录下的新 paired-og-* 目录。数据初始化不计时。GraphCRUD 的原始 12 项、hot 和 mix 均通过 mgbench 固定请求客户端执行。逐请求验证返回值，逐窗口检查两端请求摘要，并独立核对最终点、边、属性和 pgadj 全部双向邻接。标准测试只用 V、R、kid、ts，新增的通用属性与多标签另由专项回归验证。
+在独立空库安装 EdgeRef 后运行 `python3 tests/p4_properties.py`。双库性能测试使用[上游 mgbench](../../../benchmarks/cypher/mgbench/README.md)。

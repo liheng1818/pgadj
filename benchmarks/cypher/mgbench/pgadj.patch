@@ -1,0 +1,550 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3,3 +3,9 @@
+ add_executable(${test_prefix}client client.cpp)
+ set_target_properties(${test_prefix}client PROPERTIES OUTPUT_NAME client)
+ target_link_libraries(${test_prefix}client mg-communication nlohmann_json::nlohmann_json)
++
++# Use libpq and headers from the selected openGauss or PostgreSQL SDK.
++find_path(PGADJ_INCLUDE_DIR libpq-fe.h PATH_SUFFIXES postgresql REQUIRED)
++find_library(PGADJ_LIBPQ NAMES pq REQUIRED)
++target_include_directories(${test_prefix}client PRIVATE "${PGADJ_INCLUDE_DIR}")
++target_link_libraries(${test_prefix}client "${PGADJ_LIBPQ}")
+--- a/client.cpp
++++ b/client.cpp
+@@ -9,7 +9,10 @@
+ // by the Apache License, Version 2.0, included in the file
+ // licenses/APL.txt.
+
++#include "pgadj.hpp"
++
+ #include <algorithm>
++#include <optional>
+ #include <atomic>
+ #include <chrono>
+ #include <filesystem>
+@@ -66,7 +69,54 @@
+              "If all queries are executed, and there is still time, queries are rerun again."
+              "If the time runs out, the client is done with the job and returning results.");
+
++DEFINE_bool(pgadj, false, "Use pgadj.cypher through libpq instead of Bolt.");
++DEFINE_bool(preloaded, false, "Use one existing database without creating it.");
++
+ using bolt_map_t = memgraph::communication::bolt::map_t;
++
++// Bind once when reading the upstream JSONL input, before starting workers.
++struct Parameters {
++  bolt_map_t bolt;
++  std::string json;
++};
++
++class Transport {
++  using Bolt = memgraph::communication::bolt::Client;
++  using Data = memgraph::communication::bolt::QueryData;
++  std::optional<Bolt> bolt_;
++  std::optional<pgadj::Session> pg_;
++
++ public:
++  explicit Transport(memgraph::communication::ClientContext &context) {
++    if (!FLAGS_pgadj) bolt_.emplace(context);
++  }
++
++  void Connect(const memgraph::io::network::Endpoint &endpoint, const std::string &user,
++               const std::string &password) {
++    if (bolt_) return bolt_->Connect(endpoint, user, password);
++    try {
++      pg_.emplace();
++    } catch (const std::exception &e) {
++      std::cerr << "pgadj connection failed: " << e.what() << std::endl;
++      std::exit(EXIT_FAILURE);
++    }
++  }
++
++  Data Execute(const std::string &query, const Parameters &params, const bolt_map_t &extras) {
++    if (bolt_) return bolt_->Execute(query, params.bolt, extras);
++    try {
++      return pg_->execute<Data>(query, params.json);
++    } catch (const std::exception &e) {
++      std::cerr << "pgadj query failed: " << e.what() << std::endl;
++      std::exit(EXIT_FAILURE);
++    }
++  }
++
++  void Close() {
++    if (bolt_) bolt_->Close();
++    pg_.reset();
++  }
++};
+
+ std::random_device rd;
+ std::mt19937 gen(rd());  // Mersenne Twister RNG
+@@ -84,8 +134,8 @@
+   return dbs[rnd_index];
+ }
+
+-std::pair<bolt_map_t, uint64_t> ExecuteNTimesTillSuccess(memgraph::communication::bolt::Client *client,
+-                                                         const std::string &query, const bolt_map_t &params,
++std::pair<bolt_map_t, uint64_t> ExecuteNTimesTillSuccess(Transport *client,
++                                                         const std::string &query, const Parameters &params,
+                                                          int max_attempts, std::string const &db) {
+   bolt_map_t const extras{{"db", db}};
+   for (uint64_t i = 0; i < max_attempts; ++i) {
+@@ -106,8 +156,8 @@
+
+ // Validation returns results and metadata
+ std::pair<bolt_map_t, std::vector<std::vector<memgraph::communication::bolt::Value>>>
+-ExecuteValidationNTimesTillSuccess(memgraph::communication::bolt::Client *client, const std::string &query,
+-                                   const bolt_map_t &params, int max_attempts, std::string const &db) {
++ExecuteValidationNTimesTillSuccess(Transport *client, const std::string &query,
++                                   const Parameters &params, int max_attempts, std::string const &db) {
+   bolt_map_t const extras{{"db", db}};
+
+   for (uint64_t i = 0; i < max_attempts; ++i) {
+@@ -245,7 +295,7 @@
+   return statistics;
+ }
+
+-void ExecuteTimeDependentWorkload(const std::vector<std::pair<std::string, bolt_map_t>> &queries,
++void ExecuteTimeDependentWorkload(const std::vector<std::pair<std::string, Parameters>> &queries,
+                                   std::ostream *stream) {
+   std::vector<std::thread> threads;
+   threads.reserve(FLAGS_num_workers);
+@@ -260,7 +310,6 @@
+   std::atomic<bool> run(false);
+   std::atomic<uint64_t> ready(0);
+   std::atomic<uint64_t> position(0);
+-  std::atomic<bool> start_workload_timer(false);
+
+   std::chrono::time_point<std::chrono::steady_clock> workload_start;
+   std::chrono::duration<double> time_limit = std::chrono::seconds(FLAGS_time_dependent_execution);
+@@ -268,7 +317,7 @@
+     threads.emplace_back([&, worker]() {
+       memgraph::io::network::Endpoint endpoint(FLAGS_address, FLAGS_port);
+       memgraph::communication::ClientContext context(FLAGS_use_ssl);
+-      memgraph::communication::bolt::Client client(context);
++      Transport client(context);
+       client.Connect(endpoint, FLAGS_username, FLAGS_password);
+
+       ready.fetch_add(1, std::memory_order_acq_rel);
+@@ -278,24 +327,15 @@
+       auto &duration = worker_duration[worker];
+       auto &query_duration = worker_query_durations[worker];
+
+-      // After all threads have been initialised, start the workload timer
+-      if (!start_workload_timer.load()) {
+-        workload_start = std::chrono::steady_clock::now();
+-        start_workload_timer.store(true);
+-      }
+-
+       memgraph::utils::Timer worker_timer;
+       while (std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() -
+                                                                        workload_start) < time_limit) {
+-        auto pos = position.fetch_add(1, std::memory_order_acq_rel);
+-        if (pos >= size) {
+-          /// Get back to initial position
+-          position.store(0, std::memory_order_release);
+-          pos = position.fetch_add(1, std::memory_order_acq_rel);
+-        }
++        // A concurrent reset races other workers and can index past the batch.
++        const auto pos = position.fetch_add(1, std::memory_order_relaxed) % size;
+         const auto &query = queries[pos];
+         memgraph::utils::Timer query_timer;
+-        auto ret = ExecuteNTimesTillSuccess(&client, query.first, query.second, FLAGS_max_retries, "memgraph");
++        auto ret = ExecuteNTimesTillSuccess(&client, query.first, query.second, FLAGS_max_retries,
++                                         FLAGS_preloaded ? FLAGS_databases : "memgraph");
+         query_duration.emplace_back(query_timer.Elapsed().count());
+         retries += ret.second;
+         metadata.Append(ret.first);
+@@ -308,6 +348,7 @@
+   // Synchronize workers and collect runtime.
+   while (ready.load(std::memory_order_acquire) < FLAGS_num_workers) std::this_thread::yield();
+
++  workload_start = std::chrono::steady_clock::now();
+   run.store(true, std::memory_order_release);
+   for (int i = 0; i < FLAGS_num_workers; ++i) {
+     threads[i].join();
+@@ -349,7 +390,7 @@
+   (*stream) << summary.dump() << '\n';
+ }
+
+-void ExecuteWorkload(const std::vector<std::pair<std::string, bolt_map_t>> &queries, std::ostream *stream,
++void ExecuteWorkload(const std::vector<std::pair<std::string, Parameters>> &queries, std::ostream *stream,
+                      std::vector<std::string> const &dbs) {
+   std::vector<std::thread> threads;
+   threads.reserve(FLAGS_num_workers);
+@@ -375,7 +416,7 @@
+     threads.emplace_back([&, worker_id, min_db_idx, max_db_idx]() {
+       memgraph::io::network::Endpoint endpoint(FLAGS_address, FLAGS_port);
+       memgraph::communication::ClientContext context(FLAGS_use_ssl);
+-      memgraph::communication::bolt::Client client(context);
++      Transport client(context);
+       client.Connect(endpoint, FLAGS_username, FLAGS_password);
+
+       ready.fetch_add(1, std::memory_order_acq_rel);
+@@ -449,7 +490,7 @@
+ }
+
+ /// Validation mode works on single thread with 1 query.
+-void ExecuteValidation(const std::vector<std::pair<std::string, bolt_map_t>> &queries, std::ostream *stream) {
++void ExecuteValidation(const std::vector<std::pair<std::string, Parameters>> &queries, std::ostream *stream) {
+   spdlog::info("Running validation mode, number of workers forced to 1");
+   FLAGS_num_workers = 1;
+
+@@ -461,13 +502,14 @@
+
+   memgraph::io::network::Endpoint endpoint(FLAGS_address, FLAGS_port);
+   memgraph::communication::ClientContext context(FLAGS_use_ssl);
+-  memgraph::communication::bolt::Client client(context);
++  Transport client(context);
+   client.Connect(endpoint, FLAGS_username, FLAGS_password);
+
+   if (size == 1) {
+     const auto &query = queries[0];
+     memgraph::utils::Timer timer;
+-    auto ret = ExecuteValidationNTimesTillSuccess(&client, query.first, query.second, FLAGS_max_retries, "memgraph");
++    auto ret = ExecuteValidationNTimesTillSuccess(&client, query.first, query.second, FLAGS_max_retries,
++                                         FLAGS_preloaded ? FLAGS_databases : "memgraph");
+     metadata.Append(ret.first);
+     results = ret.second;
+     duration = timer.Elapsed().count();
+@@ -504,11 +546,14 @@
+ int main(int argc, char **argv) {
+   gflags::ParseCommandLineFlags(&argc, &argv, true);
+
+-  spdlog::info("Running a bolt client with following settings:");
++  if (FLAGS_preloaded && !FLAGS_pgadj) {
++    if (FLAGS_username.empty()) FLAGS_username = pgadj::setting("NEO4J_USERNAME", "");
++    if (FLAGS_password.empty()) FLAGS_password = pgadj::setting("NEO4J_PASSWORD", "");
++  }
++  spdlog::info("Running mgbench client ({})", FLAGS_pgadj ? "pgadj" : "Bolt");
+   spdlog::info("Address: {} ", FLAGS_address);
+   spdlog::info("Port: {} ", FLAGS_port);
+   spdlog::info("Username: {} ", FLAGS_username);
+-  spdlog::info("Password: {} ", FLAGS_password);
+   spdlog::info("Usessl: {} ", FLAGS_use_ssl);
+   spdlog::info("Num of worker: {}", FLAGS_num_workers);
+   spdlog::info("Max retries: {}", FLAGS_max_retries);
+@@ -538,9 +583,14 @@
+   }
+
+   auto const dbs = memgraph::utils::Split(FLAGS_databases, ",");
+-  CreateDatabases(dbs);
+-
+-  std::vector<std::pair<std::string, bolt_map_t>> queries;
++  if (FLAGS_num_workers == 0 || FLAGS_max_retries == 0 || (FLAGS_preloaded && dbs.size() != 1) ||
++      (FLAGS_pgadj && !FLAGS_preloaded)) {
++    std::cerr << "Expected positive workers and attempts, and --preloaded with one database for pgadj" << std::endl;
++    return EXIT_FAILURE;
++  }
++  if (!FLAGS_pgadj && !FLAGS_preloaded) CreateDatabases(dbs);
++
++  std::vector<std::pair<std::string, Parameters>> queries;
+   if (!FLAGS_queries_json) {
+     // Load simple queries.
+     std::string query;
+@@ -551,7 +601,7 @@
+         queries.clear();
+         continue;
+       }
+-      queries.emplace_back(query, bolt_map_t{});
++      queries.emplace_back(query, Parameters{{}, "{}"});
+     }
+   } else {
+     // Load advanced queries.
+@@ -575,12 +625,20 @@
+       MG_ASSERT(query.is_string() && param.is_object(),
+                 "The query must be a string and the parameters must be a "
+                 "dictionary!");
++      if (FLAGS_pgadj) {
++        queries.emplace_back(query.get<std::string>(), Parameters{{}, param.dump()});
++        continue;
++      }
+       auto bolt_param = JsonToBoltValue(param);
+       MG_ASSERT(bolt_param.IsMap(), "The Bolt parameters must be a map!");
+-      queries.emplace_back(query, std::move(bolt_param.ValueMap()));
+-    }
+-  }
+-
++      queries.emplace_back(query.get<std::string>(), Parameters{std::move(bolt_param.ValueMap()), {}});
++    }
++  }
++
++  if (queries.empty() && (FLAGS_validation || FLAGS_time_dependent_execution > 0)) {
++    std::cerr << "Empty input for validation or timed execution" << std::endl;
++    return EXIT_FAILURE;
++  }
+   if (FLAGS_validation) {
+     ExecuteValidation(queries, ostream);
+   } else if (FLAGS_time_dependent_execution > 0) {
+--- a/constants.py
++++ b/constants.py
+@@ -24,14 +24,15 @@
+     NEO4J = "neo4j"
+     FALKORDB = "falkordb"
+     POSTGRESQL = "postgresql"
++    PGADJ = "pgadj"
+
+     @classmethod
+     def get_all_vendors(cls):
+-        return [cls.MEMGRAPH, cls.NEO4J, cls.FALKORDB, cls.POSTGRESQL]
++        return [cls.MEMGRAPH, cls.NEO4J, cls.FALKORDB, cls.POSTGRESQL, cls.PGADJ]
+
+     @classmethod
+     def get_database_language(cls, vendor):
+-        if vendor in [GraphVendors.MEMGRAPH, GraphVendors.NEO4J, GraphVendors.FALKORDB]:
++        if vendor in [GraphVendors.MEMGRAPH, GraphVendors.NEO4J, GraphVendors.FALKORDB, GraphVendors.PGADJ]:
+             return DatabaseLanguage.CYPHER
+         if vendor in [GraphVendors.POSTGRESQL]:
+             return DatabaseLanguage.SQL
+--- a/benchmark.py
++++ b/benchmark.py
+@@ -351,6 +351,23 @@
+
+ def sanitize_args(args):
+     resolve_high_availability_args(args)
++    options = helpers.parse_kwargs(args.vendor_specific)
++    if "preloaded" in options and options["preloaded"] != "1":
++        raise ValueError("Expected --vendor-specific preloaded=1")
++    preloaded = "preloaded" in options
++    if args.vendor_name == GraphVendors.PGADJ and not preloaded:
++        raise ValueError("pgadj requires --vendor-specific preloaded=1")
++    if preloaded:
++        if (args.vendor_name not in (GraphVendors.PGADJ, GraphVendors.NEO4J)
++                or args.installation_type != BenchmarkInstallationType.EXTERNAL
++                or args.client_language != BenchmarkClientLanguage.CPP or args.authorization
++                or args.run_ha or args.ha_only or args.export_results_in_memory_analytical
++                or args.warm_up == "hot"):
++            raise ValueError("Use preloaded=1 with external pgadj/neo4j, cpp, --no-authorization and cold/vulcanic")
++        if args.time_depended_execution and (args.workload_realistic or args.workload_mixed):
++            raise ValueError("Upstream timed execution requires an isolated workload")
++        if args.vendor_name == GraphVendors.NEO4J and args.databases == "memgraph":
++            args.databases = "neo4j"
+     assert args.benchmarks is not None, helpers.list_available_workloads()
+     assert args.num_workers_for_import > 0
+     assert args.num_workers_for_benchmark > 0
+@@ -534,7 +551,8 @@
+     )[0]
+
+     usage_workload = vendor.stop_db(rss_db)
+-    usage_workload[MEMORY] -= memory_usage_with_imported_data
++    if usage_workload is not None:
++        usage_workload[MEMORY] -= memory_usage_with_imported_data
+
+     realistic_workload_res = {
+         COUNT: ret[COUNT],
+@@ -612,7 +630,8 @@
+         )[0]
+
+         usage_workload = vendor.stop_db(rss_db)
+-        usage_workload[MEMORY] -= memory_usage_with_imported_data
++        if usage_workload is not None:
++            usage_workload[MEMORY] -= memory_usage_with_imported_data
+
+         ret[DATABASE] = usage_workload
+
+@@ -657,6 +676,12 @@
+     log.init(
+         f"Determining query count for benchmark based on --single-threaded-runtime argument = {benchmark_context.single_threaded_runtime_sec}s"
+     )
++    if benchmark_context.vendor_args.get("preloaded") == "1" and "query-count" in benchmark_context.vendor_args:
++        # Reuse the upstream generator, with no calibration writes on an existing graph.
++        count = int(benchmark_context.vendor_args["query-count"])
++        if count < 1:
++            raise ValueError("query-count must be positive")
++        return count
+     config_key = [workload.NAME, workload.get_variant(), group, query]
+     # Generators seed on their own name, so the first query they produce is stable across runs
+     # and changes only when the query itself is edited. Parameters are meant to vary, so only
+@@ -960,24 +985,27 @@
+
+
+ def run_target_workload(benchmark_context, workload, bench_queries, vendor_runner, client, results, storage_mode):
+-    memory_usage_of_empty_db = save_memory_usage_of_empty_db(vendor_runner, workload, results)
+-    generated_queries = workload.dataset_generator()
+-    # A workload either generates its dataset or imports one, and Workload.__init_subclass__ refuses
+-    # a class that does neither or both. So an inherited generator returning nothing is the normal
+-    # case for every file-imported workload, and only a workload that defines its own generator has
+-    # something to complain about when that generator comes back empty.
+-    generates_its_dataset = type(workload).dataset_generator is not Workload.dataset_generator
+-    if not generated_queries and generates_its_dataset:
+-        log.warning(
+-            f"The dataset_generator of workload {workload.NAME} produced no queries, so there is nothing to import."
+-        )
+-    import_results, rss_usage, snapshot_seconds = setup_indices_and_import_dataset(
+-        client, vendor_runner, generated_queries, workload, storage_mode
+-    )
+-    save_import_results(workload, results, import_results, rss_usage, snapshot_seconds)
+-    memory_usage_with_imported_data = save_memory_usage_of_imported_data(
+-        vendor_runner, workload, results, memory_usage_of_empty_db
+-    )
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        memory_usage_with_imported_data = 0  # ExternalVendor supplies no process metrics.
++    else:
++        memory_usage_of_empty_db = save_memory_usage_of_empty_db(vendor_runner, workload, results)
++        generated_queries = workload.dataset_generator()
++        # A workload either generates its dataset or imports one, and Workload.__init_subclass__ refuses
++        # a class that does neither or both. So an inherited generator returning nothing is the normal
++        # case for every file-imported workload, and only a workload that defines its own generator has
++        # something to complain about when that generator comes back empty.
++        generates_its_dataset = type(workload).dataset_generator is not Workload.dataset_generator
++        if not generated_queries and generates_its_dataset:
++            log.warning(
++                f"The dataset_generator of workload {workload.NAME} produced no queries, so there is nothing to import."
++            )
++        import_results, rss_usage, snapshot_seconds = setup_indices_and_import_dataset(
++            client, vendor_runner, generated_queries, workload, storage_mode
++        )
++        save_import_results(workload, results, import_results, rss_usage, snapshot_seconds)
++        memory_usage_with_imported_data = save_memory_usage_of_imported_data(
++            vendor_runner, workload, results, memory_usage_of_empty_db
++        )
+
+     for group in sorted(bench_queries.keys()):
+         log.init(f"\nRunning benchmark in {benchmark_context.mode} workload mode for {group} group")
+@@ -1310,6 +1338,11 @@
+         STORAGE_MODE: IN_MEMORY_TRANSACTIONAL,
+     }
+
++    if benchmark_context.vendor_args.get("preloaded") == "1":
++        in_memory_txn_run_config.update(
++            preloaded=True, client_language="cpp", time_limit=benchmark_context.time_dependent_execution,
++            transport="libpq" if benchmark_context.vendor_name == GraphVendors.PGADJ else "bolt",
++        )
+     in_memory_analytical_run_config = deepcopy(in_memory_txn_run_config)
+     in_memory_analytical_run_config[STORAGE_MODE] = IN_MEMORY_ANALYTICAL
+
+@@ -1324,9 +1357,14 @@
+
+     available_workloads = helpers.get_available_workloads(benchmark_context.customer_workloads)
+
+-    # Filter out the workloads based on the pattern
++    # Select the same upstream Cypher templates as Neo4j without changing the
++    # executor, vendor recorded in the result, or any workload source file.
++    workload_context = benchmark_context
++    if benchmark_context.vendor_name == GraphVendors.PGADJ:
++        workload_context = deepcopy(benchmark_context)
++        workload_context.vendor_name = GraphVendors.NEO4J
+     target_workloads = helpers.filter_workloads(
+-        available_workloads=available_workloads, benchmark_context=benchmark_context
++        available_workloads=available_workloads, benchmark_context=workload_context
+     )
+
+     validate_target_workloads(benchmark_context, target_workloads)
+--- a/runners.py
++++ b/runners.py
+@@ -10,6 +10,7 @@
+ # licenses/APL.txt.
+
+ import atexit
++import hashlib
+ import json
+ import os
+ import re
+@@ -219,37 +220,13 @@
+         time_dependent_execution: int = 0,
+         log_args: bool = False,
+     ):
+-        check_db_query = Path(self._directory.name) / "check_db_query.json"
+-        with open(check_db_query, "w") as f:
+-            query = [self.get_check_db_query(), {}]
+-            json.dump(query, f)
+-            f.write("\n")
+-
+-        client_args = self._get_args(
+-            input=check_db_query,
+-            num_workers=1,
+-            max_retries=max_retries,
+-            queries_json=True,
+-            username=self._username,
+-            password=self._password,
+-            port=self._bolt_port,
+-            address=self._bolt_address,
+-            validation=False,
+-            time_dependent_execution=time_dependent_execution,
+-            databases=self._databases,
+-        )
+-
+-        while True:
+-            try:
+-                subprocess.run(client_args, capture_output=True, text=True, check=True)
+-                break
+-            except subprocess.CalledProcessError as e:
+-                log.log("Checking if database is up and running failed...")
+-                log.warning("Reported errors from client:")
+-                log.warning("Error: {}".format(e.stderr))
+-                log.warning("Database is not up yet, waiting 3 seconds...")
+-                time.sleep(3)
+-
++        preloaded = self.benchmark_context.vendor_args.get("preloaded") == "1"
++        if self._vendor == GraphVendors.PGADJ and not preloaded:
++            raise ValueError("pgadj requires preloaded=1")
++        if preloaded:
++            max_retries = 1  # One attempt on both transports, also for non-idempotent writes.
++        else:
++            self._wait_for_database(max_retries)
+         if (queries is None and file_path is None) or (queries is not None and file_path is not None):
+             raise ValueError("Either queries or input_path must be specified!")
+
+@@ -276,6 +253,23 @@
+             databases=self._databases,
+         )
+
++        if preloaded:
++            args.append("--preloaded")
++            if self._vendor == GraphVendors.PGADJ:
++                args.append("--pgadj")
++            # Never publish a partial result from a failed external client.
++            run = subprocess.run(args, stdout=subprocess.PIPE, text=True, check=True)
++            rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
++            if not rows:
++                raise RuntimeError("mgbench did not return a result")
++            digest = hashlib.sha256()
++            with open(file_path, "rb") as payload:
++                for chunk in iter(lambda: payload.read(1024 * 1024), b""):
++                    digest.update(chunk)
++            for row in rows:
++                row["input_sha256"] = digest.hexdigest()
++            return rows
++
+         if log_args:
+             log.info("Client args: {}".format(args))
+
+@@ -292,6 +286,38 @@
+                 log.error("Results for this query or benchmark run are probably invalid!")
+             data = [x for x in data if not x.startswith("[")]
+             return list(map(json.loads, data))
++
++    def _wait_for_database(self, max_retries):
++        check_db_query = Path(self._directory.name) / "check_db_query.json"
++        with open(check_db_query, "w") as f:
++            query = [self.get_check_db_query(), {}]
++            json.dump(query, f)
++            f.write("\n")
++
++        client_args = self._get_args(
++            input=check_db_query,
++            num_workers=1,
++            max_retries=max_retries,
++            queries_json=True,
++            username=self._username,
++            password=self._password,
++            port=self._bolt_port,
++            address=self._bolt_address,
++            validation=False,
++            time_dependent_execution=0,
++            databases=self._databases,
++        )
++
++        while True:
++            try:
++                subprocess.run(client_args, capture_output=True, text=True, check=True)
++                break
++            except subprocess.CalledProcessError as e:
++                log.log("Checking if database is up and running failed...")
++                log.warning("Reported errors from client:")
++                log.warning("Error: {}".format(e.stderr))
++                log.warning("Database is not up yet, waiting 3 seconds...")
++                time.sleep(3)
+
+
+ class BoltClientDocker(BaseClient):

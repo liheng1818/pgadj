@@ -8,11 +8,7 @@
 
 [结构写并发优化与双会话验收](docs/structural-concurrency.md)（本地实验版，安装 SQL 有变化，请在新建的测试库中安装）。
 
-[12 项 CRUD、热点写入与读取对照](benchmarks/cypher/crud/README.md)
-
-[mgbench 上游 16 套负载、168 个模板与双库校验](benchmarks/cypher/mgbench/UPSTREAM.md)
-
-[mgbench 对比 pgadj 与 Neo4j 的 15 项测试，支持自定义规模、并发和四种分布](benchmarks/cypher/mgbench/README.md)
+[上游 mgbench 与 pgadj C++ 适配器](benchmarks/cypher/mgbench/README.md)
 
 ## 默认构建
 

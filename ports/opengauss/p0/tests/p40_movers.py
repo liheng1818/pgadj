@@ -1,10 +1,11 @@
-"""Measure real Cypher UPDATEs that encounter an existing external Ustore value."""
+"""Verify Cypher UPDATEs that encounter an existing external Ustore value."""
 import argparse
 import os
 import random
 
-from p40 import Session, profile, report, require, graph
-from p40_bench import N, window
+from p40 import Session, profile, report, require, graph, update_pairs
+
+N = 512
 
 VALUE = random.Random(4070).randbytes(3072).hex()
 
@@ -26,13 +27,13 @@ def seed(db):
             'expected long native column in every row')
 
 
-def timed(db, mode, clients, iteration, step):
+def check_move(db, mode, clients, iteration, step):
     pairs = [(i+1,(i+64)%N+1,10000+i+step) for i in range(N)]
     old = positions(db)
     with Session() as r:
         r.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
         snap = graph(r)
-        window(mode,'EU',clients,pairs,iteration)
+        update_pairs(clients, pairs)
         new = positions(db)
         require(positions(r)==old and graph(r)==snap,'mixed old/new snapshot')
         r.expect('ER',1,65,[10000+step])
@@ -69,7 +70,7 @@ def main():
             for mode in ('AB' if iteration%2 else 'BA'):
                 os.environ['PGDATABASE']=dbs[mode]
                 with Session() as db:
-                    timed(db,mode,clients,iteration,step)
+                    check_move(db,mode,clients,iteration,step)
             step += 1
     report(result='PASS')
 

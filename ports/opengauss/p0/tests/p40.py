@@ -1,13 +1,18 @@
 """P4-0 fixture helpers. All graph operations take business keys, never a saved TID."""
-import csv
+from concurrent.futures import ThreadPoolExecutor
+import threading
 import json
-from pathlib import Path
 
 from lifecycle import graph, require
 from og_client import OpenGaussClient
 
-with (Path(__file__).resolve().parents[4] / 'benchmarks/cypher/crud/cases.tsv').open() as f:
-    CASES = dict(csv.reader(f, delimiter='\t'))
+# Cypher statements used by the storage regression assertions.
+CASES = {
+    'EC': 'MATCH (a:V {kid:$s}),(b:V {kid:$t}) CREATE (a)-[r:R]->(b) SET r.ts=$v RETURN r.ts',
+    'ER': 'MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) RETURN r.ts',
+    'EU': 'MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) SET r.ts=$v RETURN r.ts',
+    'ED': 'MATCH (a:V {kid:$s})-[r:R]->(b:V {kid:$t}) WITH r,r.ts AS old DELETE r RETURN old',
+}
 TABLES = ('edge', 'x1', 'xd', 'dense', 'person')
 
 
@@ -65,3 +70,13 @@ class Session(OpenGaussClient):
         for table in TABLES:
             require(self.one('SELECT count(*) FROM pgadj_p0.' + table) == '0',
                     'requires a fresh, private test DB: ' + table)
+
+def update_pairs(clients, pairs):
+    gate = threading.Barrier(clients, timeout=30)
+    def run(worker):
+        with Session() as db:
+            gate.wait()
+            for s, t, v in pairs[worker::clients]:
+                db.expect('EU', s, t, [v+1], v+1)
+    with ThreadPoolExecutor(max_workers=clients) as workers:
+        list(workers.map(run, range(clients)))

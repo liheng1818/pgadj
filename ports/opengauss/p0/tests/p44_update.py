@@ -1,15 +1,9 @@
-"""Small GraphCRUD EU comparison. Run in an empty DB on each build."""
-from p40 import Session, profile, report, require
-from p40_bench import window
+"""Verify physical movement and contents on a fresh database."""
+from p40 import Session, profile, report, require, update_pairs
 from p40_movers import VALUE, positions
 
 
-def lsn(db):
-    hi,lo = db.one('SELECT pg_current_xlog_insert_location()').split('/')
-    return (int(hi,16)<<32)+int(lo,16)
-
-
-def exercise(db, mode, wide, size=128):
+def exercise(db, wide, size=128):
     db.nodes(size)
     if wide:
         db.query('ALTER TABLE pgadj_p0.edge ADD COLUMN payload text')
@@ -24,19 +18,14 @@ def exercise(db, mode, wide, size=128):
     db.query('ANALYZE pgadj_p0.edge')
     db.verify(base+pairs)
     for clients in (1,4):
-        for i in range(4):
+        for _ in range(4):
             before = positions(db)
-            start = lsn(db)
-            window(mode,'EU',clients,pairs,i)
-            wal = lsn(db)-start
+            update_pairs(clients, pairs)
             after = positions(db)
             moved = sum(after[k]!=v for k,v in before.items())
             require(moved==(size if wide else 0), f'unexpected movement {moved}')
             pairs = [(s,t,v+1) for s,t,v in pairs]
             db.verify(base+pairs)
-            if i:
-                report(mode=mode,clients=clients,wide=wide,moved=moved,
-                       iteration=i,wal_per_update=round(wal/size,1))
     db.clear_fixture()
     if wide:
         db.query('ALTER TABLE pgadj_p0.edge DROP COLUMN payload')
@@ -45,7 +34,7 @@ def exercise(db, mode, wide, size=128):
 if __name__=='__main__':
     with Session() as db:
         db.check_empty()
-        mode=profile(db)
+        profile(db)
         for wide in (False,True):
-            exercise(db,mode,wide)
+            exercise(db,wide)
         report(result='PASS')

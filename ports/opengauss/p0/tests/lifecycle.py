@@ -6,7 +6,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from bench import DB, require
+from test_db import DB, require
 
 
 def call(db, expr):
