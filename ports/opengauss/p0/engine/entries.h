@@ -89,3 +89,11 @@ PG_FUNCTION_INFO_V1(p13_edge_type);
 Datum p13_edge_type(PG_FUNCTION_ARGS) { return edgeTypeAt(fcinfo); }
 
 }
+
+extern "C" {
+PG_FUNCTION_INFO_V1(pgadj_maintain_dense);
+Datum pgadj_maintain_dense(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT32(maintainVertex(PG_GETARG_INT64(0)));
+}
+}

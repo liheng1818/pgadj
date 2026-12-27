@@ -246,6 +246,7 @@ struct Reader {
 #include "engine/directory.h"
 #include "engine/topology.h"
 #include "engine/bindings.h"
+#include "engine/retire.h"
 #include "write.h"
 }
 
